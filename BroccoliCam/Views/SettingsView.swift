@@ -82,6 +82,10 @@ struct SettingsView: View {
                 LabeledSlider(title: "頭像框大小", value: $settings.guideScale, range: 0.7...1.4, step: 0.05,
                               display: Self.percent(settings.guideScale))
             }
+            // 主畫面的模式選單也有同一個開關，兩邊綁同一個值。
+            if settings.guideStyle != .off {
+                Toggle("錄影中保留構圖線", isOn: $settings.guideWhileRolling)
+            }
             // 主畫面預設只放語音跟隨和一鍵優化，要的人自己打開（回報 #87）。
             Toggle("主畫面也放構圖和防抖鍵", isOn: $settings.showAllQuickToggles)
         } header: {
@@ -292,13 +296,14 @@ struct SettingsView: View {
         }
     }
 
-    private static func percent(_ value: Double) -> String {
+    /// 模式選單的構圖區也用這個顯示百分比。
+    static func percent(_ value: Double) -> String {
         "\(Int((value * 100).rounded()))%"
     }
 }
 
-/// 構圖線三選一：關、頭像框、九宮格。
-private struct GuidePicker: View {
+/// 構圖線三選一：關、頭像框、九宮格。設定頁和主畫面的模式選單共用。
+struct GuidePicker: View {
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
@@ -384,7 +389,8 @@ private struct GuideThumb: View {
     }
 }
 
-private struct LabeledSlider: View {
+/// 標題、目前的值、滑桿。設定頁和主畫面的模式選單共用。
+struct LabeledSlider: View {
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>

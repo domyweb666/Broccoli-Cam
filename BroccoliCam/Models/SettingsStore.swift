@@ -200,6 +200,9 @@ final class SettingsStore: ObservableObject {
     @Published var guideOpacity: Double { didSet { defaults.set(guideOpacity, forKey: "guideOpacity") } }
     /// 頭像框大小倍率 0.7–1.4
     @Published var guideScale: Double { didSet { defaults.set(guideScale, forKey: "guideScale") } }
+    /// 提詞開始後構圖線還留著（濃淡減半），不看自己、畫面暗掉時也留著。
+    /// 關掉就是舊的樣子：頭像框在提詞開始後淡出、不看自己時構圖線跟著畫面一起淡掉。
+    @Published var guideWhileRolling: Bool { didSet { defaults.set(guideWhileRolling, forKey: "guideWhileRolling") } }
 
     /// 錄影倒數秒數：0／3／5／10
     @Published var countdown: Int { didSet { defaults.set(countdown, forKey: "countdown") } }
@@ -309,6 +312,7 @@ final class SettingsStore: ObservableObject {
         }
         guideOpacity = (d.object(forKey: "guideOpacity") as? Double) ?? 0.85
         guideScale = (d.object(forKey: "guideScale") as? Double) ?? 1.0
+        guideWhileRolling = (d.object(forKey: "guideWhileRolling") as? Bool) ?? true
         countdown = (d.object(forKey: "countdown") as? Int) ?? 3
         speechRate = (d.object(forKey: "speechRate") as? Double) ?? 220
         waitOnPause = (d.object(forKey: "waitOnPause") as? Bool) ?? true

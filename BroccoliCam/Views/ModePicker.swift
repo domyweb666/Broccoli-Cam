@@ -14,15 +14,23 @@ struct ModeSheet: View {
         total += 80                                  // 全稿／提綱／不看
         total += 12 + SwitchCard.detailHeight        // 有人聽（兩行說明）
         total += 12 + SwitchCard.detailHeight        // 不看自己（兩行說明）
-        guard settings.hasListener else { return total }
-        total += 12 + SwitchCard.detailHeight        // 即時反應（兩行說明）
-        if CompanionAssets.available.count > 1 {
-            total += 12 + 88                         // 頭像列：72＋圈 8＋上下 8
+        if settings.hasListener {
+            total += 12 + SwitchCard.detailHeight    // 即時反應（兩行說明）
+            if CompanionAssets.available.count > 1 {
+                total += 12 + 88                     // 頭像列：72＋圈 8＋上下 8
+            }
+            if settings.usesPrompter {
+                total += 12 + 40                     // 只剩兩種擺法的說明，兩行
+            }
+            total += 12 + 140 * 2 + 12               // 擺法兩列
         }
-        if settings.usesPrompter {
-            total += 12 + 40                         // 只剩兩種擺法的說明，兩行
+        total += 12 + 30                             // 「構圖」小標
+        total += 12 + 116                            // 關／頭像框／九宮格
+        if settings.guideStyle != .off {
+            // 滑桿一條約 56，卡片上下各留 12；頭像框多一條大小。
+            total += 12 + 24 + (settings.guideStyle == .head ? 56 * 2 + 12 : 56)
+            total += 12 + SwitchCard.detailHeight    // 錄影中保留構圖線（兩行說明）
         }
-        total += 12 + 140 * 2 + 12                   // 擺法兩列
         return total
     }
 
@@ -39,6 +47,7 @@ struct ModeSheet: View {
 
 /// 看多少字、有沒有人聽、看不看自己，三件事分開選。
 /// 只放在主畫面的「看多少字」選單裡，設定頁不再重複一份（QC-0012，回報 #94）。
+/// 最底下的構圖區是例外：設定頁也有一份，兩邊綁同一個值。開錄前最後一眼都在這個選單，構圖放這裡順手。
 struct ModePicker: View {
     @EnvironmentObject private var settings: SettingsStore
     var onPick: () -> Void = {}
@@ -72,6 +81,34 @@ struct ModePicker: View {
             if settings.hasListener {
                 listenerOptions
             }
+            guideOptions
+        }
+    }
+
+    /// 構圖線：選哪一種、多濃、頭像框多大、錄影中留不留著。跟設定頁的構圖區是同一組值。
+    @ViewBuilder
+    private var guideOptions: some View {
+        Text("構圖")
+            .font(.headline)
+            .foregroundStyle(Color.white.opacity(0.8))
+            .padding(.top, 8)
+        GuidePicker()
+        if settings.guideStyle != .off {
+            VStack(spacing: 12) {
+                LabeledSlider(title: "濃淡", value: $settings.guideOpacity, range: 0.2...1, step: 0.05,
+                              display: SettingsView.percent(settings.guideOpacity))
+                if settings.guideStyle == .head {
+                    LabeledSlider(title: "頭像框大小", value: $settings.guideScale, range: 0.7...1.4, step: 0.05,
+                                  display: SettingsView.percent(settings.guideScale))
+                }
+            }
+            .foregroundStyle(Color.white)
+            .tint(Theme.accent)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            SwitchCard(title: "錄影中保留構圖線", systemImage: "rectangle.dashed", isOn: $settings.guideWhileRolling,
+                       detail: "開錄後構圖線留著，不看自己時也看得到臉有沒有對準")
         }
     }
 
@@ -173,6 +210,9 @@ private struct SwitchCard: View {
                 Label(title, systemImage: systemImage)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Color.white)
+                    // 「錄影中保留構圖線」在 SE 上差一點放不下，縮一點字，不要折成兩行。
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 if let detail {
                     Text(detail)
                         .font(.subheadline)

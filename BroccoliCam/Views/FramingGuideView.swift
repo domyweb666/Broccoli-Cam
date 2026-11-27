@@ -13,6 +13,8 @@ struct FramingGuideView: View {
     var topReserve: CGFloat = 0.06
     /// 線的濃淡 0.2–1。
     var strength: Double = 0.85
+    /// 自己的畫面被藏起來了（不看自己）。這時在框裡另外標出臉在哪，黑畫面上才看得出偏哪邊。
+    var marksFace: Bool = false
 
     /// 目前頭像框的寬（佔短邊的比例）。看不到臉時維持上一次的大小。
     @State private var fraction: CGFloat = 0.46
@@ -56,8 +58,14 @@ struct FramingGuideView: View {
         // 視訊通話的小窗也會畫頭像框，線要跟著變細。
         let line: CGFloat = max(0.5, min(1, min(size.width, size.height) / 300))
         let stroke = StrokeStyle(lineWidth: max(1, 2 * line), dash: [8 * line, 7 * line])
+        // 看得到自己就不用標，臉就在畫面上。
+        let marked: CGRect? = marksFace ? turnedFace(in: size) : nil
 
         return ZStack {
+            if let marked {
+                faceMark(marked, isGood: isGood, line: line)
+            }
+
             Ellipse()
                 .stroke(color, style: stroke)
                 .frame(width: head.width, height: head.height)
@@ -66,8 +74,24 @@ struct FramingGuideView: View {
             ShoulderShape(headMidX: head.midX, headMaxY: head.maxY, headWidth: head.width)
                 .stroke(color.opacity(0.7), style: stroke)
         }
+        // 自己藏起來時，框底下可能是聆聽者的畫面（視訊通話的小窗），淺色衣服上綠線看不清楚，墊一圈淡黑邊。
+        .shadow(color: Color.black.opacity(marksFace ? 0.6 : 0), radius: 1.5)
         .animation(.easeInOut(duration: 0.25), value: isGood)
         .animation(.easeOut(duration: 0.35), value: fraction)
+        .animation(.easeInOut(duration: 0.3), value: marked == nil)
+    }
+
+    /// 臉的位置：淡淡一個實心橢圓加細邊，比虛線框小、在框裡面，不會跟框搶。
+    /// 對準時跟著框一起變綠。臉的回報一秒約三次，中間用動畫滑過去，不會一跳一跳的。
+    private func faceMark(_ face: CGRect, isGood: Bool, line: CGFloat) -> some View {
+        let tint: Color = isGood ? Theme.good : Color.white
+        return Ellipse()
+            .fill(tint.opacity(0.18))
+            .overlay(Ellipse().stroke(tint.opacity(0.55), lineWidth: max(0.5, line)))
+            .frame(width: face.width, height: face.height)
+            .position(x: face.midX, y: face.midY)
+            .animation(.easeOut(duration: 0.3), value: face)
+            .transition(.opacity)
     }
 
     /// 把頭像框縮放到現在這顆頭的大小。差不到 6% 就不動，免得一直抖。
@@ -84,7 +108,9 @@ struct FramingGuideView: View {
 
     /// 臉的位置是用「直放的螢幕」座標回報的。橫放時這個 view 被轉了 90 度，要換算成 view 自己的座標才能比。
     private func turnedFace(in size: CGSize) -> CGRect? {
-        guard let face = faces.faceRect else { return nil }
+        // 模擬器測試用的假臉要用直放的螢幕大小算，跟「不看自己」那邊同一個座標。
+        let upright: CGSize = angle == 0 ? size : CGSize(width: size.height, height: size.width)
+        guard let face = FaceDetectionService.debugFace(faces.faceRect, frame: upright) else { return nil }
         if angle > 0 {
             // 螢幕寬 = size.height
             return CGRect(x: face.minY, y: size.height - face.maxX, width: face.height, height: face.width)

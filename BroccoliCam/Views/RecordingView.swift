@@ -739,18 +739,31 @@ private struct PreviewStack: View {
         return settings.usesPrompter && (prompter.isPlaying || prompter.hasStarted)
     }
 
-    /// 有稿件時，頭像框只在開始提詞前顯示供對位；提詞開始後淡出。
+    /// 有稿件時，頭像框預設在提詞開始後留著、濃淡降一半，錄到一半也能看臉有沒有跑掉。
+    /// 關掉「錄影中保留構圖線」就回到舊的樣子：只在開始提詞前顯示供對位，提詞開始後淡出。
     private var showHeadGuide: Bool {
-        settings.guideStyle == .head && !prompting
+        settings.guideStyle == .head && (settings.guideWhileRolling || !prompting)
     }
 
     private var showGridGuide: Bool {
         settings.guideStyle == .grid
     }
 
-    /// 九宮格在提詞開始後留著，濃淡降一半。
-    private var gridStrength: Double {
-        prompting ? settings.guideOpacity / 2 : settings.guideOpacity
+    /// 構圖線在提詞開始後濃淡降一半，免得擋到臉和字。
+    /// 看不到自己的時候沒有臉可擋，回到原本的濃淡，暗掉的畫面上綠框才看得清楚。
+    private var guideStrength: Double {
+        prompting && !selfHidden ? settings.guideOpacity / 2 : settings.guideOpacity
+    }
+
+    /// 不看自己、畫面淡掉時，構圖線要不要跟著淡掉。
+    /// 預設留著：暗掉只是不想看到自己的臉，構圖線還是要能確認臉有沒有對準。
+    private var guideHidden: Bool {
+        selfHidden && !settings.guideWhileRolling
+    }
+
+    /// 自己藏起來時，頭像框裡另外標出臉在哪。構圖線跟著淡掉的舊樣子就不標。
+    private var marksFace: Bool {
+        selfHidden && settings.guideWhileRolling
     }
 
     /// 頭像框上方要讓開多少（佔畫面高度的比例）。
@@ -822,7 +835,7 @@ private struct PreviewStack: View {
         }
         .animation(.easeInOut(duration: 0.3), value: showHeadGuide)
         .animation(.easeInOut(duration: 0.3), value: showGridGuide)
-        .animation(.easeInOut(duration: 0.3), value: gridStrength)
+        .animation(.easeInOut(duration: 0.3), value: guideStrength)
     }
 
     /// 構圖線，畫在自己的畫面上。
@@ -830,21 +843,22 @@ private struct PreviewStack: View {
     private var guideLayers: some View {
         let cam = cameraRect
         if showHeadGuide {
+            // 視訊通話時 cam 是右下角的小窗，頭像框和臉的位置都是小窗自己的座標，跟著小窗畫。
             FramingGuideView(faces: camera.faces, scale: CGFloat(settings.guideScale), angle: angle,
-                             topReserve: guideTopReserve, strength: settings.guideOpacity)
+                             topReserve: guideTopReserve, strength: guideStrength, marksFace: marksFace)
                 .turned(angle, width: cam.width, height: cam.height)
                 .position(x: cam.midX, y: cam.midY)
-                .opacity(selfHidden ? 0 : 1)
-                .animation(selfFade, value: selfHidden)
+                .opacity(guideHidden ? 0 : 1)
+                .animation(selfFade, value: guideHidden)
                 .transition(.opacity)
                 .zIndex(2)
         }
         if showGridGuide {
-            GridGuideView(strength: gridStrength)
+            GridGuideView(strength: guideStrength)
                 .frame(width: cam.width, height: cam.height)
                 .position(x: cam.midX, y: cam.midY)
-                .opacity(selfHidden ? 0 : 1)
-                .animation(selfFade, value: selfHidden)
+                .opacity(guideHidden ? 0 : 1)
+                .animation(selfFade, value: guideHidden)
                 .transition(.opacity)
                 .zIndex(2)
         }
