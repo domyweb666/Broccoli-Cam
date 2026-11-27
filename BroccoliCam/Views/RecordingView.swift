@@ -15,6 +15,12 @@ struct RecordingView: View {
     @State private var showSettings = false
     @State private var showModes = false
     @State private var showLook = false
+    /// 提詞框調整模式（拖位置、改大小、字級）。錄影中不能進。
+    @State private var adjusting = false
+    /// 排法 A 按了「大小」，工具列底下多一條字級。
+    @State private var showFontRow = false
+    /// 拖提詞框時的草稿（預覽區座標），放開才存進設定。
+    @State private var promptDraft: CGRect?
 
     // body 拆成好幾層（版面、狀態監聽、彈出視窗），一整串寫在一起編譯器會算不完。
     var body: some View {
@@ -36,11 +42,12 @@ struct RecordingView: View {
     private func screen(in screen: CGSize) -> some View {
         let previewHeight: CGFloat = min(screen.width * 16 / 9, screen.height)
         let preview = CGSize(width: previewHeight * 9 / 16, height: previewHeight)
+        let rect: CGRect = promptRect(in: preview)
 
         return ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
 
-            previewStack(preview, screenHeight: screen.height)
+            previewStack(preview, rect: rect, screenHeight: screen.height)
 
             // 要在開關和控制列底下，不然會蓋住、吃掉點擊。往下放一點，跳出來的提示才看得到。
             if settings.showDebug {
@@ -48,9 +55,13 @@ struct RecordingView: View {
                     .padding(.top, previewHeight * 0.44)
             }
 
-            sideControls(preview, screenHeight: screen.height)
-
-            bottomControls
+            if isAdjusting {
+                promptEditor(preview, rect: rect)
+                adjustPanel
+            } else {
+                sideControls(preview, rect: rect, screenHeight: screen.height)
+                bottomControls
+            }
 
             if uiAngle != 0 {
                 sideStrip(previewHeight: previewHeight)
@@ -64,7 +75,7 @@ struct RecordingView: View {
         .animation(.easeOut(duration: 0.25), value: showLook)
     }
 
-    private func previewStack(_ preview: CGSize, screenHeight: CGFloat) -> some View {
+    private func previewStack(_ preview: CGSize, rect: CGRect, screenHeight: CGFloat) -> some View {
         PreviewStack(
             prompter: viewModel.prompter,
             clipPlayer: clipPlayer,
@@ -75,6 +86,8 @@ struct RecordingView: View {
             angle: uiAngle,
             size: preview,
             bottomInset: controlsOverlap(screenHeight: screenHeight, previewHeight: preview.height),
+            promptRect: rect,
+            noteY: jumpNoteY(rect, in: preview),
             jumpNote: viewModel.jumpNote,
             onTapOffset: { offset in
                 viewModel.jumpTo(utf16Offset: offset)
@@ -93,10 +106,14 @@ struct RecordingView: View {
             if uiAngle == 0 {
                 statusAndSegments
             }
+            if usesBottomRow {
+                BottomToolRow(prompter: viewModel.prompter, tools: promptTools, onLook: { showLook = true })
+            }
             ControlBar(
                 viewModel: viewModel,
                 prompter: viewModel.prompter,
                 angle: uiAngle,
+                compact: uiAngle == 0,
                 showScript: $showScript,
                 showSettings: $showSettings
             )
@@ -105,20 +122,54 @@ struct RecordingView: View {
         .accessibilityHidden(showLook)
     }
 
-    /// 預覽兩側的快速開關和跳轉鍵。
-    /// 直放：開關在左下（自己的小窗在右下），跳轉鍵在提詞右下方。
-    /// 橫放：都排在使用者看到的上緣，下緣是計時和分段列。
-    private func sideControls(_ preview: CGSize, screenHeight: CGFloat) -> some View {
+    /// 排法 A：直放、選了工具在字下面。
+    private var usesToolbar: Bool {
+        uiAngle == 0 && settings.homeLayout == .underPrompt
+    }
+
+    /// 排法 B：直放、選了工具在底部。
+    private var usesBottomRow: Bool {
+        uiAngle == 0 && settings.homeLayout == .bottom
+    }
+
+    /// 兩種排法共用的工具：能不能按、按了做什麼。
+    private var promptTools: PromptTools {
+        let prompts: Bool = settings.usesPrompter
+        return PromptTools(
+            rewinds: prompts && viewModel.currentScrolls,
+            jumps: prompts && (viewModel.currentScrolls || viewModel.isSegmented),
+            scrolls: prompts && !viewModel.currentIsPoint,
+            showsVoice: prompts && !viewModel.currentIsPoint,
+            hasPrompt: prompts,
+            canAdjust: canAdjust,
+            isBusy: viewModel.isBusy,
+            onRewind: { viewModel.prompter.reset() },
+            onJump: { forward in viewModel.jump(forward: forward) },
+            onPlay: { viewModel.togglePrompter() },
+            onVoice: { viewModel.toggleVoiceFollow() },
+            onAdjust: { startAdjusting() }
+        )
+    }
+
+    /// 預覽兩側的快速開關和跳轉鍵，排法 A 的工具列也在這一層。
+    /// 直放：開關在左下（自己的小窗在右下）。排法 A 的工具列掛在提詞框下面，跳轉鍵在裡面；
+    /// 排法 B 沒有側邊開關（都在快門上方那排），跳轉鍵照舊在提詞右下方。
+    /// 橫放：照第十三輪之前的排法，都排在使用者看到的上緣，下緣是計時和分段列。
+    private func sideControls(_ preview: CGSize, rect: CGRect, screenHeight: CGFloat) -> some View {
         let sideways = uiAngle != 0
-        let bandBottom: CGFloat = PromptBand.bottom(previewHeight: preview.height, angle: uiAngle)
+        let bandBottom: CGFloat = sideways ? PromptBand.bottom(previewHeight: preview.height, angle: uiAngle) : rect.maxY
         let bottom: CGFloat = sideways
             ? sidewaysOverlap(screenHeight: screenHeight, previewHeight: preview.height) + 10
             : controlsOverlap(screenHeight: screenHeight, previewHeight: preview.height) + 10
+        let toolbar: CGRect? = usesToolbar && settings.usesPrompter
+            ? PromptFrame.toolbarFrame(below: rect, in: preview) : nil
+        let upper: CGFloat = max(bandBottom, toolbar?.maxY ?? 0)
         // 跳轉鍵在直放時和開關分兩邊；橫放時排在同一側的上面，要多留一列。
-        let room: CGFloat = preview.height - bandBottom - bottom - (sideways ? 60 : 0)
-        let showsVoiceToggle: Bool = settings.usesPrompter && !viewModel.currentIsPoint
+        let room: CGFloat = preview.height - upper - bottom - (sideways ? 60 : 0)
+        // 直放時跟讀在工具列或工具排裡，側邊這條只剩優化（加構圖、防抖）。
+        let columnVoice: Bool = sideways && settings.usesPrompter && !viewModel.currentIsPoint
         // 顆數和 QuickToggles 裡實際排的用同一套規則算，大小才不會估錯。
-        let toggleCount: Int = QuickToggles.count(showsVoice: showsVoiceToggle,
+        let toggleCount: Int = QuickToggles.count(showsVoice: columnVoice,
                                                   showsAll: settings.showAllQuickToggles,
                                                   stabilizationChoices: camera.availableStabilizations.count)
         let fullHeight: CGFloat = QuickToggles.fullHeight(side: 48, count: toggleCount, sideways: sideways)
@@ -128,10 +179,10 @@ struct RecordingView: View {
 
         return ZStack {
             // 檢查的小卡會長到開關那裡，留用或重錄之前先收起來。
-            if !showLook, viewModel.pendingCheck == nil {
+            if !showLook, viewModel.pendingCheck == nil, !usesBottomRow {
                 QuickToggles(
                     isBusy: viewModel.isBusy,
-                    showsVoice: showsVoiceToggle,
+                    showsVoice: columnVoice,
                     angle: uiAngle,
                     side: side,
                     onVoice: { viewModel.toggleVoiceFollow() },
@@ -144,8 +195,8 @@ struct RecordingView: View {
                 .transition(.opacity)
             }
 
-            // 重點整張看得到的話，只有分段錄影要換段時才用得到跳轉鍵。
-            if settings.usesPrompter, viewModel.currentScrolls || viewModel.isSegmented {
+            // 重點整張看得到的話，只有分段錄影要換段時才用得到跳轉鍵。排法 A 收進工具列。
+            if !usesToolbar, settings.usesPrompter, viewModel.currentScrolls || viewModel.isSegmented {
                 JumpKeys(angle: uiAngle, side: side, sideBySide: showsListener) { forward in
                     viewModel.jump(forward: forward)
                 }
@@ -154,8 +205,116 @@ struct RecordingView: View {
                 .frame(width: preview.width, height: preview.height,
                        alignment: keysOnRight ? .topTrailing : .topLeading)
             }
+
+            if let toolbar {
+                toolbarLayer(toolbar)
+            }
+
+            if !sideways, settings.usesPrompter, canAdjust {
+                grabber(rect)
+            }
         }
         .frame(width: preview.width, height: preview.height)
+    }
+
+    /// 排法 A 的工具列，按了「大小」底下多一條字級。
+    @ViewBuilder
+    private func toolbarLayer(_ frame: CGRect) -> some View {
+        PromptToolbar(prompter: viewModel.prompter, tools: promptTools, showsFontRow: showFontRow) {
+            showFontRow.toggle()
+        }
+        .frame(width: frame.width, height: frame.height)
+        .position(x: frame.midX, y: frame.midY)
+        if showFontRow {
+            FontSizeRow(fontSize: $settings.fontSize)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .frame(width: frame.width)
+                .position(x: frame.midX, y: frame.maxY + 8 + 27)
+                .transition(.opacity)
+        }
+    }
+
+    /// 提詞框上緣的小把手。點一下進調整模式（設計稿 A、B 的提詞框上都有）。
+    private func grabber(_ rect: CGRect) -> some View {
+        Button {
+            startAdjusting()
+        } label: {
+            Capsule()
+                .fill(Color.white.opacity(0.45))
+                .frame(width: 36, height: 4)
+                .frame(width: 64, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .position(x: rect.midX, y: rect.minY + 6)
+        .accessibilityLabel("調整提詞框位置和大小")
+    }
+
+    /// 現在可以進調整模式：有字、待機、沒有剛錄完等決定的段落。錄影中不能調。
+    private var canAdjust: Bool {
+        settings.usesPrompter && viewModel.phase == .idle && !viewModel.isMerging && viewModel.pending == nil
+    }
+
+    private func startAdjusting() {
+        guard canAdjust, uiAngle == 0 else { return }
+        showFontRow = false
+        showLook = false
+        adjusting = true
+    }
+
+    /// 調整模式只在直放、有字的時候；轉橫、字沒了就自動離開。
+    private var isAdjusting: Bool {
+        adjusting && uiAngle == 0 && settings.usesPrompter
+    }
+
+    /// 直放時提詞框的位置：拖動中的草稿，或存下來的位置，沒存過是預設位置。
+    private func promptRect(in preview: CGSize) -> CGRect {
+        if let promptDraft { return promptDraft }
+        return PromptFrame.resolve(settings.promptFrame, in: preview, listener: showsListener)
+    }
+
+    /// 跳轉後的小膠囊放在哪個高度（直放）。要讓開提詞框和排法 A 的工具列。
+    private func jumpNoteY(_ rect: CGRect, in preview: CGSize) -> CGFloat {
+        guard settings.usesPrompter else { return preview.height * 0.40 }
+        var below: CGFloat = rect.maxY
+        if usesToolbar {
+            below = max(below, PromptFrame.toolbarFrame(below: rect, in: preview).maxY + (showFontRow ? 62 : 0))
+        }
+        return min(below + 34, preview.height * 0.72)
+    }
+
+    private func promptEditor(_ preview: CGSize, rect: CGRect) -> some View {
+        PromptFrameEditor(
+            size: preview,
+            rect: rect,
+            listener: showsListener,
+            onDrag: { draft in promptDraft = draft },
+            onCommit: { final in
+                settings.promptFrame = PromptFrame.relative(final, in: preview)
+                promptDraft = nil
+            }
+        )
+    }
+
+    private var adjustPanel: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            PromptAdjustPanel(
+                fontSize: $settings.fontSize,
+                onReset: {
+                    promptDraft = nil
+                    settings.promptFrame = nil
+                },
+                onDone: {
+                    promptDraft = nil
+                    adjusting = false
+                }
+            )
+        }
+        .padding(.bottom, 10)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private func lookPanel(height: CGFloat) -> some View {
@@ -182,7 +341,7 @@ struct RecordingView: View {
     }
 
     private var remoteActive: Bool {
-        if showScript || showSettings || showModes { return false }
+        if showScript || showSettings || showModes || adjusting { return false }
         return !viewModel.hasWindow
     }
 
@@ -208,6 +367,12 @@ struct RecordingView: View {
                 viewModel.deviceAngle = deviceAngle
                 // 橫過來過一次就知道了，比例小標不用再多寫提示。
                 if deviceAngle != 0, !settings.landscapeHintDone { settings.landscapeHintDone = true }
+                // 調整模式和字級條只在直放，轉橫就收掉；拖到一半的不存。
+                if deviceAngle != 0 {
+                    adjusting = false
+                    showFontRow = false
+                    promptDraft = nil
+                }
             }
             .onChange(of: settings.autoLandscape) { _, _ in
                 viewModel.deviceAngle = deviceAngle
@@ -215,11 +380,16 @@ struct RecordingView: View {
             .onChange(of: showScript) { _, _ in updateHardwareEnabled() }
             .onChange(of: showSettings) { _, _ in updateHardwareEnabled() }
             .onChange(of: showModes) { _, _ in updateHardwareEnabled() }
+            .onChange(of: adjusting) { _, _ in updateHardwareEnabled() }
             .onChange(of: viewModel.phase) { _, phase in
                 // 面板會蓋住停止鈕；一鍵優化跑到一半就開錄也在這裡停掉。
                 guard phase != .idle else { return }
                 showLook = false
                 camera.cancelOptimize()
+                // 錄影中不能調提詞框（音量鍵在調整模式裡不算數，這裡是保險）。
+                adjusting = false
+                showFontRow = false
+                promptDraft = nil
             }
             .onChange(of: viewModel.pending != nil) { _, waiting in
                 // 剛錄完一段，留用／重錄的按鈕在面板底下，把面板收起來。
@@ -231,7 +401,7 @@ struct RecordingView: View {
     private var scriptObserved: some View {
         formatObserved
             .onChange(of: settings.promptAmount) { _, _ in
-                viewModel.promptAmountChanged()
+                viewModel.modeChanged()
                 askSpeechIfNeeded()
             }
             .onChange(of: showsListener) { _, _ in
@@ -246,8 +416,8 @@ struct RecordingView: View {
                 if !showScript { viewModel.updateScript(settings.activeScript) }
             }
             .onChange(of: settings.segmentedRecording) { _, _ in
-                // 設定頁已經問過會不會刪掉已錄的。
-                viewModel.updateScript(settings.activeScript, force: true)
+                // 關掉時已錄的段落先收著、打開時放回來，不刪檔（設定頁已經講過）。
+                viewModel.modeChanged()
             }
             .onChange(of: settings.voiceFollow) { _, _ in
                 viewModel.applyVoiceFollowSetting()
@@ -427,6 +597,7 @@ struct RecordingView: View {
     private var statusAndSegments: some View {
         VStack(spacing: 10) {
             StatusRow(phase: viewModel.phase, elapsed: viewModel.elapsed, estimate: estimate,
+                      idleEstimate: viewModel.isSegmented ? nil : estimate,
                       canSwitchMode: !viewModel.isBusy && viewModel.pending == nil,
                       sideways: uiAngle != 0,
                       showModes: $showModes)
@@ -503,9 +674,10 @@ struct RecordingView: View {
         }
     }
 
-    /// 底下的狀態列、分段列、控制列蓋進預覽區多少。視訊通話的自己小窗要放在這之上。
+    /// 底下的狀態列、分段列、工具排、控制列蓋進預覽區多少。視訊通話的自己小窗要放在這之上。
     private func controlsOverlap(screenHeight: CGFloat, previewHeight: CGFloat) -> CGFloat {
-        let controls: CGFloat = 130 + (viewModel.isSegmented ? 110 + extraHeight : 0)
+        var controls: CGFloat = 130 + (viewModel.isSegmented ? 110 + extraHeight : 0)
+        if usesBottomRow { controls += BottomToolRow.height + 10 }
         return max(0, controls - (screenHeight - previewHeight))
     }
 
@@ -551,7 +723,7 @@ struct RecordingView: View {
     }
 
     private func updateHardwareEnabled() {
-        viewModel.hardwareEnabled = !(showScript || showSettings || showModes)
+        viewModel.hardwareEnabled = !(showScript || showSettings || showModes || adjusting)
     }
 
     /// 有稿子要唸、又開著語音跟隨，先把辨識權限問完，不要等按了錄影才跳出來。
@@ -614,6 +786,10 @@ private struct PreviewStack: View {
     let size: CGSize
     /// 控制列蓋進預覽區的高度，視訊通話的自己小窗放在這之上。
     let bottomInset: CGFloat
+    /// 直放時提詞框的位置（可以在調整模式拖）。橫放不看這個，照舊貼著鏡頭一直欄。
+    let promptRect: CGRect
+    /// 直放時跳轉小膠囊的高度，讓開提詞框和工具列。
+    let noteY: CGFloat
     /// 跳轉後短暫顯示的字；nil 就不顯示。
     let jumpNote: String?
     /// 點提詞的某一行。
@@ -874,34 +1050,45 @@ private struct PreviewStack: View {
     }
 
     private var pointLayer: some View {
-        PromptPointView(model: prompter, text: text, fontSize: CGFloat(settings.fontSize),
-                        backgroundOpacity: settings.promptBackground,
-                        onTapOffset: onTapOffset, onScrolls: onPointScrolls)
-            .turned(angle, width: size.width * 0.84,
-                    height: PromptBand.height(previewHeight: size.height, angle: angle))
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.top, PromptBand.top)
+        placed(PromptPointView(model: prompter, text: text, fontSize: CGFloat(settings.fontSize),
+                               backgroundOpacity: settings.promptBackground,
+                               onTapOffset: onTapOffset, onScrolls: onPointScrolls))
             .zIndex(3)
     }
 
     private var prompterLayer: some View {
-        TeleprompterView(
+        placed(TeleprompterView(
             model: prompter,
             text: text,
             fontSize: CGFloat(settings.fontSize),
             backgroundOpacity: settings.promptBackground,
             onTapOffset: onTapOffset
-        )
-        .turned(angle, width: size.width * 0.84, height: PromptBand.height(previewHeight: size.height, angle: angle))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(.top, PromptBand.top)
+        ))
         .zIndex(3)
+    }
+
+    /// 直放照提詞框的位置和大小放；橫放照舊轉 90 度，貼著上緣（鏡頭那一側）。
+    @ViewBuilder
+    private func placed<Content: View>(_ content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        if angle == 0 {
+            content
+                .frame(width: promptRect.width, height: promptRect.height)
+                .clipShape(shape)
+                .position(x: promptRect.midX, y: promptRect.midY)
+        } else {
+            content
+                .turned(angle, width: size.width * 0.84,
+                        height: PromptBand.height(previewHeight: size.height, angle: angle))
+                .clipShape(shape)
+                .padding(.top, PromptBand.top)
+        }
     }
 
     /// 跳轉後的小膠囊，畫面中央偏上。橫放時「上」是手機的右邊（90）或左邊（-90），而且要讓開提詞那一欄。
     private var jumpNoteLayer: some View {
         let x: CGFloat = angle == 0 ? 0.5 : (angle > 0 ? 0.72 : 0.28)
-        let y: CGFloat = angle == 0 ? 0.40 : 0.64
+        let y: CGFloat = angle == 0 ? noteY / max(size.height, 1) : 0.64
         return ZStack {
             if let jumpNote {
                 Text(jumpNote)
@@ -1016,6 +1203,8 @@ private struct StatusRow: View {
     let phase: RecordingViewModel.Phase
     let elapsed: TimeInterval
     let estimate: TimeInterval?
+    /// 一鏡到底時，錄影前先顯示整份稿照字數估要講多久。分段錄影時各段的預估在分段列上，這裡是 nil。
+    let idleEstimate: TimeInterval?
     /// 待機時才能切換看多少字、有沒有人聽。
     let canSwitchMode: Bool
     /// 手機現在橫放，會錄 16:9。
@@ -1030,6 +1219,24 @@ private struct StatusRow: View {
     }
 
     var body: some View {
+        // 小手機放不下「橫拿錄 16:9」那句提示時就先不寫，其他膠囊不能被擠掉。
+        ViewThatFits(in: .horizontal) {
+            row(hint: true)
+            row(hint: false)
+        }
+        .alert(ratioTitle, isPresented: $showRatioInfo) {
+            if settings.autoLandscape {
+                Button("好") {}
+            } else {
+                Button("打開") { settings.autoLandscape = true }
+                Button("先不要", role: .cancel) {}
+            }
+        } message: {
+            Text(ratioMessage)
+        }
+    }
+
+    private func row(hint: Bool) -> some View {
         HStack(spacing: 10) {
             if phase == .recording || phase == .finishing {
                 HStack(spacing: 6) {
@@ -1059,26 +1266,39 @@ private struct StatusRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(modeName)
 
-                ratioChip
+                ratioChip(allowsHint: hint)
+            }
+
+            if phase == .idle, let idleEstimate, idleEstimate >= 1 {
+                estimateChip(idleEstimate)
             }
         }
-        .alert(ratioTitle, isPresented: $showRatioInfo) {
-            if settings.autoLandscape {
-                Button("好") {}
-            } else {
-                Button("打開") { settings.autoLandscape = true }
-                Button("先不要", role: .cancel) {}
-            }
-        } message: {
-            Text(ratioMessage)
+    }
+
+    /// 錄影前的計時膠囊：整份稿照字數估要講多久。
+    private func estimateChip(_ seconds: TimeInterval) -> some View {
+        let total = Int(seconds.rounded())
+        return HStack(spacing: 5) {
+            Image(systemName: "timer")
+            Text("約 " + ScriptSegments.formatDuration(seconds))
+                .fontWeight(.medium)
+                .monospacedDigit()
         }
+        .font(.caption)
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.black.opacity(0.55), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("照字數估計約 \(total / 60) 分 \(total % 60) 秒")
     }
 
     // MARK: - 比例
 
     /// 現在會錄成什麼比例。還不知道可以橫著拍的人，多一句「橫拿錄 16:9」。
-    private var ratioChip: some View {
-        let hint: Bool = !sideways && settings.autoLandscape && !settings.landscapeHintDone
+    private func ratioChip(allowsHint: Bool) -> some View {
+        let hint: Bool = allowsHint && !sideways && settings.autoLandscape && !settings.landscapeHintDone
         return Button {
             settings.landscapeHintDone = true
             showRatioInfo = true
@@ -1207,6 +1427,9 @@ private struct ControlBar: View {
     @ObservedObject var viewModel: RecordingViewModel
     @ObservedObject var prompter: TeleprompterModel
     let angle: Double
+    /// 直放：只剩腳本、快門、設定（試捲、回開頭搬到排法 A 的工具列或排法 B 的工具排）。
+    /// 橫放照第十三輪之前的五格。
+    let compact: Bool
     @Binding var showScript: Bool
     @Binding var showSettings: Bool
 
@@ -1238,8 +1461,11 @@ private struct ControlBar: View {
                 .opacity(viewModel.isBusy ? 0.35 : 1)
             }
 
-            if scrolls {
-                BarButton(title: prompter.isPlaying ? "暫停" : "提詞",
+            if compact {
+                // 直放沒有這一格。
+            } else if scrolls {
+                // 「試捲」：語音跟讀壞掉時的備用自動捲動（以前叫「提詞」）。
+                BarButton(title: prompter.isPlaying ? "暫停" : "試捲",
                           systemImage: prompter.isPlaying ? "pause.fill" : "play.fill", angle: angle) {
                     viewModel.togglePrompter()
                 }
@@ -1257,7 +1483,9 @@ private struct ControlBar: View {
             .disabled(viewModel.pending != nil || viewModel.isMerging)
             .opacity(viewModel.pending != nil || viewModel.isMerging ? 0.35 : 1)
 
-            if rewinds {
+            if compact {
+                // 直放沒有這一格。
+            } else if rewinds {
                 BarButton(title: "回開頭", systemImage: "arrow.counterclockwise", angle: angle) {
                     prompter.reset()
                 }

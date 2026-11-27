@@ -126,9 +126,9 @@ final class RecordingViewModel: ObservableObject {
     private var waitingScript: String?
     /// 使用者選了保留時，新稿切出來的段落。同一份不再問。
     private var declinedPieces: [ScriptPiece]?
-    /// 切到「不看」時收起來的段落。檔案不動，切回有字的原樣放回去。
+    /// 切到「不看」、或關掉分段錄影時收起來的段落。檔案不動，切回來原樣放回去。
     private var shelf: SavedSession?
-    /// 現在是不是照「不看」在錄（段落已經收好）。
+    /// 分段進度現在收著（選了不看、或分段錄影關著）。
     private var isOff = false
     /// 正在聽檢查出來的那一處。
     @Published var checkPlayback: TakePlayback?
@@ -265,7 +265,7 @@ final class RecordingViewModel: ObservableObject {
         guard self.camera == nil else { return }
         self.camera = camera
         self.settings = settings
-        isOff = settings.promptAmount == PromptAmount.none
+        isOff = Self.shelvesTakes(settings)
         camera.onRecordingFinished = { [weak self] url, note in
             self?.recordingFinished(url, damaged: note != nil)
         }
@@ -471,8 +471,13 @@ final class RecordingViewModel: ObservableObject {
         // 要接著錄就得看稿；停在「不看」的話，那些段落看起來會像不見了。當初用哪一種錄的就切回哪一種。
         if let settings, settings.promptAmount == PromptAmount.none {
             settings.promptAmount = outlined ? PromptAmount.outline : PromptAmount.full
-            applyMode()
         }
+        // 分段錄影關著（第十三輪起預設關）也一樣：使用者選了接著錄，就把分段打開，段落才放得回來。
+        if let settings, !settings.segmentedRecording {
+            settings.segmentedRecording = true
+            showNote("已打開分段錄影")
+        }
+        applyMode()
         askRecovery(after: alertGap)
     }
 
@@ -604,9 +609,10 @@ final class RecordingViewModel: ObservableObject {
         persist()
     }
 
-    /// 換了「看多少字」。有字和不看之間收放段落；全稿和提綱切出來不一樣，已經錄了就走換稿那一套。
+    /// 換了「看多少字」或分段錄影的開關。有字和不看、分段和一鏡到底之間收放段落；
+    /// 全稿和提綱切出來不一樣，已經錄了就走換稿那一套。
     /// 這裡不問換稿：選單或設定頁還開著，視窗跳不出來，先記著，等那一頁關掉再由 reconsiderScript 看。
-    func promptAmountChanged() {
+    func modeChanged() {
         applyMode()
         waitingScript = settings?.activeScript ?? ""
         // 一段都還沒錄，沒有東西會不見，馬上換給使用者看。
@@ -614,11 +620,17 @@ final class RecordingViewModel: ObservableObject {
         prompter.reset()
     }
 
-    /// 有字和不看切換。不看的時候沒有稿，但稿子沒有變，已錄的各段先收著，切回有字再放回來。
+    /// 分段進度要不要收著：選不看沒有稿；分段錄影關著是一鏡到底，用不到已錄的各段。
+    private static func shelvesTakes(_ settings: SettingsStore) -> Bool {
+        settings.promptAmount == PromptAmount.none || !settings.segmentedRecording
+    }
+
+    /// 有字和不看、分段和一鏡到底切換。稿子沒有變，已錄的各段先收著（檔案不刪），切回來再放回去。
+    /// 關掉分段時不刪已錄的段落，是因為多米可能只是想先一鏡到底試一次，回頭還要接著分段錄。
     /// 有沒有聆聽者和段落無關，不會走到這裡。
     func applyMode() {
         guard let settings else { return }
-        let off: Bool = settings.promptAmount == PromptAmount.none
+        let off: Bool = Self.shelvesTakes(settings)
         guard off != isOff else { return }
         guard phase == .idle, !isMerging, review == nil else { return }
         isOff = off
@@ -662,7 +674,7 @@ final class RecordingViewModel: ObservableObject {
 
     private func split(_ script: String) -> [ScriptPiece] {
         ScriptSegments.pieces(of: script, amount: settings?.promptAmount ?? PromptAmount.full,
-                              segmented: settings?.segmentedRecording ?? true)
+                              segmented: settings?.segmentedRecording ?? false)
     }
 
     private var recordedCount: Int {

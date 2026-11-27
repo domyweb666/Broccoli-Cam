@@ -11,7 +11,7 @@ struct SettingsView: View {
     var onCaptionEditing: (Bool) -> Void = { _ in }
 
     @State private var speechDenied = false
-    /// 想改成的分段設定，等使用者確認要丟掉已錄的段落。
+    /// 想關掉分段錄影，等使用者確認已錄的段落先收起來。
     @State private var wantedSegmented: Bool?
 
     private var fpsOptions: [Int] {
@@ -29,12 +29,15 @@ struct SettingsView: View {
                 } message: {
                     Text("請到「設定 → 花椰菜相機」打開「語音辨識」，再回來打開這個開關。")
                 }
-                .alert("已經錄好的段落會刪掉", isPresented: confirmSegmentedShown,
+                // 關掉分段不刪已錄的段落，只是先收起來（RecordingViewModel.applyMode），所以不用紅色按鈕。
+                .alert("已錄的段落先收起來", isPresented: confirmSegmentedShown,
                        presenting: wantedSegmented) { wanted in
-                    Button("刪掉並切換", role: .destructive) {
+                    Button("改成一鏡到底") {
                         settings.segmentedRecording = wanted
                     }
                     Button("取消", role: .cancel) {}
+                } message: { _ in
+                    Text("錄好的段落不會刪掉。再打開分段錄影，就可以接著錄。")
                 }
         }
     }
@@ -59,6 +62,7 @@ struct SettingsView: View {
     private var form: some View {
         // 看多少字、有人聽、不看自己、即時反應只放在主畫面的「看多少字」選單，這裡不再重複（QC-0012，回報 #94）。
         Form {
+            homeSection
             guideSection
             promptSection
             voiceSection
@@ -67,6 +71,24 @@ struct SettingsView: View {
             micSection
             subtitleSection
             advancedSection
+        }
+    }
+
+    /// 主畫面排法 A／B 兩種都做，多米在真機上切著比。提詞框的位置在主畫面的「調整字框」裡拖。
+    private var homeSection: some View {
+        Section {
+            Picker("主畫面排法", selection: $settings.homeLayout) {
+                ForEach(HomeLayout.allCases) { layout in
+                    Text(layout.label).tag(layout)
+                }
+            }
+            if settings.promptFrame != nil {
+                Button("提詞框回到預設位置") {
+                    settings.promptFrame = nil
+                }
+            }
+        } header: {
+            Text("主畫面")
         }
     }
 
@@ -95,6 +117,7 @@ struct SettingsView: View {
 
     private var promptSection: some View {
         Section {
+            // 主畫面的提詞框調整面板、排法 A 的「大小」鍵也調這個值。
             LabeledSlider(title: "文字大小", value: $settings.fontSize, range: 16...48, step: 1,
                           display: "\(Int(settings.fontSize))")
             LabeledSlider(title: "速度", value: $settings.speed, range: 8...120, step: 2,
@@ -105,7 +128,7 @@ struct SettingsView: View {
                           display: "\(Int(settings.speechRate)) 字／分")
             Toggle("開始錄影時自動開始提詞", isOn: $settings.autoStartPrompter)
             Toggle("停頓時提詞等我", isOn: $settings.waitOnPause)
-            Toggle("分段錄影", isOn: segmentedBinding)
+            Toggle("分段錄影（照分段線一段一段錄）", isOn: segmentedBinding)
             NavigationLink("藍牙控制") {
                 RemoteSettingsView()
             }
@@ -263,12 +286,13 @@ struct SettingsView: View {
         }
     }
 
-    /// 已經錄了幾段的時候，改分段會讓它們全部作廢，先問一次。
+    /// 已經錄了幾段的時候關掉分段，先講一聲它們會收起來，畫面上的分段列才不會像是不見了。
+    /// 打開分段不用問：沒有已錄的段落（一鏡到底時都收著），收著的會自己放回來。
     private var segmentedBinding: Binding<Bool> {
         Binding<Bool>(
             get: { settings.segmentedRecording },
             set: { wanted in
-                if hasTakes {
+                if hasTakes && !wanted {
                     wantedSegmented = wanted
                 } else {
                     settings.segmentedRecording = wanted

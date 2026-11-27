@@ -159,6 +159,23 @@ enum JumpMode: String, CaseIterable, Identifiable {
     var label: String { self == .paragraph ? "逐段" : "逐行" }
 }
 
+/// 主畫面的工具擺哪裡。兩種都做，多米在真機上切著比；兩種共用同一套狀態和動作，只換擺放。
+enum HomeLayout: String, CaseIterable, Identifiable {
+    /// 排法 A：回開頭、上下一行、試捲、跟讀、字大小、調整字框排成一條，掛在提詞框正下方
+    case underPrompt
+    /// 排法 B：提詞框上面只有把手，工具收成快門上方一排有字的小圓鈕
+    case bottom
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .underPrompt: return "工具在字下面"
+        case .bottom: return "工具在底部"
+        }
+    }
+}
+
 /// 使用者偏好。全部存在 UserDefaults，改了就寫入。
 final class SettingsStore: ObservableObject {
     private let defaults = UserDefaults.standard
@@ -262,7 +279,7 @@ final class SettingsStore: ObservableObject {
 
     /// 稿件編輯頁的字級倍率 0.8–1.8
     @Published var scriptTextScale: Double { didSet { defaults.set(scriptTextScale, forKey: "scriptTextScale") } }
-    /// 用空行分段錄。關掉就整篇一鏡到底
+    /// 照使用者插的分段線（`---`）分段錄。關掉就整篇一鏡到底，分段線只當閱讀的分隔（預設關：素材一支，後續剪輯比較方便）
     @Published var segmentedRecording: Bool { didSet { defaults.set(segmentedRecording, forKey: "segmentedRecording") } }
     /// 跳轉一次跳一段或一行
     @Published var jumpMode: JumpMode { didSet { defaults.set(jumpMode.rawValue, forKey: "jumpMode") } }
@@ -286,6 +303,22 @@ final class SettingsStore: ObservableObject {
     @Published var remoteBindings: RemoteBindings {
         didSet {
             if let data = try? JSONEncoder().encode(remoteBindings) { defaults.set(data, forKey: "remoteBindings") }
+        }
+    }
+
+    /// 主畫面排法，預設 A（工具在字下面）
+    @Published var homeLayout: HomeLayout { didSet { defaults.set(homeLayout.rawValue, forKey: "homeLayout") } }
+    /// 直放時提詞框的位置和大小，用預覽區的比例存（0–1），換手機、換尺寸都套得上。nil 是預設位置。
+    /// 橫放不套這個，提詞照舊是貼著鏡頭的一直欄。
+    @Published var promptFrame: CGRect? {
+        didSet {
+            if let promptFrame {
+                let values: [Double] = [promptFrame.minX, promptFrame.minY, promptFrame.width, promptFrame.height]
+                    .map { Double($0) }
+                defaults.set(values, forKey: "promptFrame")
+            } else {
+                defaults.removeObject(forKey: "promptFrame")
+            }
         }
     }
 
@@ -339,7 +372,7 @@ final class SettingsStore: ObservableObject {
         autoLandscape = (d.object(forKey: "autoLandscape") as? Bool) ?? true
         landscapeHintDone = d.bool(forKey: "landscapeHintDone")
         scriptTextScale = (d.object(forKey: "scriptTextScale") as? Double) ?? 1.0
-        segmentedRecording = (d.object(forKey: "segmentedRecording") as? Bool) ?? true
+        segmentedRecording = (d.object(forKey: "segmentedRecording") as? Bool) ?? false
         jumpMode = JumpMode(rawValue: d.string(forKey: "jumpMode") ?? "") ?? .paragraph
         stabilization = StabilizationLevel(rawValue: d.string(forKey: "stabilization") ?? "") ?? .off
         look = d.data(forKey: "look").flatMap { try? JSONDecoder().decode(LookParams.self, from: $0) } ?? .neutral
@@ -348,7 +381,18 @@ final class SettingsStore: ObservableObject {
         showAllQuickToggles = (d.object(forKey: "showAllQuickToggles") as? Bool) ?? false
         remoteBindings = d.data(forKey: "remoteBindings")
             .flatMap { try? JSONDecoder().decode(RemoteBindings.self, from: $0) } ?? .standard
+        homeLayout = HomeLayout(rawValue: d.string(forKey: "homeLayout") ?? "") ?? .underPrompt
+        promptFrame = SettingsStore.savedFrame(d.array(forKey: "promptFrame"))
         showDebug = (d.object(forKey: "showDebug") as? Bool) ?? false
+    }
+
+    /// 存下來的四個數字（x、y、寬、高）。缺了、或不是 0–1 之間的比例就當沒有，回到預設位置。
+    private static func savedFrame(_ raw: [Any]?) -> CGRect? {
+        guard let values = raw?.compactMap({ ($0 as? NSNumber)?.doubleValue }), values.count == 4 else { return nil }
+        let rect = CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard rect.width > 0, rect.height > 0, unit.insetBy(dx: -0.01, dy: -0.01).contains(rect) else { return nil }
+        return rect
     }
 
     /// 給相機的收音設定。
