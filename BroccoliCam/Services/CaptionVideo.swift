@@ -227,6 +227,14 @@ final class CaptionVideo: @unchecked Sendable {
         }
     }
 
+    /// 樣式頁拖字幕時，字幕改由畫面上的一層顯示（才跟得上手指），影片裡先不畫，免得同一句出現兩次。
+    /// 只影響預覽；燒錄用自己的一份字幕，不受影響。
+    @MainActor
+    func setCaptionsHidden(_ hidden: Bool) {
+        guard overlay.setHidden(hidden) else { return }
+        refresh()
+    }
+
     /// 停著的時候播放器不會再要新的一格，要換一份新的 videoComposition 才會重畫。
     /// 播放中不換，換了會頓一下。
     @MainActor
@@ -266,6 +274,17 @@ final class CaptionOverlay: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Entry] = []
     private var style = CaptionStyle()
+    /// 先不畫字幕。句子和樣式照樣更新，打開就是最新的。
+    private var isHidden = false
+
+    /// 有變才回 true。
+    func setHidden(_ hidden: Bool) -> Bool {
+        lock.withLock {
+            guard isHidden != hidden else { return false }
+            isHidden = hidden
+            return true
+        }
+    }
 
     /// 隱藏的、空的不會畫。沒有變化回 false。
     @discardableResult
@@ -306,6 +325,7 @@ final class CaptionOverlay: @unchecked Sendable {
         // 影格時間和句子時間各自四捨五入過，差不到一毫秒算同一刻。
         let time = seconds + 0.0008
         return lock.withLock {
+            guard !isHidden else { return nil }
             guard let entry = entries.last(where: { $0.start <= time && time < $0.end }) else { return nil }
             return (entry.text, style)
         }
