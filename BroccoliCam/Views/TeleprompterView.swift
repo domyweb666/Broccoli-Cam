@@ -241,7 +241,8 @@ private final class PromptLinesUIView: UIView {
         removeLines { !visible.contains($0) }
         for index in visible {
             let line = lines[index]
-            guard !line.isBlank else { continue }
+            // 分段線也算空行（跳轉不停在線上），但要畫出橫線和「第 N 段」。
+            guard !line.isBlank || line.dividerLabel != nil else { continue }
             if let existing = lineViews[index] {
                 existing.setSpoken(spoken)
             } else {

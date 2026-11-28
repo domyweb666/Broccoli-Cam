@@ -128,7 +128,8 @@ struct SettingsView: View {
                           display: "\(Int(settings.speechRate)) 字／分")
             Toggle("開始錄影時自動開始提詞", isOn: $settings.autoStartPrompter)
             Toggle("停頓時提詞等我", isOn: $settings.waitOnPause)
-            Toggle("分段錄影（照分段線一段一段錄）", isOn: segmentedBinding)
+            // 照稿子裡的分段線一段一段錄；關著是一鏡到底（預設）。字太長會折成兩行，只寫四個字。
+            Toggle("分段錄影", isOn: segmentedBinding)
             NavigationLink("藍牙控制") {
                 RemoteSettingsView()
             }
