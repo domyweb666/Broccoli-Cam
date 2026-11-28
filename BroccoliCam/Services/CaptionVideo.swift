@@ -127,7 +127,14 @@ final class CaptionVideo: @unchecked Sendable {
                 throw CaptionVideoError.noVideo
             }
             let natural: CGSize = try await video.load(.naturalSize)
-            let transform: CGAffineTransform = try await video.load(.preferredTransform)
+            var transform: CGAffineTransform = try await video.load(.preferredTransform)
+            #if targetEnvironment(simulator)
+            // 測試用：模擬器的相機只錄得出橫的，設 debugCaptionPortrait 就把影片當成直拿錄的（和真機直式影片同一種轉法），
+            // 才測得到直式字幕的位置。要重開字幕專案才生效。
+            if UserDefaults.standard.bool(forKey: "debugCaptionPortrait"), transform.isIdentity, natural.width > natural.height {
+                transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: natural.height, ty: 0)
+            }
+            #endif
             let range: CMTimeRange = try await video.load(.timeRange)
             let frameRate: Float = try await video.load(.nominalFrameRate)
             let dataRate: Float = try await video.load(.estimatedDataRate)

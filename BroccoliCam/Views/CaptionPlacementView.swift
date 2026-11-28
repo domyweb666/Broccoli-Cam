@@ -105,6 +105,8 @@ struct CaptionPlacementView: View {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(Color.white.opacity(isAdjusting ? 0.8 : 0.45),
                               style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                // 白虛線在黃色、白色的畫面上看不到，墊一層淡黑影。
+                .shadow(color: .black.opacity(0.7), radius: 0.5)
                 .frame(width: boxWidth, height: boxHeight)
                 .position(x: boxCenterX, y: fit.minY + block.midY * ratio)
             Image(decorative: preview.image, scale: 1)

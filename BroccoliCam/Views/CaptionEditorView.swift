@@ -258,7 +258,11 @@ struct CaptionEditorView: View {
     /// 鍵盤出來時可用的高度變小，影片跟著縮，句子清單才有地方。
     /// 樣式頁要在影片上拖字幕，影片放大一點，下面的按鈕和滑桿捲得到就好。
     private func videoHeight(in size: CGSize) -> CGFloat {
-        let ratio: CGFloat = model.project.isLandscape ? 9.0 / 16.0 : 16.0 / 9.0
+        // 影片載入好就照真的長寬比，沒載入好先照直橫式猜。
+        let canvas: CGSize = model.canvasSize
+        let ratio: CGFloat = canvas.width > 0 && canvas.height > 0
+            ? canvas.height / canvas.width
+            : (model.project.isLandscape ? 9.0 / 16.0 : 16.0 / 9.0)
         let natural: CGFloat = size.width * ratio
         let share: CGFloat = keyboardUp ? 0.30 : (panel == .style ? 0.52 : 0.42)
         return max(80, min(natural, size.height * share))
