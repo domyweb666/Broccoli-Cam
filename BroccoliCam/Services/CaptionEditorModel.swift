@@ -92,6 +92,8 @@ final class CaptionEditorModel: ObservableObject {
     /// 影片播不出來的訊息。重新載入成功就消失。
     @Published private(set) var playerProblem: String?
     @Published private(set) var isReloading = false
+    /// 預覽畫布的大小（1080 那一級，轉正之後）。樣式頁拖字幕用它換算，和燒出來的比例一樣。還沒載入是 0。
+    @Published private(set) var canvasSize: CGSize = .zero
 
     private let store = CaptionStore.shared
     private var video: CaptionVideo?
@@ -111,6 +113,11 @@ final class CaptionEditorModel: ObservableObject {
     /// 游標在第幾個字元（UTF-16）。
     private var cursor = 0
     private var shiftBase: Snapshot?
+
+    /// 上一次改樣式的時間。連續拉滑桿、拖字幕算一步撤銷。
+    private var styledAt: Date?
+    /// 樣式頁開著：影片裡先不畫字幕，改由畫面上那一層畫。換播放器也要記得。
+    private var captionsHidden = false
 
     private var dirty = false
     /// 開啟之後改過東西。離開前一定再寫一次。
@@ -391,6 +398,7 @@ final class CaptionEditorModel: ObservableObject {
         body(&next)
         guard next.lines != before.lines || next.style != before.style else { return }
         typingID = nil
+        styledAt = nil
         push(before)
         commit(next)
     }
@@ -428,6 +436,7 @@ final class CaptionEditorModel: ObservableObject {
         guard shiftBase == nil, let last = undoStack.popLast() else { return }
         canUndo = !undoStack.isEmpty
         typingID = nil
+        styledAt = nil
         var next = project
         next.lines = last.lines
         next.style = last.style
@@ -564,8 +573,37 @@ final class CaptionEditorModel: ObservableObject {
         show(result.count == 0 ? "沒有找到" : "換了 \(result.count) 處")
     }
 
+    /// 改樣式。一秒內接著改（拉滑桿、連拖幾下）算同一步撤銷，不然撤銷會被滑桿的每一格塞滿。
     func setStyle(_ style: CaptionStyle) {
-        change { $0.style = style }
+        let now = Date()
+        let continuing: Bool = styledAt.map { now.timeIntervalSince($0) < 1 } ?? false
+        if continuing, shiftBase == nil {
+            guard style != project.style else { return }
+            var next = project
+            next.style = style
+            commit(next)
+        } else {
+            change { $0.style = style }
+        }
+        styledAt = now
+    }
+
+    /// 樣式頁開、關時叫。開著時影片裡不畫字幕，免得和畫面上可以拖的那一句重疊。
+    func hideCaptionsInVideo(_ hidden: Bool) {
+        captionsHidden = hidden
+        video?.setCaptionsHidden(hidden)
+    }
+
+    /// 樣式頁拖曳用的那一句：現在播到的，沒有就用時間最近的一句，畫面上永遠有字可以拖。
+    func captionText(near time: Double) -> String? {
+        let lines = project.burnLines
+        if let current = lines.first(where: { $0.start <= time && time < $0.end }) { return current.text }
+        let nearest = lines.min { distance($0, to: time) < distance($1, to: time) }
+        return nearest?.text
+    }
+
+    private func distance(_ line: CaptionLine, to time: Double) -> Double {
+        time < line.start ? line.start - time : max(0, time - line.end)
     }
 
     // MARK: - 整支平移
@@ -672,8 +710,10 @@ final class CaptionEditorModel: ObservableObject {
         let item: AVPlayerItem = try await video.playerItem()
         try Task.checkCancellation()
         video.update(lines: project.burnLines, style: project.style)
+        video.setCaptionsHidden(captionsHidden)
         self.video = video
         has4K = video.is4K
+        if let size = try? video.pixelSize(.hd1080) { canvasSize = size }
         player.replaceCurrentItem(with: item)
         player.actionAtItemEnd = .pause
         watchPlayer()

@@ -112,6 +112,10 @@ struct CaptionEditorView: View {
                     model.leaveForeground(toBackground: phase == .background)
                 }
             }
+            .onChange(of: panel) { _, now in
+                // 樣式頁開著時影片裡先不畫字幕，免得和上面那層可以拖的字重疊。
+                model.hideCaptionsInVideo(now == .style)
+            }
             .onChange(of: model.shiftOffset) { _, offset in
                 // 別的動作把平移收尾了，面板也跟著收。
                 if offset == nil, panel == .shift { panel = .none }
@@ -222,6 +226,12 @@ struct CaptionEditorView: View {
                     .onTapGesture { model.togglePlay() }
                     .accessibilityLabel(model.isPlaying ? "暫停" : "播放")
                     .accessibilityAddTraits(.isButton)
+                    .overlay {
+                        // 樣式頁：字幕改由這一層畫，可以直接拖、雙指縮放。
+                        if panel == .style {
+                            CaptionPlacementLayer(model: model, clock: model.clock)
+                        }
+                    }
                     .overlay { playerProblem }
                 CaptionTransport(model: model, clock: model.clock)
                 if let message = model.saveError {
@@ -246,10 +256,16 @@ struct CaptionEditorView: View {
     }
 
     /// 鍵盤出來時可用的高度變小，影片跟著縮，句子清單才有地方。
+    /// 樣式頁要在影片上拖字幕，影片放大一點，下面的按鈕和滑桿捲得到就好。
     private func videoHeight(in size: CGSize) -> CGFloat {
-        let ratio: CGFloat = model.project.isLandscape ? 9.0 / 16.0 : 16.0 / 9.0
+        // 影片載入好就照真的長寬比，沒載入好先照直橫式猜。
+        let canvas: CGSize = model.canvasSize
+        let ratio: CGFloat = canvas.width > 0 && canvas.height > 0
+            ? canvas.height / canvas.width
+            : (model.project.isLandscape ? 9.0 / 16.0 : 16.0 / 9.0)
         let natural: CGFloat = size.width * ratio
-        return max(80, min(natural, size.height * (keyboardUp ? 0.30 : 0.42)))
+        let share: CGFloat = keyboardUp ? 0.30 : (panel == .style ? 0.52 : 0.42)
+        return max(80, min(natural, size.height * share))
     }
 
     @ViewBuilder
@@ -353,8 +369,22 @@ struct CaptionEditorView: View {
     private var middle: some View {
         if panel == .style {
             ScrollView {
-                CaptionStylePicker(style: styleBinding)
-                    .padding(16)
+                VStack(spacing: 4) {
+                    Text("在影片上拖字幕可以換位置，兩指撐開、捏小可以改大小。")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CaptionStylePicker(style: styleBinding)
+                        .padding(.top, 8)
+                    // 新的字幕專案用設定裡的預設樣式；想沿用這次調好的，按這裡存成預設。
+                    CaptionTextButton(title: "以後的新字幕都用這個樣式") {
+                        settings.captionStyle = model.project.style
+                        model.show("新的字幕專案會用這個樣式")
+                    }
+                    .disabled(settings.captionStyle == model.project.style)
+                    .opacity(settings.captionStyle == model.project.style ? 0.4 : 1)
+                }
+                .padding(16)
             }
             .frame(maxHeight: .infinity)
         } else if model.project.lines.isEmpty {

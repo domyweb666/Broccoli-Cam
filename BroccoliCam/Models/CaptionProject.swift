@@ -117,6 +117,7 @@ struct CaptionStyle: Codable, Equatable {
         }
     }
 
+    /// 字級的三個快速鍵。真正存的是 scale，這裡只是三個常用的值。
     enum Size: String, Codable, CaseIterable, Identifiable {
         case small, medium, large
         var id: String { rawValue }
@@ -127,8 +128,18 @@ struct CaptionStyle: Codable, Equatable {
             case .large: return "大"
             }
         }
+
+        /// 舊版只有這三級。繪製時這三個值會剛好落在舊版的字級上，舊專案字不會變大變小。
+        var scale: Double {
+            switch self {
+            case .small: return 0.84
+            case .medium: return 1
+            case .large: return 1.17
+            }
+        }
     }
 
+    /// 位置的三個快速鍵。直式、橫式的「下」高度不一樣，所以沒拖過時存的是這個，不是比例。
     enum Position: String, Codable, CaseIterable, Identifiable {
         case top, middle, bottom
         var id: String { rawValue }
@@ -141,9 +152,105 @@ struct CaptionStyle: Codable, Equatable {
         }
     }
 
+    /// 拖過的位置：字幕塊的中心，佔畫面寬、高的比例（0 是左邊、上面）。
+    struct Spot: Codable, Equatable {
+        var x: Double
+        var y: Double
+    }
+
+    /// 字級可以調的範圍，中 = 1。原本小 0.84、大 1.17，往兩邊再放一些。
+    static let scaleRange: ClosedRange<Double> = 0.6...1.6
+    /// 字幕框寬度可以調的範圍，1 = 原本的寬（直式畫面寬的 78%、橫式 84%）。
+    static let widthRange: ClosedRange<Double> = 0.5...1.2
+
     var look: Look = .outline
-    var size: Size = .medium
+    /// 字級，中 = 1。
+    var scale: Double = 1
+    /// 沒拖過時用的預設位置。
     var position: Position = .bottom
+    /// 拖過的位置。nil 是照 position 放，直式、橫式各自用原本的高度。
+    var spot: Spot?
+    /// 字幕框寬度（一行最寬多寬），1 = 原本的寬。字放不下會先縮小、再斷成兩行。
+    var width: Double = 1
+
+    init(look: Look = .outline, scale: Double = 1, position: Position = .bottom,
+         spot: Spot? = nil, width: Double = 1) {
+        self.look = look
+        self.scale = Self.clampScale(scale)
+        self.position = position
+        self.spot = spot.map(Self.clampSpot)
+        self.width = Self.clampWidth(width)
+    }
+
+    /// 字級剛好是三個快速鍵之一就回那一個，給按鈕亮燈用。
+    var size: Size? {
+        Size.allCases.first { abs($0.scale - scale) < 0.005 }
+    }
+
+    /// 最接近的快速鍵。存檔時寫給舊版 App 看的。
+    private var nearestSize: Size {
+        Size.allCases.min { abs($0.scale - scale) < abs($1.scale - scale) } ?? .medium
+    }
+
+    /// 位置、大小、寬度回到預設，款式（顏色）留著。
+    mutating func resetLayout() {
+        scale = 1
+        position = .bottom
+        spot = nil
+        width = 1
+    }
+
+    /// 三個值不同就是另一張字幕圖，給繪製的快取當鑰匙。
+    var drawingKey: String {
+        let place: String = spot.map { String(format: "%.4f,%.4f", $0.x, $0.y) } ?? position.rawValue
+        return "\(look.rawValue)|\(String(format: "%.4f", scale))|\(place)|\(String(format: "%.4f", width))"
+    }
+
+    static func clampScale(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, scaleRange.lowerBound), scaleRange.upperBound) : 1
+    }
+
+    static func clampWidth(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, widthRange.lowerBound), widthRange.upperBound) : 1
+    }
+
+    static func clampSpot(_ spot: Spot) -> Spot {
+        func unit(_ value: Double) -> Double { value.isFinite ? min(max(value, 0), 1) : 0.5 }
+        return Spot(x: unit(spot.x), y: unit(spot.y))
+    }
+
+    // MARK: - 存檔
+    //
+    // 舊版只存 look、size、position 三個字串。新版多存 scale、spot、width：
+    // - 讀舊檔：沒有 scale 就照 size 換（小 0.84、中 1、大 1.17，畫出來和舊版同一個字級）；
+    //   沒有 spot 就是 nil，照 position 放，和舊版同一個位置；沒有 width 就是 1，和舊版同寬。
+    // - 寫新檔：照樣寫 size（最接近的那級）和 position，舊版 App 讀得進來，只是看不到拖過的位置。
+    // 任何一欄讀壞了都用預設值，不讓整個專案打不開。
+
+    private enum CodingKeys: String, CodingKey {
+        case look, size, position, scale, spot, width
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        let look: Look = (try? box.decode(Look.self, forKey: .look)) ?? .outline
+        let oldSize: Size = (try? box.decode(Size.self, forKey: .size)) ?? .medium
+        let scale: Double = (try? box.decode(Double.self, forKey: .scale)) ?? oldSize.scale
+        let position: Position = (try? box.decode(Position.self, forKey: .position)) ?? .bottom
+        let spot: Spot? = try? box.decode(Spot.self, forKey: .spot)
+        let width: Double = (try? box.decode(Double.self, forKey: .width)) ?? 1
+        self.init(look: look, scale: scale, position: position, spot: spot, width: width)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(look, forKey: .look)
+        try box.encode(nearestSize, forKey: .size)
+        try box.encode(position, forKey: .position)
+        try box.encode(scale, forKey: .scale)
+        try box.encodeIfPresent(spot, forKey: .spot)
+        try box.encode(width, forKey: .width)
+    }
 }
 
 /// 一段影片聽到的字。時間是影片檔自己的秒數，不管接片怎麼裁都能換算。

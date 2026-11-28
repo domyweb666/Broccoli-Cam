@@ -4,7 +4,7 @@ import CoreText
 import CoreVideo
 import Foundation
 
-/// 把一句字幕畫成圖。校對頁的預覽和燒錄用同一張，看到的就是會燒的。
+/// 把一句字幕畫成圖。校對頁的預覽、樣式頁拖曳時的預覽和燒錄都用同一套排版、同一批像素，看到的就是會燒的。
 enum CaptionRenderer {
     /// 已經放在畫布上該在的位置（Core Image 座標，原點左下），直接疊到影格上就好。沒有字就回 nil。
     static func image(text: String, style: CaptionStyle, canvas: CGSize) -> CIImage? {
@@ -16,11 +16,39 @@ enum CaptionRenderer {
         let width = Int(canvas.width.rounded())
         let height = Int(canvas.height.rounded())
         guard width >= 16, height >= 16 else { return nil }
-        let options = "\(style.look.rawValue)|\(style.size.rawValue)|\(style.position.rawValue)"
-        let key = "\(width)x\(height)|\(options)|\(text)" as NSString
+        let key = "\(width)x\(height)|\(style.drawingKey)|\(text)" as NSString
         if let kept = cache.object(forKey: key) { return kept }
-        guard let made = draw(text: text, style: style, width: width, height: height) else { return nil }
+        guard let painted = paint(text: text, style: style, width: width, height: height) else { return nil }
+        let made = CaptionBitmap(pixels: painted.pixels, x: painted.left, y: painted.upper,
+                                 width: painted.width, height: painted.height,
+                                 canvasWidth: width, canvasHeight: height)
         cache.setObject(made, forKey: key, cost: made.byteCount)
+        return made
+    }
+
+    /// 樣式頁拖字幕時給畫面看的。和 bitmap 是同一次排版、同一批像素，只是不做疊到影格用的換算，
+    /// 拖一下就畫一張也跟得上。位置是畫布座標（原點左上），畫面照比例縮放就和燒出來的一樣。
+    static func preview(text: String, style: CaptionStyle, canvas: CGSize) -> CaptionPreview? {
+        let width = Int(canvas.width.rounded())
+        let height = Int(canvas.height.rounded())
+        guard width >= 16, height >= 16 else { return nil }
+        let key = "\(width)x\(height)|\(style.drawingKey)|\(text)" as NSString
+        if let kept = previewCache.object(forKey: key) { return kept }
+        guard let painted = paint(text: text, style: style, width: width, height: height),
+              let provider = CGDataProvider(data: Data(painted.pixels) as CFData),
+              let image = CGImage(width: painted.width, height: painted.height, bitsPerComponent: 8,
+                                  bitsPerPixel: 32, bytesPerRow: painted.width * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: true,
+                                  intent: .defaultIntent) else { return nil }
+        let made = CaptionPreview(
+            image: image,
+            frame: CGRect(x: painted.left, y: painted.upper, width: painted.width, height: painted.height),
+            block: painted.layout.block,
+            boxWidth: painted.layout.boxWidth
+        )
+        previewCache.setObject(made, forKey: key)
         return made
     }
 
@@ -29,6 +57,13 @@ enum CaptionRenderer {
         let cache = NSCache<NSString, CaptionBitmap>()
         cache.countLimit = 60
         cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
+
+    /// 拖的時候每動一下都是新的一張，只留最近的幾張，和燒錄的分開放，才不會把燒錄要用的擠掉。
+    private static let previewCache: NSCache<NSString, CaptionPreview> = {
+        let cache = NSCache<NSString, CaptionPreview>()
+        cache.countLimit = 12
         return cache
     }()
 
@@ -47,17 +82,31 @@ enum CaptionRenderer {
     private static let margin: CGFloat = 0.4
     /// 一行最多縮到這個倍率，再小就改兩行。
     private static let minimumScale: CGFloat = 0.7
+    /// 字幕框最寬到畫面寬的這個比例，兩邊至少留一點，描邊才不會被切掉。
+    private static let widestBox: CGFloat = 0.96
 
-    /// 以畫布寬為準的比例。直式 12 字、最大級還放得進安全區。
-    private static func fontRatio(_ size: CaptionStyle.Size, portrait: Bool) -> CGFloat {
-        switch size {
-        case .small: return portrait ? 0.046 : 0.027
-        case .medium: return portrait ? 0.055 : 0.032
-        case .large: return portrait ? 0.064 : 0.038
-        }
+    /// 以畫布寬為準的比例。舊版只有小中大三級（直式 12 字、最大級還放得進安全區），
+    /// scale 剛好是那三級時一定給舊版的值；中間照直線內插，超出就沿最近那一段往外延伸。
+    private static func fontRatio(_ scale: Double, portrait: Bool) -> CGFloat {
+        let knots: [(scale: Double, ratio: Double)] = portrait
+            ? [(CaptionStyle.Size.small.scale, 0.046), (CaptionStyle.Size.medium.scale, 0.055),
+               (CaptionStyle.Size.large.scale, 0.064)]
+            : [(CaptionStyle.Size.small.scale, 0.027), (CaptionStyle.Size.medium.scale, 0.032),
+               (CaptionStyle.Size.large.scale, 0.038)]
+        if let exact = knots.first(where: { $0.scale == scale }) { return CGFloat(exact.ratio) }
+        let low = scale < knots[1].scale ? knots[0] : knots[1]
+        let high = scale < knots[1].scale ? knots[1] : knots[2]
+        let along: Double = (scale - low.scale) / (high.scale - low.scale)
+        return CGFloat(max(0.005, low.ratio + (high.ratio - low.ratio) * along))
     }
 
-    /// 字幕塊的上緣（從畫面最上面往下算）。
+    /// 字幕框（一行最寬）佔畫布寬的比例。width = 1 是舊版的寬。
+    private static func boxRatio(_ width: Double, portrait: Bool) -> CGFloat {
+        let base: CGFloat = portrait ? 0.78 : 0.84
+        return min(widestBox, base * CGFloat(width))
+    }
+
+    /// 沒拖過時字幕塊的上緣（從畫面最上面往下算）。和舊版一模一樣，舊專案的字才不會跑位。
     private static func blockTop(_ position: CaptionStyle.Position, portrait: Bool,
                                  canvasHeight: CGFloat, blockHeight: CGFloat) -> CGFloat {
         switch position {
@@ -70,14 +119,34 @@ enum CaptionRenderer {
         }
     }
 
-    // MARK: - 畫
+    // MARK: - 排版
 
     private struct Row {
         let line: CTLine
         let width: CGFloat
     }
 
-    private static func draw(text: String, style: CaptionStyle, width: Int, height: Int) -> CaptionBitmap? {
+    /// 排好的一句：每一行、字級、字幕塊在畫布上的範圍（原點左上）。
+    private struct Layout {
+        let rows: [Row]
+        let em: CGFloat
+        let padY: CGFloat
+        let block: CGRect
+        let isBox: Bool
+        /// 字幕框（一行最寬）有多寬，像素。
+        let boxWidth: CGFloat
+    }
+
+    private struct Painted {
+        let pixels: [UInt8]
+        let left: Int
+        let upper: Int
+        let width: Int
+        let height: Int
+        let layout: Layout
+    }
+
+    private static func layout(text: String, style: CaptionStyle, width: Int, height: Int) -> Layout? {
         let texts: [String] = cleaned(text)
         guard !texts.isEmpty else { return nil }
         let canvasWidth = CGFloat(width)
@@ -85,11 +154,12 @@ enum CaptionRenderer {
         let portrait: Bool = height >= width
         let isBox: Bool = style.look == .box
 
-        let baseSize: CGFloat = canvasWidth * fontRatio(style.size, portrait: portrait)
-        let safeWidth: CGFloat = canvasWidth * (portrait ? 0.78 : 0.84)
-        // 底框和描邊也要在安全區裡。
+        let baseSize: CGFloat = canvasWidth * fontRatio(style.scale, portrait: portrait)
+        let boxWidth: CGFloat = canvasWidth * boxRatio(style.width, portrait: portrait)
+        // 底框和描邊也要在字幕框裡。
         let edge: CGFloat = isBox ? boxPadX : outline
-        let available: CGFloat = safeWidth - 2 * edge * baseSize
+        let available: CGFloat = boxWidth - 2 * edge * baseSize
+        guard available > 1 else { return nil }
         let fitted = fit(texts, baseSize: baseSize, available: available)
         guard !fitted.rows.isEmpty else { return nil }
 
@@ -102,9 +172,30 @@ enum CaptionRenderer {
 
         let blockWidth: CGFloat = textWidth + 2 * padX
         let blockHeight: CGFloat = textHeight + 2 * padY
-        let top: CGFloat = blockTop(style.position, portrait: portrait,
-                                    canvasHeight: canvasHeight, blockHeight: blockHeight)
-        let block = CGRect(x: (canvasWidth - blockWidth) / 2, y: top, width: blockWidth, height: blockHeight)
+        let block: CGRect
+        if let spot = style.spot {
+            // 拖過的：中心放在那個比例上，但整塊（連描邊）要留在畫面裡，拖到邊邊會停住。
+            // 邊上再留短邊的 1.5%，字貼著畫面邊緣很難讀，平台裁切時也容易被切到。
+            let inset: CGFloat = outline * em + min(canvasWidth, canvasHeight) * 0.015
+            let centerX: CGFloat = CGFloat(spot.x) * canvasWidth
+            let centerY: CGFloat = CGFloat(spot.y) * canvasHeight
+            let left: CGFloat = min(max(centerX - blockWidth / 2, inset), canvasWidth - inset - blockWidth)
+            let top: CGFloat = min(max(centerY - blockHeight / 2, inset), canvasHeight - inset - blockHeight)
+            block = CGRect(x: left, y: top, width: blockWidth, height: blockHeight)
+        } else {
+            let top: CGFloat = blockTop(style.position, portrait: portrait,
+                                        canvasHeight: canvasHeight, blockHeight: blockHeight)
+            block = CGRect(x: (canvasWidth - blockWidth) / 2, y: top, width: blockWidth, height: blockHeight)
+        }
+        return Layout(rows: fitted.rows, em: em, padY: padY, block: block, isBox: isBox, boxWidth: boxWidth)
+    }
+
+    // MARK: - 畫
+
+    private static func paint(text: String, style: CaptionStyle, width: Int, height: Int) -> Painted? {
+        guard let layout = layout(text: text, style: style, width: width, height: height) else { return nil }
+        let em: CGFloat = layout.em
+        let block: CGRect = layout.block
 
         // 影格的顏色是兩個像素一組，位置和大小都對齊偶數，直接疊上去才不會有色邊。
         let room: CGFloat = margin * em
@@ -127,16 +218,17 @@ enum CaptionRenderer {
             }
             // 畫布座標（原點左上）換成這張圖的座標（原點左下）。
             let bottomUp: CGFloat = CGFloat(imageHeight) + CGFloat(upper)
-            if isBox {
+            if layout.isBox {
                 let rect = CGRect(x: block.minX - CGFloat(left), y: bottomUp - block.maxY,
                                   width: block.width, height: block.height)
                 drawBox(rect, radius: boxRadius * em, in: context)
             }
-            for (index, row) in fitted.rows.enumerated() {
-                let rowTop: CGFloat = block.minY + padY + CGFloat(index) * lineStep * em
+            for (index, row) in layout.rows.enumerated() {
+                let rowTop: CGFloat = block.minY + layout.padY + CGFloat(index) * lineStep * em
                 let baseline: CGFloat = rowTop + ascent * em
-                let origin = CGPoint(x: (canvasWidth - row.width) / 2 - CGFloat(left), y: bottomUp - baseline)
-                if !isBox {
+                // 每一行對齊字幕塊的中線。沒拖過時字幕塊在正中間，和舊版一樣。
+                let origin = CGPoint(x: block.midX - row.width / 2 - CGFloat(left), y: bottomUp - baseline)
+                if !layout.isBox {
                     strokeOutline(of: row.line, at: origin, width: outline * em * 2, in: context)
                 }
                 fill(row.line, at: origin, look: style.look, in: context)
@@ -144,8 +236,8 @@ enum CaptionRenderer {
             return true
         }
         guard drawn else { return nil }
-        return CaptionBitmap(pixels: pixels, x: left, y: upper, width: imageWidth, height: imageHeight,
-                             canvasWidth: width, canvasHeight: height)
+        return Painted(pixels: pixels, left: left, upper: upper, width: imageWidth, height: imageHeight,
+                       layout: layout)
     }
 
     private static func evenDown(_ value: CGFloat) -> Int {
@@ -207,7 +299,7 @@ enum CaptionRenderer {
         CTLineDraw(line, context)
     }
 
-    // MARK: - 排版
+    // MARK: - 斷行
 
     /// 使用者自己換行就照他的，最多兩行，多的併到第二行。
     private static func cleaned(_ text: String) -> [String] {
@@ -264,6 +356,24 @@ enum CaptionRenderer {
             kCTLanguageAttributeName as String: "zh-Hant"
         ]
         return CFAttributedStringCreate(kCFAllocatorDefault, text as CFString, attributes as CFDictionary)
+    }
+}
+
+/// 樣式頁預覽用的一句字幕。座標都是畫布像素（原點左上），畫面照「畫面寬 ÷ 畫布寬」縮放就對得上。
+final class CaptionPreview: @unchecked Sendable {
+    let image: CGImage
+    /// 圖放在畫布的哪裡。
+    let frame: CGRect
+    /// 字（連底框）的範圍，拖曳從它的中心開始算。
+    let block: CGRect
+    /// 字幕框（一行最寬）有多寬。
+    let boxWidth: CGFloat
+
+    init(image: CGImage, frame: CGRect, block: CGRect, boxWidth: CGFloat) {
+        self.image = image
+        self.frame = frame
+        self.block = block
+        self.boxWidth = boxWidth
     }
 }
 
