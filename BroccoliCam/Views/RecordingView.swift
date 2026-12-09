@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 /// 拍攝主畫面：9:16 前鏡頭預覽、提詞、構圖框、錄影控制。
 struct RecordingView: View {
@@ -10,6 +11,8 @@ struct RecordingView: View {
     @StateObject private var orientation = OrientationMonitor()
     @StateObject private var companion = CompanionModel()
     @StateObject private var clipPlayer = CompanionClipPlayer()
+    /// 分段等決定時「看這段」原地播用的播放器。
+    @StateObject private var segmentPlayer = SegmentPreviewPlayer()
 
     @State private var showScript = false
     @State private var showSettings = false
@@ -114,6 +117,7 @@ struct RecordingView: View {
         VStack(spacing: 10) {
             Spacer()
             if uiAngle == 0 {
+                inlinePlayback
                 noticeLayer
                 statusAndSegments
             }
@@ -148,6 +152,48 @@ struct RecordingView: View {
                 .padding(.leading, usesToolbar ? 66 : 10)
                 .padding(.trailing, showsListener ? 125 : 10)
                 .transition(.opacity)
+        }
+    }
+
+    /// 「看這段」A 版：決定區上面原地播剛錄的那段（30-prototype-spec B1 第 3 項）。只在直放時出現，橫放一律拉起半頁播。
+    @ViewBuilder
+    private var inlinePlayback: some View {
+        if viewModel.watchingPending, viewModel.pending != nil {
+            SegmentInlinePlayer(player: segmentPlayer, title: "第 \(viewModel.currentIndex + 1) 段") {
+                viewModel.stopWatching()
+            }
+            .padding(.horizontal, 10)
+            .transition(.opacity)
+        }
+    }
+
+    /// 「看這段」要用哪一種播法。橫放時決定區轉到側邊放不下小卡，改拉起半頁。
+    private var watchesInSheet: Bool {
+        settings.segmentPlayback == .sheet || uiAngle != 0
+    }
+
+    /// 原地播開始或收起：開始時先停相機、音訊切到播放，聲音才會從喇叭出來；收起時把相機叫回來。
+    private func watchingChanged(_ watching: Bool) {
+        if watching, let take = viewModel.pending {
+            camera.stop()
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(.playback, mode: .moviePlayback)
+                try session.setActive(true)
+            } catch {
+                camera.log("看這段的音訊設定失敗：\(error.localizedDescription)")
+            }
+            let model: RecordingViewModel = viewModel
+            segmentPlayer.onEnd = { [weak model] in
+                // 播完回到同一個決定（研究 21 改善 1）。
+                model?.stopWatching()
+            }
+            segmentPlayer.open(take.url)
+        } else {
+            segmentPlayer.close()
+            guard scenePhase == .active, viewModel.review == nil, viewModel.checkPlayback == nil,
+                  !viewModel.isCaptionEditing else { return }
+            startCamera()
         }
     }
 
@@ -208,7 +254,7 @@ struct RecordingView: View {
 
         return ZStack {
             // 檢查的小卡會長到開關那裡，留用或重錄之前先收起來。
-            if !showLook, viewModel.pendingCheck == nil, !usesBottomRow {
+            if !showLook, viewModel.pendingCheck == nil, !viewModel.watchingPending, !usesBottomRow {
                 QuickToggles(
                     isBusy: viewModel.isBusy,
                     showsVoice: columnVoice,
@@ -410,6 +456,7 @@ struct RecordingView: View {
             .onChange(of: showSettings) { _, _ in updateHardwareEnabled() }
             .onChange(of: showModes) { _, _ in updateHardwareEnabled() }
             .onChange(of: showUnsaved) { _, _ in updateHardwareEnabled() }
+            .onChange(of: viewModel.watchingPending) { _, watching in watchingChanged(watching) }
             .onChange(of: adjusting) { _, _ in updateHardwareEnabled() }
             .onChange(of: viewModel.phase) { _, phase in
                 // 面板會蓋住停止鈕；一鍵優化跑到一半就開錄也在這裡停掉。
@@ -513,13 +560,16 @@ struct RecordingView: View {
         switch phase {
         case .active:
             // 播放視窗、完成頁、校對頁自己會停相機，關掉才叫起來。
-            if viewModel.review == nil && !viewModel.isCaptionEditing && viewModel.checkPlayback == nil {
+            if viewModel.review == nil && !viewModel.isCaptionEditing && viewModel.checkPlayback == nil
+                && !viewModel.watchingPending {
                 startCamera()
             }
             clipPlayer.resume()
             viewModel.checker.hold(.background, false)
             viewModel.syncChecks()
         case .background:
+            // 原地播的「看這段」收起來，回來是相機。
+            viewModel.stopWatching()
             // 在背景辨識會被系統收走，回來再聽。
             viewModel.checker.hold(.background, true)
             viewModel.interrupt()
@@ -572,7 +622,8 @@ struct RecordingView: View {
                 startCamera()
                 viewModel.playbackClosed()
             }) { playback in
-                TakePlaybackView(playback: playback, retakeTitle: "重錄這段",
+                // 「看這段」拉起來的不放重錄：決定回到決定列做。
+                TakePlaybackView(playback: playback, retakeTitle: playback.offersRetake ? "重錄這段" : nil,
                                  onRetake: { viewModel.requestRetake(playback.file) })
             }
     }
@@ -652,7 +703,9 @@ struct RecordingView: View {
                       sideways: uiAngle != 0,
                       showModes: $showModes)
             if viewModel.isSegmented {
-                SegmentBar(viewModel: viewModel)
+                SegmentBar(viewModel: viewModel, player: segmentPlayer) {
+                    watchTapped()
+                }
             }
         }
     }
@@ -732,7 +785,8 @@ struct RecordingView: View {
     /// 「第 2 段有 1 處」和「聲音會送到 Apple 辨識」多佔的高度。分段列原本就留了一列按鈕的位置。
     private var extraHeight: CGFloat {
         let hasButtons: Bool = viewModel.allRecorded || viewModel.pending != nil
-        var rows: CGFloat = hasButtons ? 54 : 0
+        // 決定列 52 高（30-prototype-spec B1），接成一支的鍵 46 高。
+        var rows: CGFloat = viewModel.pending != nil ? 60 : (hasButtons ? 54 : 0)
         if !viewModel.checkFlags.isEmpty { rows += 52 }
         if viewModel.showsCheckSending { rows += 26 }
         return max(0, rows - 54)
@@ -783,6 +837,15 @@ struct RecordingView: View {
         // 校對頁可能要辨識，檢查先讓開。
         viewModel.checker.hold(.captions, open)
         if !open { startCamera() }
+    }
+
+    /// 決定列中鍵：還沒在播就開始看；原地播著就暫停／繼續。
+    private func watchTapped() {
+        if viewModel.watchingPending {
+            segmentPlayer.toggle()
+        } else {
+            viewModel.watchPending(inSheet: watchesInSheet)
+        }
     }
 
     private func startCamera() {
@@ -1554,6 +1617,10 @@ private struct ControlBar: View {
 private struct SegmentBar: View {
     @EnvironmentObject private var settings: SettingsStore
     @ObservedObject var viewModel: RecordingViewModel
+    /// 「看這段」原地播的播放器，中鍵跟著它換「暫停」。
+    @ObservedObject var player: SegmentPreviewPlayer
+    /// 按了「看這段」。
+    let onWatch: () -> Void
 
     /// 這一段預估要講多久。
     private var estimateText: String {
@@ -1637,8 +1704,8 @@ private struct SegmentBar: View {
 
             if let entry = viewModel.pendingCheck {
                 TakeCheckCard(entries: [entry], sendsAudioOut: viewModel.checker.sendsAudioOut,
-                              maxRows: TakeCheckCard.compactRows) { _, issue in
-                    viewModel.openPendingCheck(issue)
+                              maxRows: TakeCheckCard.compactRows) { _, time in
+                    viewModel.openPendingCheck(at: time)
                 }
             }
 
@@ -1654,6 +1721,7 @@ private struct SegmentBar: View {
             flags
 
             if viewModel.pending != nil {
+                // 30-prototype-spec B1 第 7 項：左「重錄這段」、中「看這段」、右「留用，下一段」，字照舊（優點 6）。
                 HStack(spacing: 10) {
                     Button {
                         viewModel.retakePending()
@@ -1663,9 +1731,11 @@ private struct SegmentBar: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            // 壓在預覽上要不透明（--bc-cell-2 #3A3A3C）。
+                            .background(Self.cell2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+                    watchButton
                     Button {
                         viewModel.acceptPending()
                     } label: {
@@ -1674,7 +1744,7 @@ private struct SegmentBar: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .frame(maxWidth: .infinity, minHeight: 52)
                             .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                 }
@@ -1695,6 +1765,58 @@ private struct SegmentBar: View {
         .padding(.vertical, 8)
         .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 10)
+    }
+
+    /// 卡片底 --bc-cell #2C2C2E、第二層 --bc-cell-2 #3A3A3C。
+    private static let cell = Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255)
+    private static let cell2 = Color(red: 58 / 255, green: 58 / 255, blue: 60 / 255)
+
+    /// 原地播著、而且正在播。
+    private var isPlayingHere: Bool {
+        viewModel.watchingPending && player.isPlaying
+    }
+
+    /// 中鍵第二行：播著寫播到哪，不然寫這段多長。
+    private var watchDetail: String {
+        if isPlayingHere { return ScriptSegments.formatDuration(player.current) }
+        if let seconds = viewModel.pendingLength { return ScriptSegments.formatDuration(seconds) }
+        return " "
+    }
+
+    /// 決定列中間的「看這段」，播著時換「暫停」。
+    private var watchButton: some View {
+        Button(action: onWatch) {
+            VStack(spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: isPlayingHere ? "pause.fill" : "play.fill")
+                        .font(.caption)
+                    Text(isPlayingHere ? "暫停" : "看這段")
+                        .font(.footnote.weight(.semibold))
+                }
+                Text(watchDetail)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.72))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(.white)
+            .frame(width: 82)
+            .frame(minHeight: 52)
+            .background(Self.cell, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(watchAccessibility)
+    }
+
+    private var watchAccessibility: String {
+        if isPlayingHere { return "暫停播放" }
+        guard let seconds = viewModel.pendingLength else { return "看這段" }
+        return "看這段，長度 " + ScriptSegments.formatDuration(seconds)
     }
 
     /// 留用了但檢查出東西的段落，點了跳過去聽。

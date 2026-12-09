@@ -426,10 +426,10 @@ struct VideoReviewView: View {
         let unscripted: Int = video.isStitched ? max(0, video.takes.count - entries.count) : 0
         if !entries.isEmpty {
             TakeCheckCard(entries: entries, sendsAudioOut: checker.sendsAudioOut,
-                          unscripted: unscripted) { entry, issue in
+                          unscripted: unscripted) { entry, time in
                 guard playback == nil, captionTicket == nil, !isMakingProject else { return }
                 player?.pause()
-                playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues, time: issue.time)
+                playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues, time: time)
             }
             .padding(.horizontal, 16)
         }

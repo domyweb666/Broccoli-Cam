@@ -132,6 +132,14 @@ struct SettingsView: View {
             Toggle("停頓時提詞等我", isOn: $settings.waitOnPause)
             // 照稿子裡的分段線一段一段錄；關著是一鏡到底（預設）。字太長會折成兩行，只寫四個字。
             Toggle("分段錄影", isOn: segmentedBinding)
+            if settings.segmentedRecording {
+                // 研究 21 改善 1 的 A／B：剛錄完的一段在決定區原地播，或拉起半頁播。兩版都留，真機切著比。
+                Picker("看這段的樣子", selection: $settings.segmentPlayback) {
+                    ForEach(SegmentPlayback.allCases) { style in
+                        Text(style.label).tag(style)
+                    }
+                }
+            }
             NavigationLink("藍牙控制") {
                 RemoteSettingsView()
             }

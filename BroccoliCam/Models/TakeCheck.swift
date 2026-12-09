@@ -37,6 +37,8 @@ struct TakeReport: Equatable {
     var isIncomplete = false
     /// 只對上一部分、說不出哪裡不一樣的有幾句。
     var unclear = 0
+    /// 那幾句在影片檔的第幾秒，點了從那句前面一點播。
+    var unclearTimes: [Double] = []
     /// 幾乎沒聽到，這份聽寫不可以留著用。
     var heardLittle = false
 
@@ -74,7 +76,10 @@ struct TakeReport: Equatable {
             }
             wasMissing = false
             guard let doubt = line.doubt else {
-                if line.status == .uncertain { unclear += 1 }
+                if line.status == .uncertain {
+                    unclear += 1
+                    unclearTimes.append(line.start + from)
+                }
                 continue
             }
             found.append(TakeIssue(kind: doubt == .number ? .number : .word, script: line.doubtScript ?? line.text,
@@ -161,10 +166,14 @@ struct TakeCheckSummary {
     }
 
     let rows: [Row]
+    /// 辨識沒把握的有幾句（說不出哪裡不一樣，不一定是講錯）。
+    let unclear: Int
+    /// 第一句辨識沒把握的在哪一段、第幾秒。舊的結果沒記時間就是 nil，那一列只寫字不能點。
+    let firstUnclear: (entry: TakeCheckEntry, time: Double)?
     let isChecking: Bool
     /// 全部檢查完，沒有任何一處要看。
     let isClean: Bool
-    /// 沒檢查到、沒聽清楚的說明。
+    /// 沒檢查到的說明。辨識沒把握另外一列（unclear）。
     let note: String?
     /// 有幾段沒有稿子、沒得檢查。有的話不可以整支寫沒問題。
     let skipped: String?
@@ -195,8 +204,15 @@ struct TakeCheckSummary {
         } else if !unchecked.isEmpty {
             parts.append(all.isEmpty ? "這段沒檢查到" : "有一部分沒檢查到")
         }
-        let unclear: Int = entries.reduce(0) { $0 + ($1.check.report?.unclear ?? 0) }
-        if unclear > 0 { parts.append("有 \(unclear) 句沒聽清楚") }
+        unclear = entries.reduce(0) { $0 + ($1.check.report?.unclear ?? 0) }
+        var first: (entry: TakeCheckEntry, time: Double)?
+        for entry in entries {
+            if let time = entry.check.report?.unclearTimes.first {
+                first = (entry, time)
+                break
+            }
+        }
+        firstUnclear = first
         note = parts.isEmpty ? nil : parts.joined(separator: "，")
 
         if unscripted > 0 {
@@ -227,6 +243,8 @@ struct TakePlayback: Identifiable {
     let issues: [TakeIssue]
     /// 那一處在第幾秒，會從前面一點點開始播。
     let time: Double
+    /// 底下要不要有「重錄這段」。分段等決定時按「看這段」打開的不要：決定還是回到決定列做。
+    var offersRetake = true
 
     var file: String { url.lastPathComponent }
 }

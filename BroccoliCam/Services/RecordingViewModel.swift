@@ -112,7 +112,21 @@ final class RecordingViewModel: ObservableObject {
     @Published private(set) var currentIndex = 0
     @Published private(set) var takes: [Int: SegmentTake] = [:]
     /// 剛錄完、還沒決定留用或重錄的那一段。
-    @Published private(set) var pending: SegmentTake?
+    @Published private(set) var pending: SegmentTake? {
+        didSet {
+            guard let take = pending else {
+                watchingPending = false
+                return
+            }
+            if take.url != oldValue?.url {
+                watchingPending = false
+                // 「看這段」底下寫這段多長。
+                measure([take.url.lastPathComponent])
+            }
+        }
+    }
+    /// 正在決定區上面原地播剛錄的那段（「看這段」A 版）。播放中相機停著，音量鍵、藍牙鍵不算數。
+    @Published private(set) var watchingPending = false
     @Published private(set) var isMerging = false
     @Published var mergeError: String?
     /// 這一段的手機擺法和前面幾段不一樣時的提示。
@@ -178,7 +192,7 @@ final class RecordingViewModel: ObservableObject {
     var hasWindow: Bool {
         review != nil || scriptChange != nil
             || mergeError != nil || orientationError != nil || recordingError != nil
-            || checkPlayback != nil
+            || checkPlayback != nil || watchingPending
     }
 
     private weak var camera: CameraService?
@@ -903,7 +917,7 @@ final class RecordingViewModel: ObservableObject {
     private func hardwareButtonPressed() {
         guard hardwareEnabled, !hasWindow, !isMerging, !restoring, let settings else { return }
         if pending != nil {
-            acceptPending()
+            acceptPending(fromHardware: true)
         } else {
             primaryTapped(
                 countdown: settings.countdown,
@@ -957,25 +971,117 @@ final class RecordingViewModel: ObservableObject {
     // MARK: - 分段
 
     /// 留用剛錄的這段，跳到下一個還沒錄的段落；全部錄完就接片。
-    func acceptPending() {
+    /// 這一段原本留用過的話，舊的收進最近丟掉（不刪，30 天內找得回來）。
+    /// fromHardware：音量鍵、藍牙快門按的，人沒在看畫面，主畫面出「已留用第 1 段・復原」（研究 10 第 15 條）。
+    func acceptPending(fromHardware: Bool = false) {
         guard let take = pending, !restoring else { return }
-        let replaced = takes[currentIndex]
-        takes[currentIndex] = take
+        let index = currentIndex
+        let wasLandscape = takesLandscape
+        let angle = lockedAngle
+        var replacedID: String?
+        if let replaced = takes[index] {
+            var part = liveSession()
+            part.takes = [index: saved(replaced)]
+            part.pending = nil
+            replacedID = trashSession(part)
+        }
+        takes[index] = take
         takesLandscape = lockedAngle != 0
         pending = nil
         prompter.reset()
         let next = (0..<pieces.count).first { takes[$0] == nil }
         if let next { currentIndex = next }
-        persist(deleting: replaced.map { [$0.url] } ?? [])
-        if next == nil { mergeAll() }
+        persist()
+        // 全部錄完就去接片，接好進完成頁，畫面本身就看得出來。
+        guard next != nil else {
+            mergeAll()
+            return
+        }
+        guard fromHardware else { return }
+        let text = "已留用第 \(index + 1) 段"
+        undo = UndoNote(text) { [weak self] in
+            self?.undoAccept(index: index, take: take, replacedID: replacedID, landscape: wasLandscape, angle: angle)
+        }
+        // 橫放時主畫面不出復原條（第一包），至少閃一下字，看得出按到了。
+        if deviceAngle != 0 { showNote(text) }
     }
 
-    /// 丟掉剛錄的這段，留在同一段準備重錄。
-    func retakePending() {
-        guard let take = pending, !restoring else { return }
-        pending = nil
-        persist(deleting: [take.url])
+    /// 復原「留用」：剛那段回到等決定，被換掉的舊的從最近丟掉放回原位。
+    private func undoAccept(index: Int, take: SegmentTake, replacedID: String?, landscape: Bool?, angle: Double) {
+        guard phase == .idle, !isMerging, !restoring, pending == nil, review == nil,
+              pieces.indices.contains(index), takes[index]?.url == take.url else { return }
+        if let replacedID, let old = trash.first(where: { $0.id == replacedID })?.session?.takes[index] {
+            trash.removeAll { $0.id == replacedID }
+            hearings[old.file] = old.hearing
+            takes[index] = SegmentTake(old, in: store)
+        } else {
+            takes[index] = nil
+        }
+        takesLandscape = takes.isEmpty ? nil : landscape
+        lockedAngle = angle
+        currentIndex = index
+        pending = take
+        persist()
         prompter.reset()
+    }
+
+    /// 重錄這段：剛錄的先收著不刪（收進最近丟掉），留在同一段準備重錄。
+    /// 主畫面出「已收著第 2 段・復原」，按了回到等決定；沒復原的話 30 天內在最近丟掉找得回來（研究 21 改善 1）。
+    func retakePending() {
+        guard pending != nil, !restoring else { return }
+        let index = currentIndex
+        let angle = lockedAngle
+        var part = liveSession()
+        part.takes = [:]
+        part.takesLandscape = nil
+        let id: String? = trashSession(part)
+        pending = nil
+        persist()
+        prompter.reset()
+        guard let id else { return }
+        let text = "已收著第 \(index + 1) 段"
+        undo = UndoNote(text) { [weak self] in
+            self?.undoRetake(id, index: index, angle: angle)
+        }
+        if deviceAngle != 0 { showNote(text) }
+    }
+
+    /// 復原「重錄這段」：收著的那段放回來，回到等決定。已經開錄了新的就不放（開錄時復原條也收起來了）。
+    private func undoRetake(_ id: String, index: Int, angle: Double) {
+        guard phase == .idle, !isMerging, !restoring, pending == nil, review == nil,
+              let session = trash.first(where: { $0.id == id })?.session, let saved = session.pending,
+              session.pieces == pieces, pieces.indices.contains(index) else { return }
+        trash.removeAll { $0.id == id }
+        hearings[saved.file] = saved.hearing
+        currentIndex = index
+        lockedAngle = angle
+        pending = SegmentTake(saved, in: store)
+        persist()
+        prompter.reset()
+    }
+
+    /// 「看這段」：從頭播剛錄的這段。inSheet 拉起半頁播（B 版），不然在決定區上面原地播（A 版，播放器在畫面那邊）。
+    func watchPending(inSheet: Bool) {
+        guard let take = pending, phase == .idle, !isMerging, !restoring, !hasWindow else { return }
+        if inSheet {
+            var title = "第 \(currentIndex + 1) 段"
+            if let seconds = pendingLength { title += "・" + ScriptSegments.formatDuration(seconds) }
+            checkPlayback = TakePlayback(url: take.url, title: title, issues: pendingCheck?.issues ?? [],
+                                         time: 0, offersRetake: false)
+        } else {
+            watchingPending = true
+        }
+    }
+
+    /// 原地播的小卡收起來（播完、按了關掉、或要做別的事）。
+    func stopWatching() {
+        watchingPending = false
+    }
+
+    /// 剛錄的這段多長（秒），量好才有。
+    var pendingLength: Double? {
+        guard let take = pending else { return nil }
+        return lengths[take.url.lastPathComponent]
     }
 
     /// 切到前一段／後一段（要重錄某一段時用）。
@@ -1175,13 +1281,13 @@ final class RecordingViewModel: ObservableObject {
         }
     }
 
-    /// 目前這段已經留用、但沒檢查到或沒聽清楚。
+    /// 目前這段已經留用、但沒檢查到或辨識沒把握。
     var currentCheckNote: String? {
         guard pending == nil, let take = takes[currentIndex],
               let check = checker.checks[take.url.lastPathComponent] else { return nil }
         if check.isUnchecked { return "沒檢查到" }
         let unclear: Int = check.report?.unclear ?? 0
-        return unclear > 0 ? "沒聽清楚" : nil
+        return unclear > 0 ? "辨識沒把握" : nil
     }
 
     /// 正在把聲音送出去檢查，而小卡沒有寫（已經留用、或接著錄的段落）。
@@ -1190,9 +1296,12 @@ final class RecordingViewModel: ObservableObject {
         return pendingCheck?.check.isFinished ?? true
     }
 
-    func openPendingCheck(_ issue: TakeIssue) {
+    /// 剛錄那段檢查出來的一處（或辨識沒把握的那句），從那裡前面一點開始聽。
+    func openPendingCheck(at time: Double) {
         guard let entry = pendingCheck else { return }
-        openCheck(entry, title: "第 \(currentIndex + 1) 段", at: issue.time)
+        // 原地播著的先收起來，改用播放視窗從那一處聽。
+        watchingPending = false
+        openCheck(entry, title: "第 \(currentIndex + 1) 段", at: time)
     }
 
     /// 跳到那一段，打開第一處。

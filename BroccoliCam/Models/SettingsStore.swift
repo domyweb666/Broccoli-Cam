@@ -176,6 +176,23 @@ enum HomeLayout: String, CaseIterable, Identifiable {
     }
 }
 
+/// 分段錄完一段，按「看這段」時怎麼播（研究 21 改善 1 的 A／B，兩版都做加開關）。
+enum SegmentPlayback: String, CaseIterable, Identifiable {
+    /// A：決定區上面一張小卡原地播（預設）
+    case inline
+    /// B：拉起半頁播，看完收回
+    case sheet
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .inline: return "原地播"
+        case .sheet: return "拉起半頁播"
+        }
+    }
+}
+
 /// 使用者偏好。全部存在 UserDefaults，改了就寫入。
 final class SettingsStore: ObservableObject {
     private let defaults = UserDefaults.standard
@@ -308,6 +325,10 @@ final class SettingsStore: ObservableObject {
 
     /// 主畫面排法，預設 A（工具在字下面）
     @Published var homeLayout: HomeLayout { didSet { defaults.set(homeLayout.rawValue, forKey: "homeLayout") } }
+    /// 分段「看這段」的樣子，預設 A（原地播）。
+    @Published var segmentPlayback: SegmentPlayback {
+        didSet { defaults.set(segmentPlayback.rawValue, forKey: "segmentPlayback") }
+    }
     /// 直放時提詞框的位置和大小，用預覽區的比例存（0–1），換手機、換尺寸都套得上。nil 是預設位置。
     /// 橫放不套這個，提詞照舊是貼著鏡頭的一直欄。
     @Published var promptFrame: CGRect? {
@@ -382,6 +403,7 @@ final class SettingsStore: ObservableObject {
         remoteBindings = d.data(forKey: "remoteBindings")
             .flatMap { try? JSONDecoder().decode(RemoteBindings.self, from: $0) } ?? .standard
         homeLayout = HomeLayout(rawValue: d.string(forKey: "homeLayout") ?? "") ?? .underPrompt
+        segmentPlayback = SegmentPlayback(rawValue: d.string(forKey: "segmentPlayback") ?? "") ?? .inline
         promptFrame = SettingsStore.savedFrame(d.array(forKey: "promptFrame"))
         showDebug = (d.object(forKey: "showDebug") as? Bool) ?? false
     }
