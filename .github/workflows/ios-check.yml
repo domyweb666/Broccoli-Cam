@@ -1,0 +1,50 @@
+name: 編譯檢查（分支）
+
+# 只編譯、不簽章、不上傳 TestFlight。給還沒合進 main 的分支用。
+on:
+  push:
+    branches: [uiux-revamp]
+
+concurrency:
+  group: ios-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 模擬器版與真機版 Release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 選用最新的正式版 Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          echo "使用 $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: 產生 Xcode 專案
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: 編譯模擬器版
+        run: |
+          set -o pipefail
+          xcodebuild -project BroccoliCam.xcodeproj -scheme BroccoliCam -configuration Release \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee sim.log | xcbeautify --renderer github-actions
+
+      - name: 編譯真機版
+        run: |
+          set -o pipefail
+          xcodebuild -project BroccoliCam.xcodeproj -scheme BroccoliCam -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee device.log | xcbeautify --renderer github-actions
+
+      - name: 數 Swift 警告
+        run: |
+          N=$(cat sim.log device.log | grep -E '\.swift:[0-9]+:[0-9]+: warning:' | sort -u | wc -l | tr -d ' ')
+          echo "Swift 警告：$N 條"
+          cat sim.log device.log | grep -E '\.swift:[0-9]+:[0-9]+: warning:' | sort -u || true
+          if [ "$N" != "0" ]; then echo "::error::有 $N 條 Swift 警告"; exit 1; fi
