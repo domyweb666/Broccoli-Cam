@@ -211,7 +211,8 @@ final class RecordingViewModel: ObservableObject {
     private let speechAskLimit: TimeInterval = 10
 
     /// 判定「有聲音」的門檻（dBFS），比說話偵測寬鬆，寧可少裁。
-    private let soundFloor: Float = -45
+    /// 一鍵剪離線掃音量用同一個數字（AutoCut.soundFloor），改那邊這裡跟著變。
+    private let soundFloor: Float = AutoCut.soundFloor
     private let trimLead: Double = SilenceTrim.lead
     private let trimTail: Double = SilenceTrim.tail
 
