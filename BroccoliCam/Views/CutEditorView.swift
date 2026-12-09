@@ -430,6 +430,9 @@ private struct CutTrack: View {
         GeometryReader { geo in
             let width: CGFloat = geo.size.width
             ZStack(alignment: .leading) {
+                // 先放一層整條寬的，ZStack 才是整條軌的寬；不然它只有最寬那段那麼寬，被置中之後每段都位移。
+                Color.clear
+                    .frame(width: width, height: 1)
                 if timeline.isIdentity {
                     Capsule()
                         .fill(CutLook.fill24)

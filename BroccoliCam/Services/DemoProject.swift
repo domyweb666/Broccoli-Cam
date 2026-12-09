@@ -192,7 +192,8 @@ enum DemoProject {
                 idle = 0
             } else {
                 idle += 1
-                if idle > 5000 { throw DemoError(reason: "寫檔器一直不收資料") }
+                // CI 的模擬器很忙時會停很久（第二次開 App 時 10 秒就放棄過），放寬到 60 秒。
+                if idle > 30000 { throw DemoError(reason: "寫檔器一直不收資料") }
                 try await Task.sleep(nanoseconds: 2_000_000)
             }
         }
