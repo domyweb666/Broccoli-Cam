@@ -248,6 +248,9 @@ struct CaptionEditorView: View {
                         model.hideRecognitionProblem()
                     }
                 }
+                if showsCounter {
+                    counterRow
+                }
                 middle
                 if !keyboardUp {
                     bottom
@@ -305,7 +308,7 @@ struct CaptionEditorView: View {
             CaptionIconButton(icon: "arrow.uturn.backward", label: "復原") {
                 CaptionKeyboard.settle { model.undo() }
             }
-            .disabled(!model.canUndo || panel == .shift)
+            .disabled(!model.canUndo || panel == .shift || model.isPicking)
             moreMenu
         }
         .padding(.horizontal, 8)
@@ -345,6 +348,10 @@ struct CaptionEditorView: View {
                 // 存過的停用，跟燒好畫面、完成頁一致；結果寫在底列的輸出狀態列。
                 Button("原片儲存到照片", systemImage: "film") { model.saveOriginal() }
                     .disabled(model.originalPhoto == .saving || model.originalPhoto == .saved)
+                if isBurnedClean {
+                    // 燒好沒改過時底列不放「重新燒錄」（研究 21 改善 3），想換解析度再燒從這裡。
+                    Button("重新燒錄", systemImage: "flame", action: burn)
+                }
                 if model.burnedURL != nil {
                     Button("字幕版儲存到照片", systemImage: "photo") { model.saveBurnedToPhotos() }
                         .disabled(model.burnPhoto == .saving || model.burnPhoto == .saved)
@@ -367,7 +374,7 @@ struct CaptionEditorView: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("更多")
-        .disabled(panel == .shift)
+        .disabled(panel == .shift || model.isPicking)
     }
 
     @ViewBuilder
@@ -431,41 +438,135 @@ struct CaptionEditorView: View {
         .background(Color(white: 0.08).ignoresSafeArea(edges: .bottom))
     }
 
+    @ViewBuilder
     private var burnBar: some View {
-        VStack(spacing: 8) {
-            if showsOutput {
-                outputRows
-            }
-            if model.project.isBurnStale {
-                Text("字幕改過了，要重燒")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.yellow)
-            }
-            if model.has4K {
-                HStack(spacing: 10) {
-                    ForEach(CaptionResolution.allCases) { resolution in
-                        CaptionChip(title: resolution.label, selected: model.resolution == resolution) {
-                            model.resolution = resolution
+        if model.isPicking {
+            pickBar
+        } else {
+            VStack(spacing: 8) {
+                if showsOutput {
+                    outputRows
+                }
+                if model.has4K, !isBurnedClean, model.project.canBurn {
+                    HStack(spacing: 10) {
+                        ForEach(CaptionResolution.allCases) { resolution in
+                            CaptionChip(title: resolution.label, selected: model.resolution == resolution) {
+                                model.resolution = resolution
+                            }
                         }
                     }
                 }
-            }
-            HStack(spacing: 10) {
-                // 不用 textformat：中文系統會把它畫成「格式」兩個字，變成「格式 樣式」。
-                CaptionWideButton(title: "樣式", icon: "paintpalette", prominent: false) {
-                    hideKeyboard()
-                    panel = .style
-                }
-                .frame(maxWidth: 120)
-                CaptionWideButton(title: burnTitle, prominent: true) {
-                    hideKeyboard()
-                    DispatchQueue.main.async {
-                        model.startBurn()
+                HStack(spacing: 10) {
+                    // 不用 textformat：中文系統會把它畫成「格式」兩個字，變成「格式 樣式」。
+                    CaptionWideButton(title: "樣式", icon: "paintpalette", prominent: false) {
+                        hideKeyboard()
+                        panel = .style
                     }
+                    .frame(maxWidth: isBurnedClean ? 96 : 120)
+                    burnButtons
                 }
-                .disabled(!model.project.canBurn)
+                if model.project.isBurnStale, model.project.canBurn {
+                    Text("照片裡的舊字幕版不會自動刪掉")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .frame(maxWidth: .infinity)
+                }
             }
         }
+    }
+
+    /// 燒錄鍵：還有黃的寫「還差 N 句」，點了跳到下一句黃的；燒好沒改過換成分享、存到「檔案」（30-prototype-spec E1、E2）。
+    @ViewBuilder
+    private var burnButtons: some View {
+        let count = model.project.pendingCount
+        if count > 0 {
+            CaptionWideButton(title: "還差 \(count) 句", trailingIcon: "chevron.down", prominent: false) {
+                hideKeyboard()
+                DispatchQueue.main.async {
+                    model.stepPending(forward: true)
+                }
+            }
+            .accessibilityLabel("還差 \(count) 句，跳到下一句要確認的")
+        } else if isBurnedClean {
+            CaptionWideButton(title: "分享", icon: "square.and.arrow.up", prominent: true, action: shareBurned)
+            CaptionWideButton(title: "存到「檔案」", icon: "folder", prominent: false, action: exportBurned)
+        } else {
+            CaptionWideButton(title: burnTitle, prominent: true, action: burn)
+                .disabled(!model.project.canBurn)
+        }
+    }
+
+    /// 燒好了、之後沒改過字幕或樣式。
+    private var isBurnedClean: Bool {
+        model.burnedURL != nil && !model.project.isBurnStale && model.project.pendingCount == 0
+    }
+
+    private func burn() {
+        hideKeyboard()
+        DispatchQueue.main.async {
+            model.startBurn()
+        }
+    }
+
+    /// 連選中：取消、確認這 N 句。
+    private var pickBar: some View {
+        VStack(spacing: 8) {
+            Text("點上下相鄰的黃句可以接著選")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.72))
+            HStack(spacing: 10) {
+                CaptionWideButton(title: "取消", prominent: false) { model.cancelPicking() }
+                    .frame(maxWidth: 120)
+                CaptionWideButton(title: "確認這 \(model.picked.count) 句", icon: "checkmark", prominent: true) {
+                    model.confirmPicked()
+                }
+            }
+        }
+    }
+
+    // MARK: - 計數列（30-prototype-spec E1：標題寫還有幾句，這列寫第幾句／共幾句）
+
+    private var showsCounter: Bool {
+        panel == .none && !keyboardUp && model.project.pendingCount > 0
+    }
+
+    private var counterText: String {
+        let total = model.project.pendingCount
+        guard let position = model.pendingPosition else { return "－／\(total)" }
+        return "\(position)／\(total)"
+    }
+
+    private var counterRow: some View {
+        let total = model.project.pendingCount
+        let position = model.pendingPosition
+        return HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Text("要確認的句子")
+                    .foregroundStyle(.white.opacity(0.85))
+                Text(counterText)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(.yellow)
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(position.map { "要確認的句子，第 \($0) 句，共 \(total) 句" }
+                                ?? "要確認的句子，共 \(total) 句")
+            Spacer(minLength: 4)
+            CaptionIconButton(icon: "chevron.up", label: "上一句要確認的") {
+                CaptionKeyboard.settle { model.stepPending(forward: false) }
+            }
+            CaptionIconButton(icon: "chevron.down", label: "下一句要確認的") {
+                CaptionKeyboard.settle { model.stepPending(forward: true) }
+            }
+        }
+        .disabled(model.isPicking || panel == .shift)
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .frame(height: 48)
+        .background(Color(white: 0.11))
     }
 
     // MARK: - 輸出狀態列（30-prototype-spec E2，和完成頁同一份）
@@ -787,6 +888,10 @@ private struct CaptionLineList: View {
                 .onChange(of: model.selectedID) { _, _ in
                     scrollToSelected(proxy)
                 }
+                .onChange(of: model.focusTick) { _, _ in
+                    // 上下鍵跳到同一句（只剩一句黃的）也捲回去。
+                    scrollToSelected(proxy)
+                }
                 .onChange(of: keyboardUp) { _, up in
                     guard up else { return }
                     // 等鍵盤把版面推上來，正在改的那句才不會被蓋住。
@@ -806,7 +911,8 @@ private struct CaptionLineList: View {
 
     private var list: some View {
         List {
-            ForEach(model.pending) { line in
+            // 打開時黃的在前；確認了停在原位，下次打開才重排（研究 21 改善 9）。
+            ForEach(model.front) { line in
                 row(line)
             }
             ForEach(model.rest) { line in
@@ -817,6 +923,7 @@ private struct CaptionLineList: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .frame(maxHeight: .infinity)
+        .sensoryFeedback(.selection, trigger: model.picked.count) { old, now in now > 0 && old != now }
     }
 
     private func row(_ line: CaptionLine) -> some View {
@@ -826,6 +933,9 @@ private struct CaptionLineList: View {
             isPlaying: model.playingID == line.id,
             canMerge: model.selectedID == line.id && model.canMerge(line),
             isLocked: isLocked,
+            isPicking: model.isPicking,
+            isPicked: model.picked.contains(line.id),
+            showsDone: line.isConfirmed && line.status.needsReview && model.frontIDs.contains(line.id),
             model: model
         )
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
@@ -840,8 +950,15 @@ private struct CaptionLineRow: View {
     let isPlaying: Bool
     let canMerge: Bool
     let isLocked: Bool
+    /// 連選中：句子都收起來，點一句是接著選。
+    let isPicking: Bool
+    let isPicked: Bool
+    /// 這次打開後確認的：停在原位，右邊畫綠勾。
+    let showsDone: Bool
     /// 只拿來叫動作，不跟著它重畫。
     let model: CaptionEditorModel
+
+    private var isExpanded: Bool { isSelected && !isLocked && !isPicking }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -851,20 +968,50 @@ private struct CaptionLineRow: View {
             VStack(alignment: .leading, spacing: 8) {
                 meta
                 doubtNote
-                if isSelected && !isLocked {
+                if isExpanded {
                     expanded
                 } else {
                     collapsedText
                 }
             }
-            if !isSelected && !isLocked && line.blocksBurning {
+            if !isExpanded && !isLocked && !isPicking && line.blocksBurning {
                 confirmButton
+            } else if !isExpanded && showsDone {
+                doneMark
             }
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 6)
-        .background(isSelected ? Color.white.opacity(0.07) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityAction(named: "從這句開始連選") { startPicking() }
+    }
+
+    private var rowBackground: Color {
+        if isPicked { return Theme.accent.opacity(0.16) }
+        return isSelected && !isPicking ? Color.white.opacity(0.07) : Color.clear
+    }
+
+    /// 點句子：平常是選這句、跳過去播；連選中是接著選。
+    private func tapped() {
+        if isPicking {
+            model.togglePick(line.id)
+        } else {
+            model.select(line.id)
+        }
+    }
+
+    /// 長按黃的那句開始連選，只能往上下相鄰的黃句延伸（帳本 #11：連選算確認過）。
+    private func startPicking() {
+        guard !isLocked, !isPicking, line.blocksBurning else { return }
+        CaptionKeyboard.settle { model.startPicking(line.id) }
+    }
+
+    private var doneMark: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.title2)
+            .foregroundStyle(Theme.good)
+            .frame(width: 48, height: 52)
+            .accessibilityLabel("已確認")
     }
 
     private var markColor: Color {
@@ -888,7 +1035,8 @@ private struct CaptionLineRow: View {
         .font(.caption)
         .foregroundStyle(.white.opacity(0.6))
         .contentShape(Rectangle())
-        .onTapGesture { model.select(line.id) }
+        .onTapGesture(perform: tapped)
+        .onLongPressGesture(minimumDuration: 0.45, perform: startPicking)
     }
 
     /// 數字或關鍵的字不一樣，寫出兩邊各是什麼。
@@ -900,7 +1048,7 @@ private struct CaptionLineRow: View {
                 .foregroundStyle(.yellow)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .onTapGesture { model.select(line.id) }
+                .onTapGesture(perform: tapped)
         }
     }
 
@@ -922,8 +1070,9 @@ private struct CaptionLineRow: View {
             .strikethrough(line.isHidden)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { model.select(line.id) }
-            .accessibilityAddTraits(.isButton)
+            .onTapGesture(perform: tapped)
+            .onLongPressGesture(minimumDuration: 0.45, perform: startPicking)
+            .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
     }
 
     private var confirmButton: some View {

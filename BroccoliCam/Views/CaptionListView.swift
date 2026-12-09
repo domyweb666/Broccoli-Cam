@@ -180,9 +180,9 @@ private struct CaptionEntryRow: View {
         if entry.isMissingVideo { return "影片不見了" }
         guard let project = entry.project else { return "這次讀不到" }
         if project.lines.isEmpty && project.recognition == nil { return "還沒對字幕" }
-        if project.pendingCount > 0 { return "還有 \(project.pendingCount) 句" }
+        if project.pendingCount > 0 { return "還有 \(project.pendingCount) 句要確認" }
         if project.burnedFile == nil { return "還沒燒" }
-        return project.isBurnStale ? "要重燒" : "已燒"
+        return project.isBurnStale ? "要重燒" : "已燒好"
     }
 
     private var stateColor: Color {

@@ -95,6 +95,12 @@ final class CaptionEditorModel: ObservableObject {
     @Published private(set) var isReloading = false
     /// 預覽畫布的大小（1080 那一級，轉正之後）。樣式頁拖字幕用它換算，和燒出來的比例一樣。還沒載入是 0。
     @Published private(set) var canvasSize: CGSize = .zero
+    /// 打開時要確認的句子，清單排最前。這次確認了也留在原位，下次打開才重排（研究 21 改善 9）。
+    @Published private(set) var frontIDs: Set<UUID> = []
+    /// 連選中的句子，照清單上的順序。只能往上下相鄰的黃句延伸。空的是沒在連選。
+    @Published private(set) var picked: [UUID] = []
+    /// 用上下鍵或燒錄鍵跳句子時加一，清單就算選的是同一句也捲過去。
+    @Published private(set) var focusTick = 0
 
     private let store = CaptionStore.shared
     private var video: CaptionVideo?
@@ -146,8 +152,20 @@ final class CaptionEditorModel: ObservableObject {
 
     // MARK: - 開和關
 
+    /// 還要確認的，照清單上的順序（都在前段，照時間）。
     var pending: [CaptionLine] { project.lines.filter(\.blocksBurning) }
-    var rest: [CaptionLine] { project.lines.filter { !$0.blocksBurning } }
+    /// 清單前段：打開時黃的（確認了也留著），加上之後才變黃的。照時間。
+    var front: [CaptionLine] { project.lines.filter { frontIDs.contains($0.id) || $0.blocksBurning } }
+    /// 清單後段：其餘照時間。
+    var rest: [CaptionLine] { project.lines.filter { !frontIDs.contains($0.id) && !$0.blocksBurning } }
+    /// 清單上由上到下的順序。
+    var ordered: [CaptionLine] { front + rest }
+    var isPicking: Bool { !picked.isEmpty }
+    /// 選中的是第幾句要確認的（從 1 算）。選中的不是黃的就是 nil。
+    var pendingPosition: Int? {
+        guard let selectedID else { return nil }
+        return pending.firstIndex { $0.id == selectedID }.map { $0 + 1 }
+    }
     var isBurning: Bool {
         switch burn {
         case .running, .hot: return true
@@ -184,6 +202,7 @@ final class CaptionEditorModel: ObservableObject {
         loadTask?.cancel()
         loadTask = nil
         recognizeTicket += 1
+        picked = []
         endShift()
         if touched { saveNow(force: true, backup: true) }
         if isBurning { exporter.cancel() }
@@ -237,6 +256,7 @@ final class CaptionEditorModel: ObservableObject {
                 try await recognize(timeline)
             }
             try await openPlayer()
+            freezeOrder()
             selectedID = selectedID ?? pending.first?.id
             phase = .ready
         } catch {
@@ -307,6 +327,12 @@ final class CaptionEditorModel: ObservableObject {
         saveNow(force: true, backup: isFirst)
     }
 
+    /// 黃的排最前，記下這時候是哪幾句。之後確認了也不重排，下次打開或重新對字幕才重排。
+    private func freezeOrder() {
+        frontIDs = Set(pending.map(\.id))
+        picked = []
+    }
+
     func hideRecognitionProblem() {
         hidesProblem = true
     }
@@ -340,6 +366,7 @@ final class CaptionEditorModel: ObservableObject {
             do {
                 try await recognize(nil, keepsOnFailure: !before.lines.isEmpty, fresh: true)
                 push(before)
+                freezeOrder()
                 selectedID = pending.first?.id
             } catch {
                 if !Task.isCancelled { show(error.localizedDescription) }
@@ -420,7 +447,14 @@ final class CaptionEditorModel: ObservableObject {
         if next.burnedFile != nil, burnContentDiffers(next, project) {
             next.isBurnStale = true
         }
+        // 改之前黃的都留在前段：確認了、隱藏了也停在原位，不跳到下面去。
+        let wasYellow: [UUID] = project.lines.filter(\.blocksBurning).map(\.id)
+        if !frontIDs.isSuperset(of: wasYellow) { frontIDs.formUnion(wasYellow) }
         project = next
+        if !picked.isEmpty {
+            let yellow = Set(next.lines.filter(\.blocksBurning).map(\.id))
+            if picked.contains(where: { !yellow.contains($0) }) { picked = [] }
+        }
         video?.update(lines: next.burnLines, style: next.style)
         scheduleSave()
     }
@@ -531,12 +565,89 @@ final class CaptionEditorModel: ObservableObject {
         select(next.id)
     }
 
+    /// 上下鍵：跳到清單上的下一句（或上一句）黃的，到底就從頭（從尾）繞回來。
+    func stepPending(forward: Bool) {
+        let left = pending
+        guard !left.isEmpty, !isPicking else { return }
+        let order = ordered
+        var target: CaptionLine?
+        if let selectedID, let here = order.firstIndex(where: { $0.id == selectedID }) {
+            target = forward
+                ? order[(here + 1)...].first(where: \.blocksBurning)
+                : order[..<here].last(where: \.blocksBurning)
+        }
+        guard let next = target ?? (forward ? left.first : left.last) else { return }
+        focusTick += 1
+        select(next.id)
+    }
+
+    // MARK: - 連選
+
+    /// 長按一句黃的開始連選。
+    func startPicking(_ lineID: UUID) {
+        guard phase == .ready, shiftBase == nil, !isBurning,
+              project.lines.first(where: { $0.id == lineID })?.blocksBurning == true else { return }
+        player.pause()
+        typingID = nil
+        picked = [lineID]
+    }
+
+    /// 連選中點一句：頭尾上下相鄰的黃句加進來；點頭或尾那句收掉一句。
+    func togglePick(_ lineID: UUID) {
+        guard let first = picked.first, let last = picked.last else { return }
+        if lineID == first || lineID == last {
+            if picked.count == 1 {
+                picked = []
+            } else if lineID == first {
+                picked.removeFirst()
+            } else {
+                picked.removeLast()
+            }
+            return
+        }
+        let order = ordered
+        guard let top = order.firstIndex(where: { $0.id == first }),
+              let bottom = order.firstIndex(where: { $0.id == last }),
+              let at = order.firstIndex(where: { $0.id == lineID }) else { return }
+        guard order[at].blocksBurning else {
+            show("只能選黃的句子")
+            return
+        }
+        if at == top - 1 {
+            picked.insert(lineID, at: 0)
+        } else if at == bottom + 1 {
+            picked.append(lineID)
+        } else if !picked.contains(lineID) {
+            show("只能接著選上下相鄰的句子")
+        }
+    }
+
+    func cancelPicking() {
+        picked = []
+    }
+
+    /// 連選的一次確認，算一步撤銷。確認完跳到下一句黃的。
+    func confirmPicked() {
+        let ids = Set(picked)
+        guard !ids.isEmpty else { return }
+        let lastStart = project.lines.filter { ids.contains($0.id) }.map(\.start).max() ?? 0
+        picked = []
+        change { project in
+            for index in project.lines.indices where ids.contains(project.lines[index].id) {
+                project.lines[index].isConfirmed = true
+            }
+        }
+        goToNextPending(after: lastStart)
+    }
+
     func split(_ lineID: UUID) {
         guard let line = project.lines.first(where: { $0.id == lineID }) else { return }
         guard let (first, second) = CaptionEditing.split(line, atUTF16: cursor) else {
             show("把游標放在要拆開的地方")
             return
         }
+        // 前段的句子拆開，後半句也留在前段，不會跳到下面去。
+        if frontIDs.contains(lineID) { frontIDs.insert(second.id) }
         change { project in
             guard let index = project.lines.firstIndex(where: { $0.id == lineID }) else { return }
             project.lines[index] = first

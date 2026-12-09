@@ -221,6 +221,8 @@ struct CaptionProgressRing: View {
 struct CaptionWideButton: View {
     let title: String
     var icon: String?
+    /// 字後面的小圖示，例如「還差 24 句 ˅」的箭頭。
+    var trailingIcon: String?
     let prominent: Bool
     var busy = false
     let action: () -> Void
@@ -238,6 +240,11 @@ struct CaptionWideButton: View {
                 Text(title)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                if let trailingIcon, !busy {
+                    Image(systemName: trailingIcon)
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
             }
             .font(.headline)
             .foregroundStyle(prominent ? Color.black : Color.white)
