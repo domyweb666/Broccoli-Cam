@@ -41,14 +41,7 @@ final class CaptionEditorModel: ObservableObject {
         case failed(String)
     }
 
-    enum Photo: Equatable {
-        case idle
-        case saving
-        case saved
-        case failed(String)
-        /// 沒有照片權限，要到設定打開。
-        case denied
-    }
+    typealias Photo = PhotoStep
 
     struct Limits {
         var portrait: Int
@@ -79,8 +72,16 @@ final class CaptionEditorModel: ObservableObject {
     @Published private(set) var has4K = false
     @Published var resolution: CaptionResolution = .hd1080
     @Published private(set) var burn: Burn = .none
-    @Published private(set) var burnPhoto: Photo = .idle
-    @Published private(set) var originalPhoto: Photo = .idle
+    /// 字幕版存到照片。有完成頁那份輸出狀態就跟著寫過去（不是 idle 才寫：重燒時歸零，照片裡舊的那份還在）。
+    @Published private(set) var burnPhoto: Photo = .idle {
+        didSet { if burnPhoto != .idle { output?.captioned = burnPhoto } }
+    }
+    /// 原片存到照片。和完成頁共用：哪一邊存了，另一邊都顯示已存。
+    @Published private(set) var originalPhoto: Photo = .idle {
+        didSet { output?.original = originalPhoto }
+    }
+    /// 從完成頁打開時，完成頁那份輸出狀態。從字幕清單打開的是 nil。
+    let output: OutputStatus?
     /// 存檔沒成功的訊息，存成功就消失。
     @Published var saveError: String?
     /// 沒辨識到的提示被使用者關掉了。
@@ -129,10 +130,19 @@ final class CaptionEditorModel: ObservableObject {
     private var scrubTarget: Double?
     private var burnFraction: Double = 0
 
-    init(id: UUID) {
+    init(id: UUID, output: OutputStatus? = nil) {
         self.id = id
+        self.output = output
         project = CaptionProject(id: id, isLandscape: false, duration: 0, clips: [])
+        // 完成頁已經存過的，這裡直接算存過（init 裡不會觸發 didSet）。
+        if let output {
+            if output.original == .saved { originalPhoto = .saved }
+            if output.captioned == .saved { burnPhoto = .saved }
+        }
     }
+
+    /// 燒好畫面的「完成」要直接回完成頁（研究 21 改善 3）。
+    var returnsToDone: Bool { output != nil }
 
     // MARK: - 開和關
 
@@ -972,32 +982,28 @@ final class CaptionEditorModel: ObservableObject {
         PhotoSaver.save(videoAt: url) { [weak self] result in
             guard let self else { return }
             MainActor.assumeIsolated {
-                self.burnPhoto = Self.photo(result)
-                // 燒完的畫面自己會顯示；從選單存的就閃一句。
-                if self.burn == .none { self.tell(self.burnPhoto, saved: "字幕版已存到照片") }
+                // 結果寫在底列的輸出狀態列和燒好畫面上，不再只閃一下。
+                self.burnPhoto = PhotoStep(result)
             }
         }
     }
 
     /// 原片存到照片。多段的在這裡接起來，接好的只放暫存。
+    /// 存過的不再存（完成頁存過的也算）。
     func saveOriginal() {
-        guard originalPhoto != .saving else { return }
+        guard originalPhoto != .saving, originalPhoto != .saved else { return }
         originalPhoto = .saving
         let source = self.project
         Task {
             let result = await Self.exportOriginal(source)
-            originalPhoto = Self.photo(result)
-            if burn == .none { tell(originalPhoto, saved: "原片已存到照片") }
+            originalPhoto = PhotoStep(result)
         }
     }
 
-    private func tell(_ photo: Photo, saved: String) {
-        switch photo {
-        case .saved: show(saved)
-        case .failed(let message): show("沒有存到照片：\(message)")
-        case .denied: show("沒有照片權限，請到「設定」打開")
-        case .idle, .saving: break
-        }
+    /// 沒有照片權限，從「設定」回來之後讓人再按一次。
+    func forgetDenied() {
+        if originalPhoto == .denied { originalPhoto = .idle }
+        if burnPhoto == .denied { burnPhoto = .idle }
     }
 
     private static func exportOriginal(_ project: CaptionProject) async -> Result<Void, Error> {
@@ -1022,16 +1028,6 @@ final class CaptionEditorModel: ObservableObject {
             PhotoSaver.save(videoAt: url) { result in
                 continuation.resume(returning: result)
             }
-        }
-    }
-
-    private static func photo(_ result: Result<Void, Error>) -> Photo {
-        switch result {
-        case .success:
-            return .saved
-        case .failure(let error):
-            if let known = error as? PhotoSaveError, case .denied = known { return .denied }
-            return .failed(error.localizedDescription)
         }
     }
 

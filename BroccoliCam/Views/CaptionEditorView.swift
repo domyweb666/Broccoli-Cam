@@ -48,8 +48,9 @@ struct CaptionEditorView: View {
     @State private var askLeave = false
     @State private var sendsAudioOut = false
 
-    init(projectID: UUID) {
-        _model = StateObject(wrappedValue: CaptionEditorModel(id: projectID))
+    /// output：從完成頁打開時帶完成頁那份輸出狀態，存了原片兩邊一起更新。
+    init(projectID: UUID, output: OutputStatus? = nil) {
+        _model = StateObject(wrappedValue: CaptionEditorModel(id: projectID, output: output))
     }
 
     // body 拆成幾層（畫面、生命週期、彈出視窗），串太長編譯器會算不完。
@@ -108,6 +109,8 @@ struct CaptionEditorView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     model.returnToForeground()
+                    // 可能剛去「設定」打開照片權限。
+                    model.forgetDenied()
                 } else {
                     model.leaveForeground(toBackground: phase == .background)
                 }
@@ -156,7 +159,8 @@ struct CaptionEditorView: View {
                 editor
             }
             if model.burn != .none {
-                CaptionBurnView(model: model, onShare: shareBurned, onExport: exportBurned, onShowSRT: showSRT)
+                CaptionBurnView(model: model, onShare: shareBurned, onExport: exportBurned, onShowSRT: showSRT,
+                                onDone: burnDone)
                     .transition(.opacity)
             }
         }
@@ -338,11 +342,12 @@ struct CaptionEditorView: View {
             }
             Section {
                 Button("看 SRT", systemImage: "doc.text", action: showSRT)
-                Button("存原片", systemImage: "film") { model.saveOriginal() }
-                    .disabled(model.originalPhoto == .saving)
+                // 存過的停用，跟燒好畫面、完成頁一致；結果寫在底列的輸出狀態列。
+                Button("原片儲存到照片", systemImage: "film") { model.saveOriginal() }
+                    .disabled(model.originalPhoto == .saving || model.originalPhoto == .saved)
                 if model.burnedURL != nil {
-                    Button("字幕版存到照片", systemImage: "photo") { model.saveBurnedToPhotos() }
-                        .disabled(model.burnPhoto == .saving)
+                    Button("字幕版儲存到照片", systemImage: "photo") { model.saveBurnedToPhotos() }
+                        .disabled(model.burnPhoto == .saving || model.burnPhoto == .saved)
                     Button("分享字幕版", systemImage: "square.and.arrow.up", action: shareBurned)
                     Button("字幕版存到「檔案」", systemImage: "folder", action: exportBurned)
                 }
@@ -428,6 +433,9 @@ struct CaptionEditorView: View {
 
     private var burnBar: some View {
         VStack(spacing: 8) {
+            if showsOutput {
+                outputRows
+            }
             if model.project.isBurnStale {
                 Text("字幕改過了，要重燒")
                     .font(.footnote.weight(.semibold))
@@ -457,6 +465,66 @@ struct CaptionEditorView: View {
                 }
                 .disabled(!model.project.canBurn)
             }
+        }
+    }
+
+    // MARK: - 輸出狀態列（30-prototype-spec E2，和完成頁同一份）
+
+    /// 燒好了、或動過原片才列；還沒燒也沒存過時底列照舊。
+    private var showsOutput: Bool {
+        model.burnedURL != nil || model.originalPhoto != .idle
+    }
+
+    private var outputRows: some View {
+        OutputStatusBox {
+            originalRow
+            Divider().overlay(Color.white.opacity(0.12))
+            captionedRow
+        }
+    }
+
+    private var originalRow: OutputStatusRow {
+        switch model.originalPhoto {
+        case .idle:
+            return OutputStatusRow(label: "原片", value: "還沒存", actionTitle: "儲存到照片",
+                                   actionLabel: "原片儲存到照片") { model.saveOriginal() }
+        case .saving:
+            return OutputStatusRow(label: "原片", value: "儲存中…", busy: true)
+        case .saved:
+            return OutputStatusRow(label: "原片", value: "已存到照片", done: true)
+        case .denied:
+            return OutputStatusRow(label: "原片", value: "沒有照片權限，存不進去", tone: .yellow,
+                                   actionTitle: "前往設定", action: openSettings)
+        case .failed:
+            return OutputStatusRow(label: "原片", value: "原片還在，沒存進照片", tone: .yellow,
+                                   actionTitle: "再存一次", actionLabel: "原片再存一次到照片") { model.saveOriginal() }
+        }
+    }
+
+    private var captionedRow: OutputStatusRow {
+        guard model.burnedURL != nil else {
+            return OutputStatusRow(label: "字幕版", value: "還沒做")
+        }
+        switch model.burnPhoto {
+        case .saved:
+            if model.project.isBurnStale {
+                return OutputStatusRow(label: "字幕版", value: "已燒好・照片裡是改之前的版本",
+                                       tone: .white.opacity(0.72))
+            }
+            return OutputStatusRow(label: "字幕版", value: "已燒好・已存到照片", done: true)
+        case .saving:
+            return OutputStatusRow(label: "字幕版", value: "已燒好・儲存中…", busy: true)
+        case .denied:
+            return OutputStatusRow(label: "字幕版", value: "已燒好・沒有照片權限", tone: .yellow,
+                                   actionTitle: "前往設定", action: openSettings)
+        case .failed:
+            return OutputStatusRow(label: "字幕版", value: "已燒好・沒存進照片", tone: .yellow,
+                                   actionTitle: "再存一次", actionLabel: "字幕版再存一次到照片") {
+                model.saveBurnedToPhotos()
+            }
+        case .idle:
+            // 這次沒經手存照片（例如從字幕清單打開），不知道照片裡有沒有，只寫燒好了。
+            return OutputStatusRow(label: "字幕版", value: model.project.isBurnStale ? "已燒好・之後改過字幕" : "已燒好")
         }
     }
 
@@ -527,6 +595,15 @@ struct CaptionEditorView: View {
                     askLeave = true
                 }
             }
+        }
+    }
+
+    /// 燒好畫面按「完成」：從完成頁來的直接回完成頁，完成頁會照實寫字幕版存到哪了。
+    private func burnDone() {
+        if model.returnsToDone {
+            leave()
+        } else {
+            model.dismissBurn()
         }
     }
 
