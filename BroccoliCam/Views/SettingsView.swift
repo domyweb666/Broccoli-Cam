@@ -9,6 +9,8 @@ struct SettingsView: View {
     var hasTakes = false
     /// 字幕校對頁打開／關掉。
     var onCaptionEditing: (Bool) -> Void = { _ in }
+    /// 要打開「上次沒存的影片」清單（設定頁先收起來，主畫面再打開）。nil 就不列這一項。
+    var onUnsaved: (() -> Void)?
 
     @State private var speechDenied = false
     /// 想關掉分段錄影，等使用者確認已錄的段落先收起來。
@@ -24,10 +26,14 @@ struct SettingsView: View {
                 .onChange(of: settings.voiceFollow) { _, on in
                     askSpeech(on)
                 }
+                // 研究 21 改善 6：不寫設定路徑，直接給一顆「前往設定」。
                 .alert("沒有語音辨識的權限", isPresented: $speechDenied) {
-                    Button("好") {}
-                } message: {
-                    Text("請到「設定 → 花椰菜相機」打開「語音辨識」，再回來打開這個開關。")
+                    Button("前往設定") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    Button("好", role: .cancel) {}
                 }
                 // 關掉分段不刪已錄的段落，只是先收起來（RecordingViewModel.applyMode），所以不用紅色按鈕。
                 .alert("已錄的段落先收起來", isPresented: confirmSegmentedShown,
@@ -60,7 +66,7 @@ struct SettingsView: View {
 
     // 每一區各自一個屬性，整張表寫在一起編譯器會算不完。
     private var form: some View {
-        // 看多少字、有人聽、不看自己、即時反應只放在主畫面的「看多少字」選單，這裡不再重複（QC-0012，回報 #94）。
+        // 看多少字、有人聽、顯示我的畫面、即時反應只放在主畫面的「拍攝模式」選單，這裡不再重複（QC-0012，回報 #94）。
         Form {
             homeSection
             guideSection
@@ -80,6 +86,12 @@ struct SettingsView: View {
             Picker("主畫面排法", selection: $settings.homeLayout) {
                 ForEach(HomeLayout.allCases) { layout in
                     Text(layout.label).tag(layout)
+                }
+            }
+            // 研究 21 改善 10 的 A／B：膠囊寫兩三個狀態，或只寫看稿方式加小圖示。兩版都留，真機切著比。
+            Picker("模式膠囊", selection: $settings.modeChipStyle) {
+                ForEach(ModeChipStyle.allCases) { style in
+                    Text(style.label).tag(style)
                 }
             }
             if settings.promptFrame != nil {
@@ -103,6 +115,8 @@ struct SettingsView: View {
             if settings.guideStyle == .head {
                 LabeledSlider(title: "頭像框大小", value: $settings.guideScale, range: 0.7...1.4, step: 0.05,
                               display: Self.percent(settings.guideScale))
+                // 品牌外觀二選一（40-decisions #13）：虛線橢圓或 App 圖示那種四角括號，多米真機切著比。
+                Toggle("頭像框角括號", isOn: $settings.brandCorners)
             }
             // 主畫面的模式選單也有同一個開關，兩邊綁同一個值。
             if settings.guideStyle != .off {
@@ -130,6 +144,14 @@ struct SettingsView: View {
             Toggle("停頓時提詞等我", isOn: $settings.waitOnPause)
             // 照稿子裡的分段線一段一段錄；關著是一鏡到底（預設）。字太長會折成兩行，只寫四個字。
             Toggle("分段錄影", isOn: segmentedBinding)
+            if settings.segmentedRecording {
+                // 研究 21 改善 1 的 A／B：剛錄完的一段在決定區原地播，或拉起半頁播。兩版都留，真機切著比。
+                Picker("看這段的樣子", selection: $settings.segmentPlayback) {
+                    ForEach(SegmentPlayback.allCases) { style in
+                        Text(style.label).tag(style)
+                    }
+                }
+            }
             NavigationLink("藍牙控制") {
                 RemoteSettingsView()
             }
@@ -192,6 +214,23 @@ struct SettingsView: View {
             Toggle("接片時裁掉每段頭尾的空白", isOn: $settings.trimSilence)
             Toggle("手機橫放時錄橫式影片", isOn: $settings.autoLandscape)
             Toggle("錄完檢查", isOn: $settings.takeCheck)
+            if let onUnsaved {
+                // 沒存的影片、收著的段落、最近丟掉（留 30 天）都在這張清單裡。主畫面只有還有沒存的影片時才有提示條。
+                Button {
+                    onUnsaved()
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text("上次沒存的影片")
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
         } header: {
             Text("錄影")
         }

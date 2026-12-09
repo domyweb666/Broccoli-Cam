@@ -176,6 +176,40 @@ enum HomeLayout: String, CaseIterable, Identifiable {
     }
 }
 
+/// 分段錄完一段，按「看這段」時怎麼播（研究 21 改善 1 的 A／B，兩版都做加開關）。
+enum SegmentPlayback: String, CaseIterable, Identifiable {
+    /// A：決定區上面一張小卡原地播（預設）
+    case inline
+    /// B：拉起半頁播，看完收回
+    case sheet
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .inline: return "原地播"
+        case .sheet: return "拉起半頁播"
+        }
+    }
+}
+
+/// 主畫面模式膠囊怎麼寫狀態（研究 21 改善 10 的 A／B，兩版都做加開關，預設 A）。
+enum ModeChipStyle: String, CaseIterable, Identifiable {
+    /// A：一顆膠囊寫兩三個狀態「全稿・有人聽 ⌄」，我的畫面關掉時加一個眼睛劃線
+    case states
+    /// B：膠囊只寫看稿方式「全稿 ⌄」，旁邊一排小圖示表示有人聽、我的畫面關掉、構圖線開著
+    case icons
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .states: return "膠囊寫出狀態"
+        case .icons: return "看稿方式加小圖示"
+        }
+    }
+}
+
 /// 使用者偏好。全部存在 UserDefaults，改了就寫入。
 final class SettingsStore: ObservableObject {
     private let defaults = UserDefaults.standard
@@ -260,8 +294,15 @@ final class SettingsStore: ObservableObject {
     @Published var companionPerson: CompanionPerson { didSet { defaults.set(companionPerson.rawValue, forKey: "companionPerson") } }
     /// 聆聽者跟著講話的停頓和音量反應。關掉就是隨機點頭
     @Published var instantReaction: Bool { didSet { defaults.set(instantReaction, forKey: "instantReaction") } }
-    /// 開錄後看不到自己，跑出框才淡回來
+    /// 開錄後看不到自己，跑出框才淡回來。
+    /// 畫面上的開關叫「顯示我的畫面」，意思跟這個值相反（40-decisions #12），用 showSelf 綁。
+    /// 存的值和鍵名照舊，舊使用者的設定不用轉換，也不會顛倒。
     @Published var hideSelf: Bool { didSet { defaults.set(hideSelf, forKey: "hideSelf") } }
+    /// 「顯示我的畫面」開關：開＝錄影中看得到自己＝hideSelf 關。
+    var showSelf: Bool {
+        get { !hideSelf }
+        set { hideSelf = !newValue }
+    }
     /// 用 AirPods 高品質收音（iOS 26 以上才有作用）
     @Published var airPodsMic: Bool { didSet { defaults.set(airPodsMic, forKey: "airPodsMic") } }
     /// 用哪支麥克風：auto（有外接就用外接）、builtin，或指定某一支。格式見 MicChoice。
@@ -308,6 +349,16 @@ final class SettingsStore: ObservableObject {
 
     /// 主畫面排法，預設 A（工具在字下面）
     @Published var homeLayout: HomeLayout { didSet { defaults.set(homeLayout.rawValue, forKey: "homeLayout") } }
+    /// 分段「看這段」的樣子，預設 A（原地播）。
+    @Published var segmentPlayback: SegmentPlayback {
+        didSet { defaults.set(segmentPlayback.rawValue, forKey: "segmentPlayback") }
+    }
+    /// 模式膠囊寫法，預設 A（一顆寫狀態）。
+    @Published var modeChipStyle: ModeChipStyle {
+        didSet { defaults.set(modeChipStyle.rawValue, forKey: "modeChipStyle") }
+    }
+    /// 品牌開關：頭像框的虛線橢圓改成 App 圖示那種四角括號（40-decisions #13，預設關）。
+    @Published var brandCorners: Bool { didSet { defaults.set(brandCorners, forKey: "brandCorners") } }
     /// 直放時提詞框的位置和大小，用預覽區的比例存（0–1），換手機、換尺寸都套得上。nil 是預設位置。
     /// 橫放不套這個，提詞照舊是貼著鏡頭的一直欄。
     @Published var promptFrame: CGRect? {
@@ -382,6 +433,9 @@ final class SettingsStore: ObservableObject {
         remoteBindings = d.data(forKey: "remoteBindings")
             .flatMap { try? JSONDecoder().decode(RemoteBindings.self, from: $0) } ?? .standard
         homeLayout = HomeLayout(rawValue: d.string(forKey: "homeLayout") ?? "") ?? .underPrompt
+        segmentPlayback = SegmentPlayback(rawValue: d.string(forKey: "segmentPlayback") ?? "") ?? .inline
+        modeChipStyle = ModeChipStyle(rawValue: d.string(forKey: "modeChipStyle") ?? "") ?? .states
+        brandCorners = (d.object(forKey: "brandCorners") as? Bool) ?? false
         promptFrame = SettingsStore.savedFrame(d.array(forKey: "promptFrame"))
         showDebug = (d.object(forKey: "showDebug") as? Bool) ?? false
     }

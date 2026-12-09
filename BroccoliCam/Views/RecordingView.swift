@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 /// 拍攝主畫面：9:16 前鏡頭預覽、提詞、構圖框、錄影控制。
 struct RecordingView: View {
@@ -10,6 +11,8 @@ struct RecordingView: View {
     @StateObject private var orientation = OrientationMonitor()
     @StateObject private var companion = CompanionModel()
     @StateObject private var clipPlayer = CompanionClipPlayer()
+    /// 分段等決定時「看這段」原地播用的播放器。
+    @StateObject private var segmentPlayer = SegmentPreviewPlayer()
 
     @State private var showScript = false
     @State private var showSettings = false
@@ -17,10 +20,22 @@ struct RecordingView: View {
     @State private var showLook = false
     /// 提詞框調整模式（拖位置、改大小、字級）。錄影中不能進。
     @State private var adjusting = false
-    /// 排法 A 按了「大小」，工具列底下多一條字級。
+    /// 排法 A 按了「更多」，工具列底下展開第二列（回開頭、大小、字框）。
+    @State private var showMore = false
+    /// 排法 A 第二列按了「大小」，底下再多一條字級。
     @State private var showFontRow = false
     /// 拖提詞框時的草稿（預覽區座標），放開才存進設定。
     @State private var promptDraft: CGRect?
+    /// 「上次沒存的影片」半頁清單。
+    @State private var showUnsaved = false
+    /// 清單（或設定頁）收起來之後要做的事：打開哪一支、接著錄收著的段落、打開清單。
+    @State private var afterSheet: AfterSheet?
+
+    private enum AfterSheet {
+        case open(String)
+        case resume
+        case unsaved
+    }
 
     // body 拆成好幾層（版面、狀態監聽、彈出視窗），一整串寫在一起編譯器會算不完。
     var body: some View {
@@ -104,6 +119,8 @@ struct RecordingView: View {
         VStack(spacing: 10) {
             Spacer()
             if uiAngle == 0 {
+                inlinePlayback
+                noticeLayer
                 statusAndSegments
             }
             if usesBottomRow {
@@ -120,6 +137,66 @@ struct RecordingView: View {
         }
         .padding(.bottom, 6)
         .accessibilityHidden(showLook)
+    }
+
+    /// 控制列上方的提示條：剛做完的復原條優先，其次是「上次沒存 N 支・處理」。
+    /// 排在狀態列上面，佔的是原本空著的地方，不推動其他鍵。排法 A 讓開左下的開關欄，有人聽時讓開右邊的自己小窗。
+    @ViewBuilder
+    private var noticeLayer: some View {
+        if viewModel.undo != nil {
+            UndoToastHost(note: $viewModel.undo)
+                .padding(.leading, usesToolbar ? 66 : 10)
+                .padding(.trailing, showsListener ? 125 : 10)
+        } else if let text = viewModel.unsavedNotice {
+            UndoToast(text: text, actionTitle: "處理",
+                      onAction: { showUnsaved = true },
+                      onClose: { viewModel.unsavedNoticeClosed = true })
+                .padding(.leading, usesToolbar ? 66 : 10)
+                .padding(.trailing, showsListener ? 125 : 10)
+                .transition(.opacity)
+        }
+    }
+
+    /// 「看這段」A 版：決定區上面原地播剛錄的那段（30-prototype-spec B1 第 3 項）。只在直放時出現，橫放一律拉起半頁播。
+    @ViewBuilder
+    private var inlinePlayback: some View {
+        if viewModel.watchingPending, viewModel.pending != nil {
+            SegmentInlinePlayer(player: segmentPlayer, title: "第 \(viewModel.currentIndex + 1) 段") {
+                viewModel.stopWatching()
+            }
+            .padding(.horizontal, 10)
+            .transition(.opacity)
+        }
+    }
+
+    /// 「看這段」要用哪一種播法。橫放時決定區轉到側邊放不下小卡，改拉起半頁。
+    private var watchesInSheet: Bool {
+        settings.segmentPlayback == .sheet || uiAngle != 0
+    }
+
+    /// 原地播開始或收起：開始時先停相機、音訊切到播放，聲音才會從喇叭出來；收起時把相機叫回來。
+    private func watchingChanged(_ watching: Bool) {
+        if watching, let take = viewModel.pending {
+            camera.stop()
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(.playback, mode: .moviePlayback)
+                try session.setActive(true)
+            } catch {
+                camera.log("看這段的音訊設定失敗：\(error.localizedDescription)")
+            }
+            let model: RecordingViewModel = viewModel
+            segmentPlayer.onEnd = { [weak model] in
+                // 播完回到同一個決定（研究 21 改善 1）。
+                model?.stopWatching()
+            }
+            segmentPlayer.open(take.url)
+        } else {
+            segmentPlayer.close()
+            guard scenePhase == .active, viewModel.review == nil, viewModel.checkPlayback == nil,
+                  !viewModel.isCaptionEditing else { return }
+            startCamera()
+        }
     }
 
     /// 排法 A：直放、選了工具在字下面。
@@ -140,15 +217,42 @@ struct RecordingView: View {
             jumps: prompts && (viewModel.currentScrolls || viewModel.isSegmented),
             scrolls: prompts && !viewModel.currentIsPoint,
             showsVoice: prompts && !viewModel.currentIsPoint,
+            voice: voiceState,
             hasPrompt: prompts,
             canAdjust: canAdjust,
             isBusy: viewModel.isBusy,
             onRewind: { viewModel.prompter.reset() },
             onJump: { forward in viewModel.jump(forward: forward) },
             onPlay: { viewModel.togglePrompter() },
-            onVoice: { viewModel.toggleVoiceFollow() },
+            onVoice: { voiceTapped() },
             onAdjust: { startAdjusting() }
         )
+    }
+
+    /// 跟讀鈕現在的樣子。沒權限優先：設定開著也不假裝亮著（研究 21 改善 6）。
+    private var voiceState: VoiceState {
+        if viewModel.speechDenied { return .noPermission }
+        guard settings.voiceFollow else { return .off }
+        return viewModel.followLost ? .lost : .on
+    }
+
+    /// 跟讀鈕：沒權限時直接開系統設定；錄影中離開 App 會把這條收掉，改成只說一聲。
+    private func voiceTapped() {
+        guard viewModel.speechDenied else {
+            viewModel.toggleVoiceFollow()
+            return
+        }
+        // 也許剛在系統設定打開了，先重看一次。
+        viewModel.refreshSpeechPermission()
+        guard viewModel.speechDenied else {
+            viewModel.toggleVoiceFollow()
+            return
+        }
+        if viewModel.isBusy {
+            viewModel.toggleVoiceFollow()
+        } else if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
     }
 
     /// 預覽兩側的快速開關和跳轉鍵，排法 A 的工具列也在這一層。
@@ -179,13 +283,14 @@ struct RecordingView: View {
 
         return ZStack {
             // 檢查的小卡會長到開關那裡，留用或重錄之前先收起來。
-            if !showLook, viewModel.pendingCheck == nil, !usesBottomRow {
+            if !showLook, viewModel.pendingCheck == nil, !viewModel.watchingPending, !usesBottomRow {
                 QuickToggles(
                     isBusy: viewModel.isBusy,
                     showsVoice: columnVoice,
+                    voice: voiceState,
                     angle: uiAngle,
                     side: side,
-                    onVoice: { viewModel.toggleVoiceFollow() },
+                    onVoice: { voiceTapped() },
                     onLook: { showLook = true }
                 )
                 .padding(.horizontal, 6)
@@ -213,28 +318,79 @@ struct RecordingView: View {
             if !sideways, settings.usesPrompter, canAdjust {
                 grabber(rect)
             }
+
+            if showsBackPill {
+                backPill(rect)
+            }
+
+            if showsEmptyPrompt {
+                EmptyPromptView(rect: rect) { pasted in
+                    usePasted(pasted)
+                } onNoScript: {
+                    settings.promptAmount = .none
+                }
+            }
         }
         .frame(width: preview.width, height: preview.height)
     }
 
-    /// 排法 A 的工具列，按了「大小」底下多一條字級。
+    // MARK: - 倒數 A 版（研究 21 改善 7、40-decisions 倒數 A）
+
+    /// 倒數中提詞框左上角一顆「回開頭」（字不在開頭時才出，見 CountdownBackPill）。
+    /// 不看自己開著時不出（40-decisions #16）。
+    private var showsBackPill: Bool {
+        guard case .countdown = viewModel.phase else { return false }
+        return uiAngle == 0 && settings.usesPrompter && !settings.hideSelf && viewModel.currentScrolls
+    }
+
+    private func backPill(_ rect: CGRect) -> some View {
+        CountdownBackPill(prompter: viewModel.prompter, rect: rect)
+    }
+
+    // MARK: - 第一次沒稿（研究 21 改善 8、40-decisions #10）
+
+    /// 選了要看稿、手上卻沒有稿：提詞框的位置放「貼上」和「不看稿直接錄」。
+    private var showsEmptyPrompt: Bool {
+        uiAngle == 0 && !settings.hasScript && settings.promptAmount != PromptAmount.none
+            && viewModel.phase == .idle && !viewModel.isMerging && viewModel.pending == nil
+    }
+
+    /// 貼上的字變成一篇新稿，直接成為使用中。
+    private func usePasted(_ text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let id = library.add(body: text)
+        library.setActive(id)
+    }
+
+    /// 排法 A 的工具列；按了「更多」底下展開第二列，第二列按了「大小」再多一條字級。
     @ViewBuilder
     private func toolbarLayer(_ frame: CGRect) -> some View {
-        PromptToolbar(prompter: viewModel.prompter, tools: promptTools, showsFontRow: showFontRow) {
-            showFontRow.toggle()
+        PromptToolbar(prompter: viewModel.prompter, tools: promptTools, showsMore: showMore) {
+            showMore.toggle()
+            if !showMore { showFontRow = false }
         }
         .frame(width: frame.width, height: frame.height)
         .position(x: frame.midX, y: frame.midY)
-        if showFontRow {
+        if showMore {
+            PromptMoreRow(tools: promptTools, showsFontRow: showFontRow) {
+                showFontRow.toggle()
+            }
+            .position(x: frame.midX, y: frame.maxY + Self.rowGap + PromptMoreRow.height / 2)
+            .transition(.opacity)
+        }
+        if showMore && showFontRow {
             FontSizeRow(fontSize: $settings.fontSize)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .frame(width: frame.width)
-                .position(x: frame.midX, y: frame.maxY + 8 + 27)
+                .position(x: frame.midX, y: frame.maxY + Self.rowGap * 2 + PromptMoreRow.height + 27)
                 .transition(.opacity)
         }
     }
+
+    /// 工具列、第二列、字級條之間的空隙（30-prototype-spec 1.5：第二列在工具列下 6pt）。
+    private static let rowGap: CGFloat = 6
 
     /// 提詞框上緣的小把手。點一下進調整模式（設計稿 A、B 的提詞框上都有）。
     private func grabber(_ rect: CGRect) -> some View {
@@ -260,6 +416,7 @@ struct RecordingView: View {
     private func startAdjusting() {
         guard canAdjust, uiAngle == 0 else { return }
         showFontRow = false
+        showMore = false
         showLook = false
         adjusting = true
     }
@@ -280,7 +437,10 @@ struct RecordingView: View {
         guard settings.usesPrompter else { return preview.height * 0.40 }
         var below: CGFloat = rect.maxY
         if usesToolbar {
-            below = max(below, PromptFrame.toolbarFrame(below: rect, in: preview).maxY + (showFontRow ? 62 : 0))
+            var extra: CGFloat = 0
+            if showMore { extra += Self.rowGap + PromptMoreRow.height }
+            if showMore && showFontRow { extra += Self.rowGap + 54 }
+            below = max(below, PromptFrame.toolbarFrame(below: rect, in: preview).maxY + extra)
         }
         return min(below + 34, preview.height * 0.72)
     }
@@ -341,7 +501,7 @@ struct RecordingView: View {
     }
 
     private var remoteActive: Bool {
-        if showScript || showSettings || showModes || adjusting { return false }
+        if showScript || showSettings || showModes || showUnsaved || adjusting { return false }
         return !viewModel.hasWindow
     }
 
@@ -370,6 +530,7 @@ struct RecordingView: View {
                 // 調整模式和字級條只在直放，轉橫就收掉；拖到一半的不存。
                 if deviceAngle != 0 {
                     adjusting = false
+                    showMore = false
                     showFontRow = false
                     promptDraft = nil
                 }
@@ -380,14 +541,20 @@ struct RecordingView: View {
             .onChange(of: showScript) { _, _ in updateHardwareEnabled() }
             .onChange(of: showSettings) { _, _ in updateHardwareEnabled() }
             .onChange(of: showModes) { _, _ in updateHardwareEnabled() }
+            .onChange(of: showUnsaved) { _, _ in updateHardwareEnabled() }
+            .onChange(of: viewModel.watchingPending) { _, watching in watchingChanged(watching) }
             .onChange(of: adjusting) { _, _ in updateHardwareEnabled() }
             .onChange(of: viewModel.phase) { _, phase in
                 // 面板會蓋住停止鈕；一鍵優化跑到一半就開錄也在這裡停掉。
                 guard phase != .idle else { return }
+                // 按了錄影，提示條收起來（上次沒存的那條回到待機會再出現）。
+                viewModel.undo = nil
                 showLook = false
                 camera.cancelOptimize()
                 // 錄影中不能調提詞框（音量鍵在調整模式裡不算數，這裡是保險）。
+                // 「更多」的第二列收起：回開頭、大小、字框錄影中都不能用（30-prototype-spec A4 第 3 項）。
                 adjusting = false
+                showMore = false
                 showFontRow = false
                 promptDraft = nil
             }
@@ -481,13 +648,18 @@ struct RecordingView: View {
         switch phase {
         case .active:
             // 播放視窗、完成頁、校對頁自己會停相機，關掉才叫起來。
-            if viewModel.review == nil && !viewModel.isCaptionEditing && viewModel.checkPlayback == nil {
+            if viewModel.review == nil && !viewModel.isCaptionEditing && viewModel.checkPlayback == nil
+                && !viewModel.watchingPending {
                 startCamera()
             }
             clipPlayer.resume()
+            // 可能剛從系統設定打開語音辨識回來。
+            viewModel.refreshSpeechPermission()
             viewModel.checker.hold(.background, false)
             viewModel.syncChecks()
         case .background:
+            // 原地播的「看這段」收起來，回來是相機。
+            viewModel.stopWatching()
             // 在背景辨識會被系統收走，回來再聽。
             viewModel.checker.hold(.background, true)
             viewModel.interrupt()
@@ -506,29 +678,42 @@ struct RecordingView: View {
         }
     }
 
-    /// 上次留下來的段落或影片，開 App 時問。
-    private var recoveryAlerts: some View {
+    /// 上次沒存的影片、收著的段落、最近丟掉。開 App 不再跳視窗問，主畫面提示條按「處理」才打開（研究 21 改善 2）。
+    private var unsavedPresented: some View {
         observed
-            .alert("上次有一支影片還沒儲存", isPresented: recoveryShown(.video)) {
-                // 一定要有 cancel，不然系統會自己多加一顆「取消」。
-                Button("看影片", role: .cancel) { viewModel.openRecoveredVideo() }
-                Button("刪掉", role: .destructive) { viewModel.deleteRecoveredVideo() }
+            .sheet(isPresented: $showUnsaved, onDismiss: runAfterSheet) {
+                UnsavedSheet(viewModel: viewModel,
+                             onOpen: { file in afterSheet = .open(file) },
+                             onResume: { afterSheet = .resume })
             }
-            .alert("上次還有 \(viewModel.recoveredCount) 段沒接完", isPresented: recoveryShown(.takes)) {
-                Button("接著錄", role: .cancel) { viewModel.resumeRecoveredTakes() }
-                Button("刪掉", role: .destructive) { viewModel.deleteRecoveredTakes() }
-            }
+    }
+
+    /// 清單或設定頁收起來之後，接著做剛才按的事。收起來之後才做，完成頁和換稿的視窗才開得出來。
+    private func runAfterSheet() {
+        let next = afterSheet
+        afterSheet = nil
+        switch next {
+        case .open(let file):
+            viewModel.openUnsaved(file)
+        case .resume:
+            viewModel.resumeShelf()
+        case .unsaved:
+            showUnsaved = true
+        case nil:
+            viewModel.reconsiderScript()
+        }
     }
 
     /// 聽檢查出來的那一處。
     private var checkPresented: some View {
-        recoveryAlerts
+        unsavedPresented
             .sheet(item: $viewModel.checkPlayback, onDismiss: {
                 // 播放器收掉了才把相機叫起來，音訊才換得回去。
                 startCamera()
                 viewModel.playbackClosed()
             }) { playback in
-                TakePlaybackView(playback: playback, retakeTitle: "重錄這段",
+                // 「看這段」拉起來的不放重錄：決定回到決定列做。
+                TakePlaybackView(playback: playback, retakeTitle: playback.offersRetake ? "重錄這段" : nil,
                                  onRetake: { viewModel.requestRetake(playback.file) })
             }
     }
@@ -554,6 +739,9 @@ struct RecordingView: View {
         .alert(scriptChangeTitle, isPresented: scriptChangeShown) {
             Button(scriptChangeAction, role: .destructive) { viewModel.acceptScriptChange() }
             Button("保留已錄的", role: .cancel) { viewModel.declineScriptChange() }
+        } message: {
+            // 換稿丟掉的段落收進最近丟掉，不是馬上刪。
+            Text("丟掉的段落留在「最近丟掉」\(TakeStore.keepDays) 天。")
         }
         .sheet(isPresented: $showScript, onDismiss: {
             // 打字是延遲併入的，先寫回去再切段，不然會漏最後幾個字。
@@ -567,9 +755,13 @@ struct RecordingView: View {
         .sheet(isPresented: $showSettings, onDismiss: {
             viewModel.reconsiderScript()
             // 字幕一行的字數、語音辨識的權限都可能在裡面變了。
+            viewModel.refreshSpeechPermission()
             viewModel.syncChecks()
+            // 在設定頁按了「上次沒存的影片」。
+            runAfterSheet()
         }) {
-            SettingsView(hasTakes: hasTakes, onCaptionEditing: { open in captionEditing(open) })
+            SettingsView(hasTakes: hasTakes, onCaptionEditing: { open in captionEditing(open) },
+                         onUnsaved: { afterSheet = .unsaved })
         }
         .sheet(isPresented: $showModes, onDismiss: { viewModel.reconsiderScript() }) {
             ModeSheet()
@@ -598,11 +790,14 @@ struct RecordingView: View {
         VStack(spacing: 10) {
             StatusRow(phase: viewModel.phase, elapsed: viewModel.elapsed, estimate: estimate,
                       idleEstimate: viewModel.isSegmented ? nil : estimate,
+                      sendsVoice: viewModel.showsFollowSending,
                       canSwitchMode: !viewModel.isBusy && viewModel.pending == nil,
                       sideways: uiAngle != 0,
                       showModes: $showModes)
             if viewModel.isSegmented {
-                SegmentBar(viewModel: viewModel)
+                SegmentBar(viewModel: viewModel, player: segmentPlayer) {
+                    watchTapped()
+                }
             }
         }
     }
@@ -636,14 +831,6 @@ struct RecordingView: View {
     }
 
     /// 兩顆按鈕都會自己清掉，這裡不用再動。
-    private func recoveryShown(_ kind: RecordingViewModel.Recovery) -> Binding<Bool> {
-        Binding(
-            get: { viewModel.recovery == kind },
-            set: { _ in }
-        )
-    }
-
-    /// 兩顆按鈕都會自己清掉，這裡不用再動。
     private var scriptChangeShown: Binding<Bool> {
         Binding(
             get: { viewModel.scriptChange != nil },
@@ -656,7 +843,7 @@ struct RecordingView: View {
     }
 
     private var scriptChangeTitle: String {
-        "\(scriptChangeAction)會刪掉已錄的 \(viewModel.scriptChange?.count ?? 0) 段"
+        "\(scriptChangeAction)會丟掉已錄的 \(viewModel.scriptChange?.count ?? 0) 段"
     }
 
     /// 聆聽者現在會不會畫出來。橫放又有字的時候沒有放的位置，不用一直解碼。
@@ -690,7 +877,8 @@ struct RecordingView: View {
     /// 「第 2 段有 1 處」和「聲音會送到 Apple 辨識」多佔的高度。分段列原本就留了一列按鈕的位置。
     private var extraHeight: CGFloat {
         let hasButtons: Bool = viewModel.allRecorded || viewModel.pending != nil
-        var rows: CGFloat = hasButtons ? 54 : 0
+        // 決定列 52 高（30-prototype-spec B1），接成一支的鍵 46 高。
+        var rows: CGFloat = viewModel.pending != nil ? 60 : (hasButtons ? 54 : 0)
         if !viewModel.checkFlags.isEmpty { rows += 52 }
         if viewModel.showsCheckSending { rows += 26 }
         return max(0, rows - 54)
@@ -723,13 +911,14 @@ struct RecordingView: View {
     }
 
     private func updateHardwareEnabled() {
-        viewModel.hardwareEnabled = !(showScript || showSettings || showModes || adjusting)
+        viewModel.hardwareEnabled = !(showScript || showSettings || showModes || showUnsaved || adjusting)
     }
 
     /// 有稿子要唸、又開著語音跟隨，先把辨識權限問完，不要等按了錄影才跳出來。
     private func askSpeechIfNeeded() {
         guard settings.voiceFollow, settings.usesPrompter, SpeechFollower.isUndetermined else { return }
         SpeechFollower.requestAuthorization { granted in
+            viewModel.refreshSpeechPermission()
             // 之前錄的沒有權限檢查，現在可以了。
             if granted { viewModel.syncChecks() }
         }
@@ -741,6 +930,15 @@ struct RecordingView: View {
         // 校對頁可能要辨識，檢查先讓開。
         viewModel.checker.hold(.captions, open)
         if !open { startCamera() }
+    }
+
+    /// 決定列中鍵：還沒在播就開始看；原地播著就暫停／繼續。
+    private func watchTapped() {
+        if viewModel.watchingPending {
+            segmentPlayer.toggle()
+        } else {
+            viewModel.watchPending(inSheet: watchesInSheet)
+        }
     }
 
     private func startCamera() {
@@ -821,6 +1019,12 @@ private struct PreviewStack: View {
         case .starting, .recording, .finishing: return true
         case .idle, .countdown: return false
         }
+    }
+
+    /// 倒數中：提詞框的起點行加一圈藕荷細框（倒數 A 版）。
+    private var isCountingDown: Bool {
+        if case .countdown = phase { return true }
+        return false
     }
 
     /// 正在錄，而且選了不看自己。按了停止就看得到。
@@ -1021,7 +1225,8 @@ private struct PreviewStack: View {
         if showHeadGuide {
             // 視訊通話時 cam 是右下角的小窗，頭像框和臉的位置都是小窗自己的座標，跟著小窗畫。
             FramingGuideView(faces: camera.faces, scale: CGFloat(settings.guideScale), angle: angle,
-                             topReserve: guideTopReserve, strength: guideStrength, marksFace: marksFace)
+                             topReserve: guideTopReserve, strength: guideStrength, marksFace: marksFace,
+                             corners: settings.brandCorners)
                 .turned(angle, width: cam.width, height: cam.height)
                 .position(x: cam.midX, y: cam.midY)
                 .opacity(guideHidden ? 0 : 1)
@@ -1062,7 +1267,9 @@ private struct PreviewStack: View {
             text: text,
             fontSize: CGFloat(settings.fontSize),
             backgroundOpacity: settings.promptBackground,
-            onTapOffset: onTapOffset
+            onTapOffset: onTapOffset,
+            marksStart: isCountingDown && angle == 0,
+            ignoresFadeTaps: isRolling
         ))
         .zIndex(3)
     }
@@ -1112,13 +1319,24 @@ private struct PreviewStack: View {
     @ViewBuilder
     private var noticeLayers: some View {
         if case .countdown(let remaining) = phase {
-            Text("\(remaining)")
-                .font(.system(size: 120, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.5), radius: 8)
-                .rotationEffect(.degrees(angle))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .zIndex(6)
+            if angle == 0 {
+                // 倒數 A 版：數字放預覽右側，不擋臉（30-prototype-spec A3 第 5 項：x 300～392、中心約 57% 高）。
+                Text("\(remaining)")
+                    .font(.system(size: 96, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
+                    .position(x: size.width * 0.86, y: size.height * 0.571)
+                    .allowsHitTesting(false)
+                    .zIndex(6)
+            } else {
+                Text("\(remaining)")
+                    .font(.system(size: 120, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.5), radius: 8)
+                    .rotationEffect(.degrees(angle))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .zIndex(6)
+            }
         }
 
         if isMerging {
@@ -1205,6 +1423,8 @@ private struct StatusRow: View {
     let estimate: TimeInterval?
     /// 一鏡到底時，錄影前先顯示整份稿照字數估要講多久。分段錄影時各段的預估在分段列上，這裡是 nil。
     let idleEstimate: TimeInterval?
+    /// 錄影中跟讀走連網辨識：從開錄就放一行「聲音送 Apple 辨識中」（研究 21 改善 6、40-decisions #8）。
+    let sendsVoice: Bool
     /// 待機時才能切換看多少字、有沒有人聽。
     let canSwitchMode: Bool
     /// 手機現在橫放，會錄 16:9。
@@ -1223,6 +1443,7 @@ private struct StatusRow: View {
         ViewThatFits(in: .horizontal) {
             row(hint: true)
             row(hint: false)
+            row(hint: false, compactSending: true)
         }
         .alert(ratioTitle, isPresented: $showRatioInfo) {
             if settings.autoLandscape {
@@ -1236,7 +1457,7 @@ private struct StatusRow: View {
         }
     }
 
-    private func row(hint: Bool) -> some View {
+    private func row(hint: Bool, compactSending: Bool = false) -> some View {
         HStack(spacing: 10) {
             if phase == .recording || phase == .finishing {
                 HStack(spacing: 6) {
@@ -1252,6 +1473,10 @@ private struct StatusRow: View {
                 .background(.black.opacity(0.55), in: Capsule())
             }
 
+            if sendsVoice {
+                sendingLine(compact: compactSending)
+            }
+
             MicIndicator(meter: camera.meter, route: camera.micRoute)
                 .onLongPressGesture(minimumDuration: 1.0) {
                     settings.showDebug.toggle()
@@ -1265,6 +1490,9 @@ private struct StatusRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(modeName)
+                .accessibilityHint("打開拍攝模式選單")
+
+                modeIcons
 
                 ratioChip(allowsHint: hint)
             }
@@ -1275,7 +1503,25 @@ private struct StatusRow: View {
         }
     }
 
-    /// 錄影前的計時膠囊：整份稿照字數估要講多久。
+    /// 「聲音送 Apple 辨識中」：只是狀態，不是按鈕，無底小字（30-prototype-spec A4 第 8 項）。
+    /// 小手機放不下時只留雲的圖示，字放在旁白裡。
+    private func sendingLine(compact: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "cloud")
+            if !compact {
+                Text("聲音送 Apple 辨識中")
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.white.opacity(0.85))
+        .shadow(color: .black.opacity(0.7), radius: 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("聲音送 Apple 辨識中")
+    }
+
+    /// 錄影前的預估：整份稿照字數估要講多久。只是狀態，無底小字（研究 21 改善 10）。
     private func estimateChip(_ seconds: TimeInterval) -> some View {
         let total = Int(seconds.rounded())
         return HStack(spacing: 5) {
@@ -1284,12 +1530,10 @@ private struct StatusRow: View {
                 .fontWeight(.medium)
                 .monospacedDigit()
         }
-        .font(.caption)
-        .foregroundStyle(.white)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.white.opacity(0.85))
         .lineLimit(1)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color.black.opacity(0.55), in: Capsule())
+        .modifier(StaticChip())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("照字數估計約 \(total / 60) 分 \(total % 60) 秒")
     }
@@ -1314,10 +1558,7 @@ private struct StatusRow: View {
             }
             .font(.caption)
             .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.black.opacity(0.55), in: Capsule())
-            .contentShape(Rectangle().inset(by: -10))
+            .modifier(SolidChip())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(sideways ? "目前錄橫式 16:9" : "目前錄直式 9:16，手機橫過來可以錄 16:9")
@@ -1336,33 +1577,93 @@ private struct StatusRow: View {
         return "打開之後，手機橫過來架就會錄 16:9。設定裡的「手機橫放時錄橫式影片」也可以開關。"
     }
 
-    /// 看多少字；有聆聽者就亮起來。
+    /// 模式膠囊：能按，不透明深灰實心底加 ⌄（研究 21 改善 10、30-prototype-spec A1 第 13 項）。
+    /// A 版字寫兩三個狀態「全稿・有人聽」，我的畫面關掉時加眼睛劃線；B 版只寫看稿方式，其他狀態放在旁邊的小圖示。
     private var modeLabel: some View {
-        let listening: Bool = settings.hasListener
-        let fill: Color = listening ? Theme.accent : Color.black.opacity(0.55)
+        let states: Bool = settings.modeChipStyle == .states
         return HStack(spacing: 5) {
             Image(systemName: settings.promptAmount.symbol)
-            if listening {
-                Image(systemName: "person.wave.2.fill")
+            Text(states ? modeStates : modeText)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if states && settings.hideSelf {
+                Image(systemName: "eye.slash")
             }
-            Text(settings.promptAmount.label)
-                .fontWeight(.medium)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
         }
         .font(.caption)
-        .foregroundStyle(listening ? Color.black : Color.white)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(fill, in: Capsule())
-        .contentShape(Rectangle().inset(by: -10))
+        .foregroundStyle(Color.white)
+        .modifier(SolidChip())
     }
 
+    /// B 版膠囊旁邊的一排小圖示：有人聽、我的畫面關掉、構圖線開著。只是狀態，不是按鈕，旁白已經寫在膠囊上。
+    @ViewBuilder
+    private var modeIcons: some View {
+        if settings.modeChipStyle == .icons {
+            HStack(spacing: 6) {
+                if settings.hasListener {
+                    Image(systemName: "person.wave.2")
+                }
+                if settings.hideSelf {
+                    Image(systemName: "eye.slash")
+                }
+                if settings.guideStyle != .off {
+                    Image(systemName: "square.grid.3x3")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(Color.white.opacity(0.85))
+            .shadow(color: .black.opacity(0.7), radius: 2)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// 膠囊照實寫：要看稿卻沒有稿就寫「沒有稿」，不寫「全稿」（研究 21 改善 8）。
+    private var modeText: String {
+        if settings.promptAmount != PromptAmount.none && !settings.hasScript { return "沒有稿" }
+        return settings.promptAmount.label
+    }
+
+    /// A 版：「全稿・有人聽」。
+    private var modeStates: String {
+        settings.hasListener ? modeText + "・有人聽" : modeText
+    }
+
+    /// 旁白：「拍攝模式，全稿，有人聽」（30-prototype-spec A1 第 13 項）。我的畫面關掉也念出來，膠囊上看得到的狀態都要念到。
     private var modeName: String {
-        "選擇模式，目前是\(settings.promptAmount.label)，\(settings.hasListener ? "有人聽" : "沒有人聽")"
+        var parts: [String] = ["拍攝模式", modeText]
+        if settings.hasListener { parts.append("有人聽") }
+        if settings.hideSelf { parts.append("我的畫面關掉") }
+        return parts.joined(separator: "，")
     }
 
     static func format(_ time: TimeInterval) -> String {
         let total = Int(time)
         return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+}
+
+/// 狀態列能按的膠囊：不透明深灰實心底（研究 21 改善 10，bc.css .bc-chip）。點擊範圍外擴到 44 高。
+private struct SolidChip: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+            .contentShape(Rectangle().inset(by: -6))
+    }
+}
+
+/// 狀態列只是狀態的：沒有底，小字加陰影，跟能按的膠囊分得開（bc.css .bc-chip-static）。
+private struct StaticChip: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 2)
+            .padding(.vertical, 6)
+            .shadow(color: .black.opacity(0.7), radius: 2, y: 1)
     }
 }
 
@@ -1410,13 +1711,12 @@ private struct MicIndicator: View {
                 }
             }
         }
-        .foregroundStyle(meter.micStatus == .noSignal ? Color.yellow : Color.white)
+        .foregroundStyle(meter.micStatus == .noSignal ? Color.yellow : Color.white.opacity(0.85))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(.black.opacity(0.55), in: Capsule())
-        .contentShape(Capsule())
+        .modifier(StaticChip())
+        // 長按開除錯層照留（多米真機帶回問題的管道），點的範圍不跟著底一起變小。
+        .contentShape(Rectangle().inset(by: -6))
     }
 }
 
@@ -1433,10 +1733,6 @@ private struct ControlBar: View {
     @Binding var showScript: Bool
     @Binding var showSettings: Bool
 
-    private var isOff: Bool {
-        settings.promptAmount == PromptAmount.none
-    }
-
     /// 有字而且會捲。重點是靜止的，播放和回開頭用不到。
     private var scrolls: Bool {
         settings.usesPrompter && !viewModel.currentIsPoint
@@ -1449,17 +1745,12 @@ private struct ControlBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // 用不到的鍵換成一樣大的空位：左右的鍵不移位，旁白也念不到。
-            // 只把鍵淡到 0 或加 accessibilityHidden，模擬器的無障礙樹裡還是看得到。
-            if isOff {
-                BarSlot()
-            } else {
-                BarButton(title: "腳本", systemImage: "doc.text", angle: angle) {
-                    showScript = true
-                }
-                .disabled(viewModel.isBusy)
-                .opacity(viewModel.isBusy ? 0.35 : 1)
+            // 選「不看」時腳本鍵也留在原位，點了照樣開腳本頁（研究 21 改善 8）。
+            BarButton(title: "腳本", systemImage: "doc.text", angle: angle) {
+                showScript = true
             }
+            .disabled(viewModel.isBusy)
+            .opacity(viewModel.isBusy ? 0.35 : 1)
 
             if compact {
                 // 直放沒有這一格。
@@ -1486,9 +1777,12 @@ private struct ControlBar: View {
             if compact {
                 // 直放沒有這一格。
             } else if rewinds {
+                // 錄影中原地停用：按到整篇跳回開頭，這條多半要重錄（研究 21 改善 7）。
                 BarButton(title: "回開頭", systemImage: "arrow.counterclockwise", angle: angle) {
                     prompter.reset()
                 }
+                .disabled(viewModel.isBusy)
+                .opacity(viewModel.isBusy ? 0.35 : 1)
             } else {
                 BarSlot()
             }
@@ -1512,6 +1806,10 @@ private struct ControlBar: View {
 private struct SegmentBar: View {
     @EnvironmentObject private var settings: SettingsStore
     @ObservedObject var viewModel: RecordingViewModel
+    /// 「看這段」原地播的播放器，中鍵跟著它換「暫停」。
+    @ObservedObject var player: SegmentPreviewPlayer
+    /// 按了「看這段」。
+    let onWatch: () -> Void
 
     /// 這一段預估要講多久。
     private var estimateText: String {
@@ -1595,8 +1893,8 @@ private struct SegmentBar: View {
 
             if let entry = viewModel.pendingCheck {
                 TakeCheckCard(entries: [entry], sendsAudioOut: viewModel.checker.sendsAudioOut,
-                              maxRows: TakeCheckCard.compactRows) { _, issue in
-                    viewModel.openPendingCheck(issue)
+                              maxRows: TakeCheckCard.compactRows) { _, time in
+                    viewModel.openPendingCheck(at: time)
                 }
             }
 
@@ -1612,6 +1910,7 @@ private struct SegmentBar: View {
             flags
 
             if viewModel.pending != nil {
+                // 30-prototype-spec B1 第 7 項：左「重錄這段」、中「看這段」、右「留用，下一段」，字照舊（優點 6）。
                 HStack(spacing: 10) {
                     Button {
                         viewModel.retakePending()
@@ -1621,9 +1920,11 @@ private struct SegmentBar: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            // 壓在預覽上要不透明（--bc-cell-2 #3A3A3C）。
+                            .background(Self.cell2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+                    watchButton
                     Button {
                         viewModel.acceptPending()
                     } label: {
@@ -1632,7 +1933,7 @@ private struct SegmentBar: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .frame(maxWidth: .infinity, minHeight: 52)
                             .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                 }
@@ -1653,6 +1954,58 @@ private struct SegmentBar: View {
         .padding(.vertical, 8)
         .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 10)
+    }
+
+    /// 卡片底 --bc-cell #2C2C2E、第二層 --bc-cell-2 #3A3A3C。
+    private static let cell = Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255)
+    private static let cell2 = Color(red: 58 / 255, green: 58 / 255, blue: 60 / 255)
+
+    /// 原地播著、而且正在播。
+    private var isPlayingHere: Bool {
+        viewModel.watchingPending && player.isPlaying
+    }
+
+    /// 中鍵第二行：播著寫播到哪，不然寫這段多長。
+    private var watchDetail: String {
+        if isPlayingHere { return ScriptSegments.formatDuration(player.current) }
+        if let seconds = viewModel.pendingLength { return ScriptSegments.formatDuration(seconds) }
+        return " "
+    }
+
+    /// 決定列中間的「看這段」，播著時換「暫停」。
+    private var watchButton: some View {
+        Button(action: onWatch) {
+            VStack(spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: isPlayingHere ? "pause.fill" : "play.fill")
+                        .font(.caption)
+                    Text(isPlayingHere ? "暫停" : "看這段")
+                        .font(.footnote.weight(.semibold))
+                }
+                Text(watchDetail)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.72))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(.white)
+            .frame(width: 82)
+            .frame(minHeight: 52)
+            .background(Self.cell, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(watchAccessibility)
+    }
+
+    private var watchAccessibility: String {
+        if isPlayingHere { return "暫停播放" }
+        guard let seconds = viewModel.pendingLength else { return "看這段" }
+        return "看這段，長度 " + ScriptSegments.formatDuration(seconds)
     }
 
     /// 留用了但檢查出東西的段落，點了跳過去聽。

@@ -49,6 +49,17 @@ final class SpeechFollower {
         SFSpeechRecognizer.authorizationStatus() == .notDetermined
     }
 
+    /// 被拒絕或受限：再問系統也不會跳框，只能到系統設定打開。
+    static var isDenied: Bool {
+        let status = SFSpeechRecognizer.authorizationStatus()
+        return status == .denied || status == .restricted
+    }
+
+    /// 這支手機辨識中文要不要把聲音送到 Apple（不支援裝置端辨識）。
+    static var needsNetwork: Bool {
+        !(SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition ?? false)
+    }
+
     /// 除錯紀錄用。
     static var authorizationText: String {
         switch SFSpeechRecognizer.authorizationStatus() {

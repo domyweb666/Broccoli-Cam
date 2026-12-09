@@ -50,6 +50,8 @@ private struct ScriptEditorContent: View {
     @State private var sync: ScriptEditorSync
     @State private var statsCache = ScriptStatsCache()
     @State private var confirmClear = false
+    /// 「已取代內文・復原」（研究 21 改善 4）。
+    @State private var undo: UndoNote?
     /// 閱讀狀態：分段線畫成橫線加「第 N 段」。打字時 TextEditor 沒辦法把那一行換成別的樣子，只露出 `---`。
     @State private var reading = false
 
@@ -162,15 +164,18 @@ private struct ScriptEditorContent: View {
             Divider()
                 .padding(.horizontal, textInset)
             ScriptSegmentChips(durations: stats.durations, inset: textInset)
-            if reading {
-                ScriptReadingView(text: text, fontSize: fontSize, inset: textInset) {
-                    // 點一下回到打字。
-                    reading = false
-                    focus = .body
+            Group {
+                if reading {
+                    ScriptReadingView(text: text, fontSize: fontSize, inset: textInset) {
+                        // 點一下回到打字。
+                        reading = false
+                        focus = .body
+                    }
+                } else {
+                    bodyEditor
                 }
-            } else {
-                bodyEditor
             }
+            .undoToast($undo)
             bottomBar
         }
     }
@@ -245,8 +250,16 @@ private struct ScriptEditorContent: View {
     @ViewBuilder
     private var menuButtons: some View {
         Button {
+            // 不先問，直接取代，底部出「已取代內文・復原」。
+            // 系統問要不要允許貼上時按了不允許，拿到的是 nil，什麼都不動、也不出提示。
             if let pasted = UIPasteboard.general.string {
+                let old: String = text
                 text = pasted
+                if old != pasted {
+                    undo = UndoNote("已取代內文") {
+                        text = old
+                    }
+                }
             }
         } label: {
             Label("貼上並取代", systemImage: "doc.on.clipboard")

@@ -60,7 +60,8 @@ final class RegressionUITests: XCTestCase {
         tapWhenReady(captionRow, until: more, timeout: 60)
         expect(more, "校對頁的「更多」", timeout: 5)
         expect(text(app, "還有 1 句要確認"), "還有 1 句要確認", timeout: 20)
-        expect(button(app, "還差 1 句"), "燒錄鈕還差 1 句")
+        // UIUX 改版：燒錄鈕的旁白是「還差 1 句，跳到下一句要確認的」。
+        expect(buttonStarting(app, "還差 1 句"), "燒錄鈕還差 1 句")
         sleep(1)
         shot(app, "regress-02-editor")
 
@@ -84,15 +85,13 @@ final class RegressionUITests: XCTestCase {
         expect(text(app, "燒好了"), "燒好了", timeout: 300)
         expect(text(app, "字幕版已存到照片"), "字幕版已存到照片", timeout: 20)
         expect(button(app, "分享"), "燒好之後的分享")
-        expect(button(app, "存原片"), "燒好之後的存原片")
+        // UIUX 改版的詞彙表：「存原片」改「原片儲存到照片」。
+        expect(button(app, "原片儲存到照片"), "燒好之後的原片儲存到照片")
         sleep(1)
         shot(app, "regress-05-burned")
 
-        // 5. 完成 → 關閉校對頁，回到完成頁：字幕列變成已校對。
+        // 5. 完成：從完成頁打開的校對頁，燒好按「完成」直接回完成頁（UIUX 改版）。字幕列變成已校對。
         button(app, "完成").tap()
-        let close = button(app, "關閉")
-        expect(close, "校對頁的關閉", timeout: 10)
-        close.tap()
         let captioned = buttonStarting(app, "字幕：已校對 ")
         expect(captioned, "字幕：已校對 N 句", timeout: 30)
         expect(button(app, "匯出到照片"), "回到完成頁")

@@ -7,6 +7,8 @@ struct CaptionBurnView: View {
     let onShare: () -> Void
     let onExport: () -> Void
     let onShowSRT: () -> Void
+    /// 「完成」：從完成頁來的回完成頁，從字幕清單來的回校對。
+    let onDone: () -> Void
 
     var body: some View {
         ZStack {
@@ -79,7 +81,7 @@ struct CaptionBurnView: View {
             CaptionWideButton(title: "存到「檔案」", icon: "folder", prominent: false, action: onExport)
             originalButton
             CaptionWideButton(title: "看 SRT", icon: "doc.text", prominent: false, action: onShowSRT)
-            CaptionWideButton(title: "完成", prominent: false) { model.dismissBurn() }
+            CaptionWideButton(title: "完成", prominent: false, action: onDone)
         }
     }
 
@@ -99,12 +101,13 @@ struct CaptionBurnView: View {
                 .foregroundStyle(.white.opacity(0.8))
         case .failed(let message):
             VStack(spacing: 4) {
-                photoProblem("沒有存到照片：\(message)")
+                // 第一句先講東西還在（研究 21 改善 5）。
+                photoProblem("字幕版還在，沒存進照片：\(message)")
                 CaptionTextButton(title: "再存一次") { model.saveBurnedToPhotos() }
             }
         case .denied:
             VStack(spacing: 4) {
-                photoProblem("沒有照片權限，字幕版還沒存到照片")
+                photoProblem("字幕版還在，沒有照片權限存不進去")
                 HStack(spacing: 8) {
                     CaptionTextButton(title: "前往設定", action: openSettings)
                     CaptionTextButton(title: "再存一次") { model.saveBurnedToPhotos() }
@@ -120,20 +123,44 @@ struct CaptionBurnView: View {
             .multilineTextAlignment(.center)
     }
 
+    /// 原片和完成頁、校對頁共用同一份狀態：哪裡存過，這裡就顯示已存、停用。
     private var originalButton: some View {
-        CaptionWideButton(title: originalTitle, icon: "film", prominent: false,
-                          busy: model.originalPhoto == .saving) {
-            model.saveOriginal()
+        VStack(spacing: 4) {
+            CaptionWideButton(title: originalTitle, icon: originalIcon, prominent: false,
+                              busy: model.originalPhoto == .saving) {
+                if model.originalPhoto == .denied {
+                    openSettings()
+                } else {
+                    model.saveOriginal()
+                }
+            }
+            .disabled(model.originalPhoto == .saving || model.originalPhoto == .saved)
+            switch model.originalPhoto {
+            case .denied:
+                photoProblem("沒有照片權限，存不進去")
+            case .failed:
+                photoProblem("原片還在，沒存進照片")
+            default:
+                EmptyView()
+            }
         }
-        .disabled(model.originalPhoto == .saving || model.originalPhoto == .saved)
     }
 
     private var originalTitle: String {
         switch model.originalPhoto {
-        case .saved: return "原片已存"
-        case .failed: return "原片沒存成功，再試一次"
-        case .denied: return "沒有照片權限，再試一次"
-        default: return "存原片"
+        case .saving: return "儲存中…"
+        case .saved: return "原片已存到照片"
+        case .denied: return "前往設定"
+        case .failed: return "原片再存一次"
+        case .idle: return "原片儲存到照片"
+        }
+    }
+
+    private var originalIcon: String {
+        switch model.originalPhoto {
+        case .saved: return "checkmark"
+        case .denied: return "arrow.up.forward.app"
+        default: return "film"
         }
     }
 
@@ -194,6 +221,8 @@ struct CaptionProgressRing: View {
 struct CaptionWideButton: View {
     let title: String
     var icon: String?
+    /// 字後面的小圖示，例如「還差 24 句 ˅」的箭頭。
+    var trailingIcon: String?
     let prominent: Bool
     var busy = false
     let action: () -> Void
@@ -211,6 +240,11 @@ struct CaptionWideButton: View {
                 Text(title)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                if let trailingIcon, !busy {
+                    Image(systemName: trailingIcon)
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
             }
             .font(.headline)
             .foregroundStyle(prominent ? Color.black : Color.white)

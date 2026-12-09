@@ -20,12 +20,14 @@ struct VideoReviewView: View {
     var onRetake: (String) -> Void
     /// 存到照片成功（原片或成品）。
     var onSaved: () -> Void
-    /// 使用者不要這一支了。檔案由外面在這一頁關掉之後刪，這裡不刪。
+    /// 使用者不要這一支了。檔案由外面收進最近丟掉，這裡不刪。
     var onDiscard: () -> Void
     /// 丟掉接成這一支的各段（只有接好的影片會叫）。
     var onDiscardAll: () -> Void
 
     @StateObject private var finish: FinishModel
+    /// 交給校對頁的輸出狀態：校對頁、燒好畫面存了原片，這一頁也算存了；燒好按「完成」直接回這一頁。
+    @StateObject private var output = OutputStatus()
 
     init(video: RecordedVideo, checker: TakeChecker,
          hearing: @escaping (String) -> TakeHearing? = { _ in nil },
@@ -141,7 +143,7 @@ struct VideoReviewView: View {
     private var covers: some View {
         prompts
             .fullScreenCover(item: $captionTicket, onDismiss: captionClosed) { ticket in
-                CaptionEditorView(projectID: ticket.id)
+                CaptionEditorView(projectID: ticket.id, output: output)
             }
             .fullScreenCover(item: $cutTicket, onDismiss: captionClosed) { ticket in
                 CutEditorView(projectID: ticket.id)
@@ -181,6 +183,12 @@ struct VideoReviewView: View {
             .onAppear(perform: appeared)
             .onDisappear {
                 finish.pause()
+            }
+            .onChange(of: output.original) { _, step in
+                // 校對頁、燒好畫面存的原片，跟這裡按「只存原片」一樣算。
+                guard step == .saved, saveState != .saved else { return }
+                saveState = .saved
+                onSaved()
             }
     }
 
@@ -327,11 +335,11 @@ struct VideoReviewView: View {
         let unscripted: Int = video.isStitched ? max(0, video.takes.count - entries.count) : 0
         if !entries.isEmpty {
             TakeCheckCard(entries: entries, sendsAudioOut: checker.sendsAudioOut,
-                          unscripted: unscripted) { entry, issue in
+                          unscripted: unscripted) { entry, time in
                 guard playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
                       !isMakingProject, !finish.isTidying else { return }
                 finish.pause()
-                playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues, time: issue.time)
+                playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues, time: time)
             }
         }
     }
@@ -481,6 +489,8 @@ struct VideoReviewView: View {
                 } else {
                     // 從這裡進校對頁才算要字幕，匯出時才會燒。
                     await finish.markWantsCaptions(project.id)
+                    // 這一頁存過原片的，校對頁一打開就顯示已存。
+                    if saveState == .saved { output.original = .saved }
                     captionTicket = CaptionTicket(id: project.id)
                 }
             } catch {
@@ -559,8 +569,7 @@ struct VideoReviewView: View {
         finish.sound.sync(finish.project)
         guard againAfterExport else { return }
         againAfterExport = false
-        // 跟以前存好之後按「再錄一支」一樣。單支影片和分段沒關係，不要順手刪掉還沒接完的段落。
-        if video.isStitched { onDiscardAll() }
+        // 跟以前存好之後按「再錄一支」一樣。存好的那支接成它的各段，由外面在這一頁關掉時刪。
         close()
     }
 
@@ -634,8 +643,8 @@ struct VideoReviewView: View {
     private var retakeButton: some View {
         Button {
             if isSaved {
-                // 單支影片和分段沒關係，不要順手刪掉還沒接完的段落。
-                if video.isStitched { onDiscardAll() }
+                // 存好的那支接成它的各段，由外面在這一頁關掉時刪（onSaved 已經記下來了）；
+                // 這裡再叫 onDiscardAll 會把它們收進最近丟掉。單支影片和分段沒關係，不動。
                 close()
             } else {
                 confirmDiscard = true

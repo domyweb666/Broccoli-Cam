@@ -12,6 +12,8 @@ struct QuickToggles: View {
     let isBusy: Bool
     /// 提綱的重點不跟聲音，這顆就不顯示。
     let showsVoice: Bool
+    /// 跟讀鈕的樣子（在跟、跟丟、沒權限、關著）。
+    let voice: VoiceState
     let angle: Double
     /// 每一顆圓鈕的邊長，至少 44。
     let side: CGFloat
@@ -52,7 +54,7 @@ struct QuickToggles: View {
     var body: some View {
         VStack(spacing: 4) {
             if showsVoice {
-                kit.voice(onVoice)
+                kit.voice(voice, action: onVoice)
             }
             kit.look(onLook)
             if kit.showsGuide {
@@ -88,26 +90,38 @@ struct BottomToolRow: View {
     }
 
     var body: some View {
+        // 前五格一定佔位：用不到的換成一樣大的空位，旁邊的鍵不移位（要保留的優點 9）。
         HStack(spacing: 0) {
             if tools.rewinds {
+                // 錄影、倒數中原地停用，位置不動（研究 21 改善 7）。
                 slot(QuickButton(systemImage: "arrow.up.to.line", isOn: false, caption: "回開頭",
-                                 label: "回開頭", value: "", angle: 0, side: side, action: tools.onRewind))
+                                 label: "回開頭", value: "", angle: 0, side: side,
+                                 dim: tools.isBusy ? 0.3 : 1, action: tools.onRewind)
+                    .disabled(tools.isBusy))
+            } else {
+                blank
             }
             if tools.scrolls {
                 let playing: Bool = prompter.isPlaying
                 slot(QuickButton(systemImage: playing ? "pause.fill" : "play.fill", isOn: false,
-                                 caption: playing ? "暫停" : "試捲", label: playing ? "暫停捲動" : "試捲",
+                                 caption: playing ? "暫停" : "試捲", label: playing ? "暫停" : "試捲",
                                  value: "", angle: 0, side: side, action: tools.onPlay))
+            } else {
+                blank
             }
             if tools.showsVoice {
-                slot(kit.voice(tools.onVoice))
+                slot(kit.voice(tools.voice, captionWidth: 70, action: tools.onVoice))
+            } else {
+                blank
             }
             slot(kit.look(onLook))
             if tools.hasPrompt {
-                slot(QuickButton(systemImage: "arrow.up.left.and.arrow.down.right", isOn: false, caption: "字框",
+                slot(QuickButton(systemImage: "rectangle.dashed", isOn: false, caption: "字框",
                                  label: "調整提詞框位置和大小", value: "", angle: 0, side: side,
-                                 dim: tools.canAdjust ? 1 : 0.25, action: tools.onAdjust)
+                                 dim: tools.canAdjust ? 1 : 0.3, action: tools.onAdjust)
                     .disabled(!tools.canAdjust))
+            } else {
+                blank
             }
             if kit.showsGuide {
                 slot(kit.guide)
@@ -121,6 +135,13 @@ struct BottomToolRow: View {
         .background(.black.opacity(tools.isBusy ? 0.18 : 0.35),
                     in: RoundedRectangle(cornerRadius: side / 2 + 3, style: .continuous))
         .padding(.horizontal, 10)
+    }
+
+    private var blank: some View {
+        Color.clear
+            .frame(width: side, height: side + QuickToggles.captionHeight)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
     }
 
     private func slot<Content: View>(_ content: Content) -> some View {
@@ -144,10 +165,23 @@ private struct ToggleKit {
         settings.showAllQuickToggles && camera.availableStabilizations.count > 1
     }
 
-    func voice(_ action: @escaping () -> Void) -> some View {
-        QuickButton(systemImage: "waveform", isOn: settings.voiceFollow, caption: "跟讀",
-                    label: "語音跟隨", value: settings.voiceFollow ? "開" : "關",
-                    angle: angle, side: side, dim: isBusy ? 0.6 : 1, action: action)
+    /// 跟讀的四種樣子（研究 21 改善 6）。captionWidth 給排法 B：一格比圓鈕寬，「跟讀・沒權限」才放得下。
+    func voice(_ state: VoiceState, captionWidth: CGFloat? = nil, action: @escaping () -> Void) -> some View {
+        QuickButton(systemImage: state.symbol, isOn: state == .on, caption: Self.voiceCaption(state, wide: captionWidth != nil),
+                    label: state.accessibilityLabel, value: "",
+                    angle: angle, side: side, dim: isBusy && state != .lost ? 0.6 : 1,
+                    tone: state == .lost ? .lost : (state == .noPermission ? .noPermission : .plain),
+                    captionWidth: captionWidth, action: action)
+    }
+
+    /// 排法 B 的字：在跟、關著「跟讀」，跟丟「點我重跟」，沒權限「跟讀・沒權限」（30-prototype-spec A4）。
+    /// 側邊那條（橫放）一格只有圓鈕寬，沒權限只寫「沒權限」。
+    private static func voiceCaption(_ state: VoiceState, wide: Bool) -> String {
+        switch state {
+        case .off, .on: return "跟讀"
+        case .lost: return "點我重跟"
+        case .noPermission: return wide ? "跟讀・沒權限" : "沒權限"
+        }
     }
 
     func look(_ action: @escaping () -> Void) -> some View {
@@ -191,6 +225,13 @@ private struct ToggleKit {
     }
 }
 
+/// 圓鈕的特殊樣子：跟讀跟丟（藕荷外框）、沒權限（灰底）。
+private enum QuickTone {
+    case plain
+    case lost
+    case noPermission
+}
+
 private struct QuickButton: View {
     let systemImage: String
     let isOn: Bool
@@ -204,11 +245,30 @@ private struct QuickButton: View {
     /// 錄影時各顆自己淡，還能按的那顆淡得少一點。
     /// 不要改成整條一起 .opacity：iOS 26 實測那樣錄影中連還能按的語音跟隨都收不到點擊。
     var dim: Double = 1
+    var tone: QuickTone = .plain
+    /// 短字那一行要比圓鈕寬時給（排法 B 一格有 70 多寬）。
+    var captionWidth: CGFloat?
     let action: () -> Void
 
     /// 直放時的大小：圓鈕在上、短字在下。
     private var uprightSize: CGSize {
-        CGSize(width: side, height: side + QuickToggles.captionHeight)
+        CGSize(width: max(side, captionWidth ?? side), height: side + QuickToggles.captionHeight)
+    }
+
+    private var iconFill: Color {
+        switch tone {
+        case .plain: return isOn ? Theme.accent : Color.clear
+        case .lost: return Color.black.opacity(0.4)
+        case .noPermission: return Color(red: 58 / 255, green: 58 / 255, blue: 60 / 255)
+        }
+    }
+
+    private var iconInk: Color {
+        switch tone {
+        case .plain: return isOn ? Color.black : Color.white
+        case .lost: return Theme.accent
+        case .noPermission: return Color.white.opacity(0.6)
+        }
     }
 
     var body: some View {
@@ -233,15 +293,20 @@ private struct QuickButton: View {
     private var unit: some View {
         VStack(spacing: QuickToggles.captionGap) {
             icon
-                .background(isOn ? Theme.accent : Color.clear, in: Circle())
+                .background(iconFill, in: Circle())
+                .overlay {
+                    if tone == .lost {
+                        Circle().strokeBorder(Theme.accent, lineWidth: 2)
+                    }
+                }
             Text(caption)
                 .font(.caption2.weight(.semibold))
                 // 和圖示一樣設上限，字級放到很大時不會撐破這一條。
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                .foregroundStyle(Color.white)
+                .foregroundStyle(tone == .lost ? Theme.accent : Color.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(width: side, height: QuickToggles.captionTextHeight)
+                .frame(width: uprightSize.width, height: QuickToggles.captionTextHeight)
                 .accessibilityHidden(true)
         }
     }
@@ -251,7 +316,7 @@ private struct QuickButton: View {
             .font(.title3.weight(.medium))
             // 圓鈕大小固定，字級放到很大時圖示不要超出去。
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .foregroundStyle(isOn ? Color.black : Color.white)
+            .foregroundStyle(iconInk)
             .frame(width: side, height: side)
             .overlay(alignment: .bottomTrailing) {
                 if let badge {
@@ -303,6 +368,6 @@ struct JumpKeys: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(forward ? "提詞往下跳" : "提詞往上跳")
+        .accessibilityLabel(forward ? "往下跳" : "往上跳")
     }
 }

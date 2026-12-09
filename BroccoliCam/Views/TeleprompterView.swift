@@ -10,8 +10,15 @@ struct TeleprompterView: View {
     let backgroundOpacity: Double
     /// 點了某一行，給那一行開頭的 UTF-16 位置。
     var onTapOffset: ((Int) -> Void)? = nil
+    /// 倒數中：起點行加一圈藕荷細框，看得出開錄會從哪一行開始（研究 21 改善 7 倒數 A 版）。
+    var marksStart = false
+    /// 錄影中：框下緣漸淡那一帶不收「從這一行開始」的點擊，伸手按工具列偏上一點不會跳行（研究 21 改善 7）。
+    var ignoresFadeTaps = false
 
     @State private var drag: DragState?
+
+    /// 下緣從這個比例開始漸淡，和 mask 一致。
+    private static let fadeStart: CGFloat = 0.78
 
     /// 手指按著的這一次。
     private struct DragState {
@@ -28,10 +35,16 @@ struct TeleprompterView: View {
     var body: some View {
         GeometryReader { geo in
             let width = max(0, geo.size.width - 28)
+            let layout = model.layout(for: text, width: width, fontSize: fontSize)
             // 捲動位置和唸到哪不經過這裡的 body，由 model 直接推給畫字的 view。
-            PromptLines(layout: model.layout(for: text, width: width, fontSize: fontSize), model: model)
+            PromptLines(layout: layout, model: model)
                 .frame(width: width, height: geo.size.height)
                 .frame(width: geo.size.width, height: geo.size.height)
+                .overlay(alignment: .topLeading) {
+                    if marksStart, let line = startLine(in: layout) {
+                        startMark(line, width: geo.size.width)
+                    }
+                }
                 .allowsHitTesting(false)
                 .accessibilityElement()
                 .accessibilityLabel(text)
@@ -47,7 +60,7 @@ struct TeleprompterView: View {
             LinearGradient(
                 stops: [
                     .init(color: .black, location: 0),
-                    .init(color: .black, location: 0.78),
+                    .init(color: .black, location: Self.fadeStart),
                     .init(color: .clear, location: 1)
                 ],
                 startPoint: .top,
@@ -82,10 +95,32 @@ struct TeleprompterView: View {
                 drag = nil
                 let distance = hypot(value.translation.width, value.translation.height)
                 guard !moved, distance < Self.dragThreshold, let onTapOffset else { return }
+                if ignoresFadeTaps, model.viewportHeight > 0,
+                   value.location.y > model.viewportHeight * Self.fadeStart { return }
                 if let utf16Offset = model.lineStart(atViewY: value.location.y, in: text) {
                     onTapOffset(utf16Offset)
                 }
             }
+    }
+}
+
+extension TeleprompterView {
+    /// 開錄會從哪一行開始：捲動位置上緣那一行（不算空行）。
+    fileprivate func startLine(in layout: PromptLayout?) -> PromptLayout.Line? {
+        guard let layout else { return nil }
+        let top: CGFloat = model.offset - 0.5
+        return layout.lines.first { !$0.isBlank && $0.top + $0.height > top }
+    }
+
+    /// 起點行的細框：藕荷 1pt、圓角 8、不填色（30-prototype-spec A3 第 2 項）。
+    fileprivate func startMark(_ line: PromptLayout.Line, width: CGFloat) -> some View {
+        let y: CGFloat = TeleprompterModel.topPadding - model.offset + line.top
+        return RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(Theme.accent, lineWidth: 1)
+            .frame(width: max(0, width - 16), height: line.height + 2)
+            .offset(x: 8, y: y - 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
