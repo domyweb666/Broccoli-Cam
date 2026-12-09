@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import XCTest
 @testable import BroccoliCam
 
@@ -24,8 +25,8 @@ final class EditedCompositionTests: XCTestCase {
         let reason: String
     }
 
-    /// H.264 畫面加沒壓縮的聲音，長度剛好 seconds 秒。channels 是 1 或 2。
-    private func makeMovie(_ name: String, seconds: Double, channels: Int) async throws -> URL {
+    /// H.264 畫面加沒壓縮的聲音，長度剛好 seconds 秒。channels 是 1 或 2，聲音是 hertz 的正弦波。
+    private func makeMovie(_ name: String, seconds: Double, channels: Int, hertz: Double = 440) async throws -> URL {
         let url: URL = folder.appendingPathComponent(name)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
 
@@ -81,7 +82,7 @@ final class EditedCompositionTests: XCTestCase {
                 wrote = true
             }
             if audioIndex < frames, audio.isReadyForMoreMediaData {
-                try appendAudio(audioIndex, perFrame: perFrame, channels: channels, format: format,
+                try appendAudio(audioIndex, perFrame: perFrame, channels: channels, format: format, hertz: hertz,
                                 to: audio, writer: writer)
                 audioIndex += 1
                 wrote = true
@@ -118,8 +119,8 @@ final class EditedCompositionTests: XCTestCase {
         }
     }
 
-    /// 第 index 格畫面那段時間的聲音：440 Hz 正弦波。
-    private func appendAudio(_ index: Int, perFrame: Int, channels: Int, format: AVAudioFormat,
+    /// 第 index 格畫面那段時間的聲音：hertz 的正弦波。
+    private func appendAudio(_ index: Int, perFrame: Int, channels: Int, format: AVAudioFormat, hertz: Double,
                              to audio: AVAssetWriterInput, writer: AVAssetWriter) throws {
         let rate: Double = format.sampleRate
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(perFrame)),
@@ -128,7 +129,7 @@ final class EditedCompositionTests: XCTestCase {
         for channel in 0..<channels {
             for offset in 0..<perFrame {
                 let position = Double(index * perFrame + offset)
-                samples[channel][offset] = Float(sin(position * 2 * Double.pi * 440 / rate) * 0.2)
+                samples[channel][offset] = Float(sin(position * 2 * Double.pi * hertz / rate) * 0.2)
             }
         }
         let time = CMTime(value: CMTimeValue(index * perFrame), timescale: CMTimeScale(rate))
@@ -359,5 +360,124 @@ final class EditedCompositionTests: XCTestCase {
         try await video.prepare()
         XCTAssertEqual(video.duration, 3, accuracy: accuracy)
         XCTAssertEqual(video.timeline?.isIdentity, true)
+    }
+
+    // MARK: - 回歸：分段接片（錄影接片那條，第十四輪沒改）
+
+    /// 分段錄影錄完走 VideoStitcher.stitch（AVAssetExportSession 寫檔），這輪只在旁邊加了帶剪法的 composition，
+    /// stitch 本身和它用的 composition(_:) 沒動。三段現做的小影片（每段聲音音高不同、畫面灰階照格數），
+    /// 第三段照錄影時裁靜音那樣裁頭尾，接出來的長度、聲音和畫面要對得上，每段的聲音和畫面落在自己那段。
+    func testStitchedSegmentsKeepLengthAndSoundInPlace() async throws {
+        let first = try await makeMovie("seg1.mov", seconds: 2, channels: 1, hertz: 440)
+        let second = try await makeMovie("seg2.mov", seconds: 1.5, channels: 1, hertz: 880)
+        let third = try await makeMovie("seg3.mov", seconds: 2, channels: 1, hertz: 220)
+        // 第三段留 0.5–1.5。接起來：0–2 第一段、2–3.5 第二段、3.5–4.5 第三段。
+        let clips = [VideoStitcher.Clip(url: first, start: nil, end: nil),
+                     VideoStitcher.Clip(url: second, start: nil, end: nil),
+                     VideoStitcher.Clip(url: third, start: 0.5, end: 1.5)]
+
+        // 時間軸：沒有剪法時和不帶剪法的那一份一模一樣（第 1 片起的保證）。
+        let plain = try await VideoStitcher.composition(clips)
+        XCTAssertEqual(plain.offsets.count, 3)
+        for (found, expected) in zip(plain.offsets, [0, 2, 3.5]) {
+            XCTAssertEqual(found, expected, accuracy: accuracy)
+        }
+        let edited = try await VideoStitcher.composition(clips, cuts: [])
+        XCTAssertTrue(edited.timeline.isIdentity)
+        XCTAssertEqual(edited.offsets, plain.offsets)
+        XCTAssertEqual(edited.durations, plain.durations)
+
+        // 真的寫成檔（錄影接片用的那一條）。
+        let output = folder.appendingPathComponent("stitched.mov")
+        try await VideoStitcher.stitch(clips, to: output)
+        let asset = AVURLAsset(url: output)
+        let videos: [AVAssetTrack] = try await asset.loadTracks(withMediaType: .video)
+        let audios: [AVAssetTrack] = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(videos.count, 1)
+        XCTAssertEqual(audios.count, 1, "三段都是單聲道，接出來一條聲音")
+        let videoRange: CMTimeRange = try await XCTUnwrap(videos.first).load(.timeRange)
+        let audioRange: CMTimeRange = try await XCTUnwrap(audios.first).load(.timeRange)
+        XCTAssertEqual(videoRange.duration.seconds, 4.5, accuracy: 0.05, "畫面長度＝三段加起來")
+        XCTAssertEqual(audioRange.duration.seconds, videoRange.duration.seconds, accuracy: 0.05, "聲音和畫面一樣長")
+        XCTAssertEqual(audioRange.start.seconds, videoRange.start.seconds, accuracy: 0.05, "聲音和畫面同時開始")
+
+        // 每段的聲音落在自己那段（看音高）。
+        let firstHertz = try await hertz(output, from: 0.3, length: 1.4)
+        let secondHertz = try await hertz(output, from: 2.15, length: 1.2)
+        let thirdHertz = try await hertz(output, from: 3.65, length: 0.7)
+        XCTAssertEqual(firstHertz, 440, accuracy: 30, "0.3–1.7 秒應該是第一段的 440 Hz")
+        XCTAssertEqual(secondHertz, 880, accuracy: 40, "2.15–3.35 秒應該是第二段的 880 Hz")
+        XCTAssertEqual(thirdHertz, 220, accuracy: 30, "3.65–4.35 秒應該是第三段的 220 Hz")
+
+        // 畫面在接點換段：第 k 格的灰階是 k。1.9 秒是第一段第 57 格、2.1 秒是第二段第 3 格；
+        // 3.4 秒是第二段第 42 格、3.6 秒是第三段第 18 格（從 0.5 秒裁起）、4.4 秒是第三段第 42 格。
+        let beforeFirstJoin = try await gray(output, at: 1.9)
+        let afterFirstJoin = try await gray(output, at: 2.1)
+        let beforeSecondJoin = try await gray(output, at: 3.4)
+        let afterSecondJoin = try await gray(output, at: 3.6)
+        let thirdLate = try await gray(output, at: 4.4)
+        XCTAssertGreaterThan(beforeFirstJoin - afterFirstJoin, 25, "第一個接點：\(beforeFirstJoin) → \(afterFirstJoin)")
+        XCTAssertGreaterThan(beforeSecondJoin - afterSecondJoin, 12, "第二個接點：\(beforeSecondJoin) → \(afterSecondJoin)")
+        XCTAssertGreaterThan(thirdLate - afterSecondJoin, 12, "第三段照格數往上：\(afterSecondJoin) → \(thirdLate)")
+    }
+
+    /// from 秒起 length 秒的聲音大約幾 Hz（數過零的次數）。讀成單聲道 44.1k。
+    private func hertz(_ url: URL, from start: Double, length: Double) async throws -> Double {
+        let asset = AVURLAsset(url: url)
+        let tracks: [AVAssetTrack] = try await asset.loadTracks(withMediaType: .audio)
+        let track = try XCTUnwrap(tracks.first)
+        let rate: Double = 44100
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: rate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ])
+        reader.add(output)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+                                       duration: CMTime(seconds: length, preferredTimescale: 600))
+        XCTAssertTrue(reader.startReading())
+        var samples: [Float] = []
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let size = CMBlockBufferGetDataLength(block)
+            var chunk = [Float](repeating: 0, count: size / 4)
+            chunk.withUnsafeMutableBytes { raw in
+                _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size, destination: raw.baseAddress!)
+            }
+            samples += chunk
+        }
+        guard samples.count > 1 else { return 0 }
+        var crossings = 0
+        for index in 1..<samples.count where (samples[index - 1] < 0) != (samples[index] < 0) {
+            crossings += 1
+        }
+        return Double(crossings) / 2 / (Double(samples.count) / rate)
+    }
+
+    /// 某一刻那一格縮成 8×8 之後的平均灰階（綠色那一層）。
+    private func gray(_ url: URL, at seconds: Double) async throws -> Double {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let image: CGImage = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+        var pixels = [UInt8](repeating: 0, count: 8 * 8 * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(data: raw.baseAddress, width: 8, height: 8, bitsPerComponent: 8,
+                                          bytesPerRow: 8 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 8, height: 8))
+            return true
+        }
+        guard drawn else { throw MovieError(reason: "畫不出來") }
+        var sum = 0
+        for index in stride(from: 1, to: pixels.count, by: 4) {
+            sum += Int(pixels[index])
+        }
+        return Double(sum) / 64
     }
 }

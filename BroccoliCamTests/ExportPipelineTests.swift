@@ -309,6 +309,55 @@ final class ExportPipelineTests: XCTestCase {
         }
     }
 
+    // MARK: - 回歸：一鏡到底、沒加工時「匯出到照片」直接存原片
+
+    /// 一鏡到底的專案沒剪法、聲音優化關著、沒要字幕：完成頁算出來是沒有加工（isPlain），
+    /// 匯出頁直接把原片交給照片，不走匯出管線、不重壓，原片檔一個位元都不動，也不多寫任何檔。
+    /// 存照片用模擬器的假結果（debugPhotoResult ok），測完拿掉。
+    @MainActor
+    func testPlainExportSavesOriginalWithoutReencoding() async throws {
+        let movie = try await makeMovie()
+        let before = try Data(contentsOf: movie)
+        let filesBefore = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+
+        // 完成頁的判斷：一鏡到底剛錄完的專案（對過字幕但沒按「字幕」、沒剪、聲音關著）。
+        var project = CaptionProject(isLandscape: true, duration: 4, clips: [
+            CaptionClip(file: "source.mov", start: nil, end: nil, script: "稿子")
+        ])
+        project.lines = [line("第一句", 0.2, 1.5), line("第二句", 2, 3.5)]
+        project.wantsCaptions = false
+        XCTAssertFalse(ExportPlan.hasWork(project, captions: true), "沒剪、聲音關著、沒要字幕：沒有加工")
+        XCTAssertFalse(ExportPlan.hasWork(nil, captions: true), "還沒有專案：也是原片")
+
+        let defaults = UserDefaults.standard
+        defaults.set("ok", forKey: "debugPhotoResult")
+        defer { defaults.removeObject(forKey: "debugPhotoResult") }
+
+        let model = ExportModel(ticket: ExportModel.Ticket(projectID: nil, original: movie, captions: true,
+                                                           resolution: .hd1080, isPlain: true, originalSaved: false))
+        var savedCount = 0
+        var originalCount = 0
+        model.onSaved = { savedCount += 1 }
+        model.onOriginalSaved = { originalCount += 1 }
+        model.start()
+        let deadline = Date().addingTimeInterval(20)
+        while model.phase != .done, Date() < deadline {
+            if case .failed(let message) = model.phase { XCTFail("不該失敗：\(message)"); break }
+            if case .photoFailed(_, let message) = model.phase { XCTFail("不該存不進照片：\(message)"); break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertEqual(model.phase, .done)
+        XCTAssertEqual(model.output, movie, "成品就是原片那個檔")
+        XCTAssertEqual(model.length, 4, accuracy: 0.05)
+        XCTAssertEqual(model.original, .saved, "原片也算存過了")
+        XCTAssertEqual(savedCount, 1)
+        XCTAssertEqual(originalCount, 1)
+        XCTAssertEqual(model.exporter.state, .idle, "匯出管線沒有動")
+        XCTAssertEqual(try Data(contentsOf: movie), before, "原片沒被改")
+        let filesAfter = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        XCTAssertEqual(filesAfter, filesBefore, "沒有多寫任何檔")
+    }
+
     // MARK: - 聲音處理階段（第 5 片要接的地方）
 
     /// 假的聲音處理：寫一個 48 kHz、1000 Hz 的暫存音檔，長度等於成品。
@@ -397,10 +446,12 @@ final class ExportPipelineTests: XCTestCase {
         XCTAssertEqual(sound.hertz, 440, accuracy: 40, "第 4 片還沒有處理，聲音是原音")
     }
 
-    /// 第 5 片：真的處理（PolishedSoundStage，不降噪）。原片 440 Hz 很小聲（約 -37 LUFS），成品要拉到 -16 LUFS 附近。
+    /// 第 5 片：真的處理（PolishedSoundStage，不降噪）。原片 440 Hz 偏小聲（振幅 0.05，約 -29.7 LUFS），
+    /// 成品要拉到 -16 LUFS 附近：要加約 +13.7 dB，沒碰到增益上限 +20；峰值約 -12 dBFS，也碰不到限幅。
+    /// （振幅 0.02 時原片約 -37.7，要 +21.7 dB，會被上限擋在 -17.7。）
     @MainActor
     func testPolishedStageRaisesQuietSound() async throws {
-        let movie = try await makeMovie(seconds: 4, amplitude: 0.02)
+        let movie = try await makeMovie(seconds: 4, amplitude: 0.05)
         let stage = PolishedSoundStage(cache: nil, log: SoundLog { print("[匯出聲音] \($0)") })
         let output = try await export(movie, cuts: [cut(1, 1.5)], lines: [],
                                       sound: SoundSettings(isOn: true, denoise: false), stage: stage)

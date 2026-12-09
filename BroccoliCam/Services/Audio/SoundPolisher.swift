@@ -183,17 +183,22 @@ enum SoundPolisher {
 
     // MARK: - 波形與停頓
 
-    /// 50 ms 一格的均方值（各聲道平均）換成 count 根波形條，0–1。每根取那一段最大聲的格子。
+    /// 50 ms 一格的均方值（各聲道平均）換成 count 根波形條，0–1。
+    /// 每根取那一段各格 dB 的平均（低於 waveFloor 的格子當 waveFloor），講話和停頓才看得出高低；
+    /// 取最大聲的格子的話，一根涵蓋好幾秒、只要有講話就全滿。
     static func bars(_ powers: [Float], count: Int = SoundPolisher.waveBars) -> [Float] {
         guard !powers.isEmpty, count > 0 else { return [] }
         var result: [Float] = []
         result.reserveCapacity(count)
         for bar in 0..<count {
-            let start: Int = bar * powers.count / count
-            let end: Int = max(start + 1, (bar + 1) * powers.count / count)
-            var top: Float = 0
-            for index in start..<min(end, powers.count) where powers[index] > top { top = powers[index] }
-            let decibels: Double = top > 1e-12 ? 10 * log10(Double(top)) : waveFloor
+            let start: Int = min(bar * powers.count / count, powers.count - 1)
+            let end: Int = min(powers.count, max(start + 1, (bar + 1) * powers.count / count))
+            var total = 0.0
+            for index in start..<end {
+                let power = Double(powers[index])
+                total += power > 1e-12 ? max(waveFloor, 10 * log10(power)) : waveFloor
+            }
+            let decibels: Double = total / Double(end - start)
             result.append(Float(min(1, max(0, (decibels - waveFloor) / -waveFloor))))
         }
         return result
@@ -589,7 +594,9 @@ private final class Work: @unchecked Sendable {
 
         let before: Double? = first.dryMeter.integratedLoudnessOrNil
         let after: Double? = last.meter.integratedLoudnessOrNil
-        let deepest: Double = last.limiter.deepestReduction > 0 ? -20 * log10(Double(last.limiter.deepestReduction)) : 0
+        // 沒壓到時 reduction 是 1，-20·log10(1) 會算出 -0.0、印成「-0.0」，所以只在真的小於 1 時才算。
+        let reduction = Double(last.limiter.deepestReduction)
+        let deepest: Double = reduction > 0 && reduction < 1 ? -20 * log10(reduction) : 0
         let limitedShare: Double = Double(last.limiter.reducedFrames) / Double(max(1, last.meter.frameCount))
         let seconds = Date().timeIntervalSince(started)
         func lufs(_ value: Double?) -> String { value.map { String(format: "%.2f", $0) } ?? "量不到" }
