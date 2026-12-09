@@ -152,5 +152,17 @@ final class FinishExportUITests: XCTestCase {
         app.scrollViews.firstMatch.swipeUp()
         sleep(1)
         shot(app, "finish-05b-large-text-bottom")
+
+        // 匯出頁的大字：沒有加工，直接存原片，很快就是「匯出好了」。
+        let export = button(app, "匯出到照片")
+        if !export.isHittable { app.scrollViews.firstMatch.swipeDown() }
+        export.tap()
+        expect(text(app, "匯出好了"), "大字的匯出好了", timeout: 60)
+        sleep(1)
+        shot(app, "export-04-large-text-done")
+        app.scrollViews.firstMatch.swipeUp()
+        sleep(1)
+        shot(app, "export-05-large-text-bottom")
+        expect(button(app, "回去再改"), "大字捲到底有回去再改")
     }
 }

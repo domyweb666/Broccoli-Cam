@@ -44,6 +44,8 @@ struct FinishPreview: View {
         let fraction: Double = min(1, max(0, clock.time / length))
         return HStack(spacing: 8) {
             Text(CutTime.position(clock.time))
+                .lineLimit(1)
+                .fixedSize()
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.3))
@@ -54,8 +56,12 @@ struct FinishPreview: View {
             }
             .frame(height: 13)
             Text(CutTime.length(model.previewLength))
+                .lineLimit(1)
+                .fixedSize()
         }
         .font(.caption2)
+        // 預覽固定 180 寬，輔助使用的大字時時間會被擠成兩行（「0:0」「8」），這一行字級最大到 xxxLarge。
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .monospacedDigit()
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
@@ -89,6 +95,8 @@ struct FinishProcessList: View {
     let onCaptions: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// 圖示欄寬跟著字級放大，大字時圖示才不會凸出去壓到「剪輯」「聲音」「字幕」。
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 22
 
     var body: some View {
         VStack(spacing: 0) {
@@ -185,7 +193,7 @@ struct FinishProcessList: View {
                 Image(systemName: icon)
                     .font(.body)
                     .foregroundStyle(CutLook.text72)
-                    .frame(width: 22)
+                    .frame(width: iconWidth)
                     .accessibilityHidden(true)
                 Text(label)
                     .font(.subheadline)
