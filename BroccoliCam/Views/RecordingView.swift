@@ -21,6 +21,16 @@ struct RecordingView: View {
     @State private var showFontRow = false
     /// 拖提詞框時的草稿（預覽區座標），放開才存進設定。
     @State private var promptDraft: CGRect?
+    /// 「上次沒存的影片」半頁清單。
+    @State private var showUnsaved = false
+    /// 清單（或設定頁）收起來之後要做的事：打開哪一支、接著錄收著的段落、打開清單。
+    @State private var afterSheet: AfterSheet?
+
+    private enum AfterSheet {
+        case open(String)
+        case resume
+        case unsaved
+    }
 
     // body 拆成好幾層（版面、狀態監聽、彈出視窗），一整串寫在一起編譯器會算不完。
     var body: some View {
@@ -104,6 +114,7 @@ struct RecordingView: View {
         VStack(spacing: 10) {
             Spacer()
             if uiAngle == 0 {
+                noticeLayer
                 statusAndSegments
             }
             if usesBottomRow {
@@ -120,6 +131,24 @@ struct RecordingView: View {
         }
         .padding(.bottom, 6)
         .accessibilityHidden(showLook)
+    }
+
+    /// 控制列上方的提示條：剛做完的復原條優先，其次是「上次沒存 N 支・處理」。
+    /// 排在狀態列上面，佔的是原本空著的地方，不推動其他鍵。排法 A 讓開左下的開關欄，有人聽時讓開右邊的自己小窗。
+    @ViewBuilder
+    private var noticeLayer: some View {
+        if viewModel.undo != nil {
+            UndoToastHost(note: $viewModel.undo)
+                .padding(.leading, usesToolbar ? 66 : 10)
+                .padding(.trailing, showsListener ? 125 : 10)
+        } else if let text = viewModel.unsavedNotice {
+            UndoToast(text: text, actionTitle: "處理",
+                      onAction: { showUnsaved = true },
+                      onClose: { viewModel.unsavedNoticeClosed = true })
+                .padding(.leading, usesToolbar ? 66 : 10)
+                .padding(.trailing, showsListener ? 125 : 10)
+                .transition(.opacity)
+        }
     }
 
     /// 排法 A：直放、選了工具在字下面。
@@ -341,7 +370,7 @@ struct RecordingView: View {
     }
 
     private var remoteActive: Bool {
-        if showScript || showSettings || showModes || adjusting { return false }
+        if showScript || showSettings || showModes || showUnsaved || adjusting { return false }
         return !viewModel.hasWindow
     }
 
@@ -380,10 +409,13 @@ struct RecordingView: View {
             .onChange(of: showScript) { _, _ in updateHardwareEnabled() }
             .onChange(of: showSettings) { _, _ in updateHardwareEnabled() }
             .onChange(of: showModes) { _, _ in updateHardwareEnabled() }
+            .onChange(of: showUnsaved) { _, _ in updateHardwareEnabled() }
             .onChange(of: adjusting) { _, _ in updateHardwareEnabled() }
             .onChange(of: viewModel.phase) { _, phase in
                 // 面板會蓋住停止鈕；一鍵優化跑到一半就開錄也在這裡停掉。
                 guard phase != .idle else { return }
+                // 按了錄影，提示條收起來（上次沒存的那條回到待機會再出現）。
+                viewModel.undo = nil
                 showLook = false
                 camera.cancelOptimize()
                 // 錄影中不能調提詞框（音量鍵在調整模式裡不算數，這裡是保險）。
@@ -506,23 +538,35 @@ struct RecordingView: View {
         }
     }
 
-    /// 上次留下來的段落或影片，開 App 時問。
-    private var recoveryAlerts: some View {
+    /// 上次沒存的影片、收著的段落、最近丟掉。開 App 不再跳視窗問，主畫面提示條按「處理」才打開（研究 21 改善 2）。
+    private var unsavedPresented: some View {
         observed
-            .alert("上次有一支影片還沒儲存", isPresented: recoveryShown(.video)) {
-                // 一定要有 cancel，不然系統會自己多加一顆「取消」。
-                Button("看影片", role: .cancel) { viewModel.openRecoveredVideo() }
-                Button("刪掉", role: .destructive) { viewModel.deleteRecoveredVideo() }
+            .sheet(isPresented: $showUnsaved, onDismiss: runAfterSheet) {
+                UnsavedSheet(viewModel: viewModel,
+                             onOpen: { file in afterSheet = .open(file) },
+                             onResume: { afterSheet = .resume })
             }
-            .alert("上次還有 \(viewModel.recoveredCount) 段沒接完", isPresented: recoveryShown(.takes)) {
-                Button("接著錄", role: .cancel) { viewModel.resumeRecoveredTakes() }
-                Button("刪掉", role: .destructive) { viewModel.deleteRecoveredTakes() }
-            }
+    }
+
+    /// 清單或設定頁收起來之後，接著做剛才按的事。收起來之後才做，完成頁和換稿的視窗才開得出來。
+    private func runAfterSheet() {
+        let next = afterSheet
+        afterSheet = nil
+        switch next {
+        case .open(let file):
+            viewModel.openUnsaved(file)
+        case .resume:
+            viewModel.resumeShelf()
+        case .unsaved:
+            showUnsaved = true
+        case nil:
+            viewModel.reconsiderScript()
+        }
     }
 
     /// 聽檢查出來的那一處。
     private var checkPresented: some View {
-        recoveryAlerts
+        unsavedPresented
             .sheet(item: $viewModel.checkPlayback, onDismiss: {
                 // 播放器收掉了才把相機叫起來，音訊才換得回去。
                 startCamera()
@@ -554,6 +598,9 @@ struct RecordingView: View {
         .alert(scriptChangeTitle, isPresented: scriptChangeShown) {
             Button(scriptChangeAction, role: .destructive) { viewModel.acceptScriptChange() }
             Button("保留已錄的", role: .cancel) { viewModel.declineScriptChange() }
+        } message: {
+            // 換稿丟掉的段落收進最近丟掉，不是馬上刪。
+            Text("丟掉的段落留在「最近丟掉」\(TakeStore.keepDays) 天。")
         }
         .sheet(isPresented: $showScript, onDismiss: {
             // 打字是延遲併入的，先寫回去再切段，不然會漏最後幾個字。
@@ -568,8 +615,11 @@ struct RecordingView: View {
             viewModel.reconsiderScript()
             // 字幕一行的字數、語音辨識的權限都可能在裡面變了。
             viewModel.syncChecks()
+            // 在設定頁按了「上次沒存的影片」。
+            runAfterSheet()
         }) {
-            SettingsView(hasTakes: hasTakes, onCaptionEditing: { open in captionEditing(open) })
+            SettingsView(hasTakes: hasTakes, onCaptionEditing: { open in captionEditing(open) },
+                         onUnsaved: { afterSheet = .unsaved })
         }
         .sheet(isPresented: $showModes, onDismiss: { viewModel.reconsiderScript() }) {
             ModeSheet()
@@ -636,14 +686,6 @@ struct RecordingView: View {
     }
 
     /// 兩顆按鈕都會自己清掉，這裡不用再動。
-    private func recoveryShown(_ kind: RecordingViewModel.Recovery) -> Binding<Bool> {
-        Binding(
-            get: { viewModel.recovery == kind },
-            set: { _ in }
-        )
-    }
-
-    /// 兩顆按鈕都會自己清掉，這裡不用再動。
     private var scriptChangeShown: Binding<Bool> {
         Binding(
             get: { viewModel.scriptChange != nil },
@@ -656,7 +698,7 @@ struct RecordingView: View {
     }
 
     private var scriptChangeTitle: String {
-        "\(scriptChangeAction)會刪掉已錄的 \(viewModel.scriptChange?.count ?? 0) 段"
+        "\(scriptChangeAction)會丟掉已錄的 \(viewModel.scriptChange?.count ?? 0) 段"
     }
 
     /// 聆聽者現在會不會畫出來。橫放又有字的時候沒有放的位置，不用一直解碼。
@@ -723,7 +765,7 @@ struct RecordingView: View {
     }
 
     private func updateHardwareEnabled() {
-        viewModel.hardwareEnabled = !(showScript || showSettings || showModes || adjusting)
+        viewModel.hardwareEnabled = !(showScript || showSettings || showModes || showUnsaved || adjusting)
     }
 
     /// 有稿子要唸、又開著語音跟隨，先把辨識權限問完，不要等按了錄影才跳出來。

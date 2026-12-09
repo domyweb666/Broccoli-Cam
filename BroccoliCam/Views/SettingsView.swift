@@ -9,6 +9,8 @@ struct SettingsView: View {
     var hasTakes = false
     /// 字幕校對頁打開／關掉。
     var onCaptionEditing: (Bool) -> Void = { _ in }
+    /// 要打開「上次沒存的影片」清單（設定頁先收起來，主畫面再打開）。nil 就不列這一項。
+    var onUnsaved: (() -> Void)?
 
     @State private var speechDenied = false
     /// 想關掉分段錄影，等使用者確認已錄的段落先收起來。
@@ -192,6 +194,23 @@ struct SettingsView: View {
             Toggle("接片時裁掉每段頭尾的空白", isOn: $settings.trimSilence)
             Toggle("手機橫放時錄橫式影片", isOn: $settings.autoLandscape)
             Toggle("錄完檢查", isOn: $settings.takeCheck)
+            if let onUnsaved {
+                // 沒存的影片、收著的段落、最近丟掉（留 30 天）都在這張清單裡。主畫面只有還有沒存的影片時才有提示條。
+                Button {
+                    onUnsaved()
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text("上次沒存的影片")
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
         } header: {
             Text("錄影")
         }
