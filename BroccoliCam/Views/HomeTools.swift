@@ -442,8 +442,7 @@ struct EmptyPromptView: View {
         VStack(spacing: 12) {
             // 系統的貼上鍵：按了直接貼，不跳「允許貼上」框。字由系統決定（繁中寫「貼上」）。
             PasteButton(payloadType: String.self) { strings in
-                let text: String = strings.joined(separator: "
-")
+                let text: String = strings.joined(separator: "\n")
                 DispatchQueue.main.async {
                     onPaste(text)
                 }
