@@ -127,8 +127,15 @@ final class SoundPanelUITests: XCTestCase {
         shot(app, "sound-07-large-tune")
         app.buttons["細調"].firstMatch.swipeUp()
         sleep(1)
+        let note = app.staticTexts["降噪拉太強，聲音會變悶。"].firstMatch
+        if note.exists, !note.isHittable, app.buttons["細調"].firstMatch.isHittable {
+            // 第一下沒捲到底再滑一次。
+            app.buttons["細調"].firstMatch.swipeUp()
+            sleep(1)
+        }
         shot(app, "sound-08-large-bottom")
         tree(app, "sound-08-large-tree")
         expect(app.sliders["音量"].firstMatch, "大字捲到底有音量滑桿")
+        XCTAssertTrue(note.isHittable, "大字捲到底看得到「降噪拉太強，聲音會變悶。」")
     }
 }

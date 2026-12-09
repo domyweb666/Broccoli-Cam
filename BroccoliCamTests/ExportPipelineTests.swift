@@ -316,7 +316,16 @@ final class ExportPipelineTests: XCTestCase {
     /// 存照片用模擬器的假結果（debugPhotoResult ok），測完拿掉。
     @MainActor
     func testPlainExportSavesOriginalWithoutReencoding() async throws {
-        let movie = try await makeMovie()
+        // CI 上有一次排在前面幾條匯出之後，做測試影片的寫檔器 30 秒不收資料（測試素材的問題，跟要測的無關），
+        // 所以做不出來就刪掉重做一次。
+        let movie: URL
+        do {
+            movie = try await makeMovie()
+        } catch {
+            print("[匯出測試] 第一次做測試影片失敗，重做：\(error)")
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent("source.mov"))
+            movie = try await makeMovie()
+        }
         let before = try Data(contentsOf: movie)
         let filesBefore = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
 

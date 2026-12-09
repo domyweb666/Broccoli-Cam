@@ -136,6 +136,9 @@ struct SoundPanel: View {
         }
         .background(CutLook.sheet.ignoresSafeArea())
         .presentationDetents([.medium, .fraction(0.72), .large], selection: $detent)
+        // 在內容上滑就是捲內容，面板高度只用上面的把手拉。輔助大字時細調展開會超出面板，
+        // 預設行為下往上滑既沒捲動也沒拉高（CI 截圖 sound-08 卡在同一個位置），音量滑桿和說明到不了。
+        .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
         .onAppear {
             if !isOn { finish.loadFreshWave() }
