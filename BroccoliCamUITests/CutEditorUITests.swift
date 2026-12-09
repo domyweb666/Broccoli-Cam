@@ -131,7 +131,14 @@ final class CutEditorUITests: XCTestCase {
         tree.name = "cut-09-large-text-tree"
         tree.lifetime = .keepAlways
         add(tree)
-        button(app, "一鍵剪").tap()
+        // 剛開好頁面時第一下偶爾沒點到（CI 上遇過一次），等按得到再點，沒反應再點一次。
+        let oneTap = button(app, "一鍵剪")
+        let ready = NSPredicate(format: "isHittable == true")
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: oneTap)], timeout: 30)
+        oneTap.tap()
+        if !button(app, "全部救回").waitForExistence(timeout: 30), oneTap.exists {
+            oneTap.tap()
+        }
         expect(button(app, "全部救回"), "全部救回", timeout: 90)
         shot(app, "cut-10-large-text-after-onetap")
         app.scrollViews.firstMatch.swipeUp()
