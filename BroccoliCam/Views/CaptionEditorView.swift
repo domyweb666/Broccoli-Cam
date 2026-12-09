@@ -302,7 +302,7 @@ struct CaptionEditorView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer(minLength: 4)
-            CaptionIconButton(icon: "arrow.uturn.backward", label: "撤銷") {
+            CaptionIconButton(icon: "arrow.uturn.backward", label: "復原") {
                 CaptionKeyboard.settle { model.undo() }
             }
             .disabled(!model.canUndo || panel == .shift)

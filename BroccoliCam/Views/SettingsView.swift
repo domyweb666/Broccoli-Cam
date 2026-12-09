@@ -66,7 +66,7 @@ struct SettingsView: View {
 
     // 每一區各自一個屬性，整張表寫在一起編譯器會算不完。
     private var form: some View {
-        // 看多少字、有人聽、不看自己、即時反應只放在主畫面的「看多少字」選單，這裡不再重複（QC-0012，回報 #94）。
+        // 看多少字、有人聽、顯示我的畫面、即時反應只放在主畫面的「拍攝模式」選單，這裡不再重複（QC-0012，回報 #94）。
         Form {
             homeSection
             guideSection
@@ -86,6 +86,12 @@ struct SettingsView: View {
             Picker("主畫面排法", selection: $settings.homeLayout) {
                 ForEach(HomeLayout.allCases) { layout in
                     Text(layout.label).tag(layout)
+                }
+            }
+            // 研究 21 改善 10 的 A／B：膠囊寫兩三個狀態，或只寫看稿方式加小圖示。兩版都留，真機切著比。
+            Picker("模式膠囊", selection: $settings.modeChipStyle) {
+                ForEach(ModeChipStyle.allCases) { style in
+                    Text(style.label).tag(style)
                 }
             }
             if settings.promptFrame != nil {

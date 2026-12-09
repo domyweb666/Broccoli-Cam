@@ -1490,6 +1490,9 @@ private struct StatusRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(modeName)
+                .accessibilityHint("打開拍攝模式選單")
+
+                modeIcons
 
                 ratioChip(allowsHint: hint)
             }
@@ -1518,7 +1521,7 @@ private struct StatusRow: View {
         .accessibilityLabel("聲音送 Apple 辨識中")
     }
 
-    /// 錄影前的計時膠囊：整份稿照字數估要講多久。
+    /// 錄影前的預估：整份稿照字數估要講多久。只是狀態，無底小字（研究 21 改善 10）。
     private func estimateChip(_ seconds: TimeInterval) -> some View {
         let total = Int(seconds.rounded())
         return HStack(spacing: 5) {
@@ -1527,12 +1530,10 @@ private struct StatusRow: View {
                 .fontWeight(.medium)
                 .monospacedDigit()
         }
-        .font(.caption)
-        .foregroundStyle(.white)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.white.opacity(0.85))
         .lineLimit(1)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color.black.opacity(0.55), in: Capsule())
+        .modifier(StaticChip())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("照字數估計約 \(total / 60) 分 \(total % 60) 秒")
     }
@@ -1557,10 +1558,7 @@ private struct StatusRow: View {
             }
             .font(.caption)
             .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.black.opacity(0.55), in: Capsule())
-            .contentShape(Rectangle().inset(by: -10))
+            .modifier(SolidChip())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(sideways ? "目前錄橫式 16:9" : "目前錄直式 9:16，手機橫過來可以錄 16:9")
@@ -1579,24 +1577,47 @@ private struct StatusRow: View {
         return "打開之後，手機橫過來架就會錄 16:9。設定裡的「手機橫放時錄橫式影片」也可以開關。"
     }
 
-    /// 看多少字；有聆聽者就亮起來。
+    /// 模式膠囊：能按，不透明深灰實心底加 ⌄（研究 21 改善 10、30-prototype-spec A1 第 13 項）。
+    /// A 版字寫兩三個狀態「全稿・有人聽」，我的畫面關掉時加眼睛劃線；B 版只寫看稿方式，其他狀態放在旁邊的小圖示。
     private var modeLabel: some View {
-        let listening: Bool = settings.hasListener
-        let fill: Color = listening ? Theme.accent : Color.black.opacity(0.55)
+        let states: Bool = settings.modeChipStyle == .states
         return HStack(spacing: 5) {
             Image(systemName: settings.promptAmount.symbol)
-            if listening {
-                Image(systemName: "person.wave.2.fill")
+            Text(states ? modeStates : modeText)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if states && settings.hideSelf {
+                Image(systemName: "eye.slash")
             }
-            Text(modeText)
-                .fontWeight(.medium)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
         }
         .font(.caption)
-        .foregroundStyle(listening ? Color.black : Color.white)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(fill, in: Capsule())
-        .contentShape(Rectangle().inset(by: -10))
+        .foregroundStyle(Color.white)
+        .modifier(SolidChip())
+    }
+
+    /// B 版膠囊旁邊的一排小圖示：有人聽、我的畫面關掉、構圖線開著。只是狀態，不是按鈕，旁白已經寫在膠囊上。
+    @ViewBuilder
+    private var modeIcons: some View {
+        if settings.modeChipStyle == .icons {
+            HStack(spacing: 6) {
+                if settings.hasListener {
+                    Image(systemName: "person.wave.2")
+                }
+                if settings.hideSelf {
+                    Image(systemName: "eye.slash")
+                }
+                if settings.guideStyle != .off {
+                    Image(systemName: "square.grid.3x3")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(Color.white.opacity(0.85))
+            .shadow(color: .black.opacity(0.7), radius: 2)
+            .accessibilityHidden(true)
+        }
     }
 
     /// 膠囊照實寫：要看稿卻沒有稿就寫「沒有稿」，不寫「全稿」（研究 21 改善 8）。
@@ -1605,13 +1626,44 @@ private struct StatusRow: View {
         return settings.promptAmount.label
     }
 
+    /// A 版：「全稿・有人聽」。
+    private var modeStates: String {
+        settings.hasListener ? modeText + "・有人聽" : modeText
+    }
+
+    /// 旁白：「拍攝模式，全稿，有人聽」（30-prototype-spec A1 第 13 項）。我的畫面關掉也念出來，膠囊上看得到的狀態都要念到。
     private var modeName: String {
-        "選擇模式，目前是\(modeText)，\(settings.hasListener ? "有人聽" : "沒有人聽")"
+        var parts: [String] = ["拍攝模式", modeText]
+        if settings.hasListener { parts.append("有人聽") }
+        if settings.hideSelf { parts.append("我的畫面關掉") }
+        return parts.joined(separator: "，")
     }
 
     static func format(_ time: TimeInterval) -> String {
         let total = Int(time)
         return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+}
+
+/// 狀態列能按的膠囊：不透明深灰實心底（研究 21 改善 10，bc.css .bc-chip）。點擊範圍外擴到 44 高。
+private struct SolidChip: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+            .contentShape(Rectangle().inset(by: -6))
+    }
+}
+
+/// 狀態列只是狀態的：沒有底，小字加陰影，跟能按的膠囊分得開（bc.css .bc-chip-static）。
+private struct StaticChip: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 2)
+            .padding(.vertical, 6)
+            .shadow(color: .black.opacity(0.7), radius: 2, y: 1)
     }
 }
 
@@ -1659,13 +1711,12 @@ private struct MicIndicator: View {
                 }
             }
         }
-        .foregroundStyle(meter.micStatus == .noSignal ? Color.yellow : Color.white)
+        .foregroundStyle(meter.micStatus == .noSignal ? Color.yellow : Color.white.opacity(0.85))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(.black.opacity(0.55), in: Capsule())
-        .contentShape(Capsule())
+        .modifier(StaticChip())
+        // 長按開除錯層照留（多米真機帶回問題的管道），點的範圍不跟著底一起變小。
+        .contentShape(Rectangle().inset(by: -6))
     }
 }
 

@@ -37,7 +37,7 @@ struct CaptionListView: View {
                 Button("刪掉", role: .destructive) { delete(entry) }
                 Button("取消", role: .cancel) {}
             } message: { _ in
-                Text("這裡的原片和燒好的影片會一起刪掉，不能還原。存在照片裡的不受影響。")
+                Text("這裡的原片和燒好的影片會一起刪掉，不能復原。存在照片裡的不受影響。")
             }
             .alert("沒有成功", isPresented: problemShown) {
                 Button("好") {}
