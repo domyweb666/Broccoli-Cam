@@ -118,7 +118,8 @@ final class ExportModel: ObservableObject {
             log("開始匯出 \(ticket.resolution.label)：剪法 \(project.activeCuts.count) 條、字幕 \(lines.count) 句、聲音優化\(project.sound.isOn ? "開" : "關")")
             exporter.start(video: video, lines: lines, style: project.style, resolution: ticket.resolution,
                            output: store.url(CaptionStore.exportedName, in: id),
-                           sound: project.sound, soundStage: ExportSound.stage, purpose: .export)
+                           sound: project.sound, soundStage: ExportSound.stage(for: project, log: log),
+                           purpose: .export)
         } catch {
             phase = .failed("沒有匯出成功：\(error.localizedDescription)")
         }

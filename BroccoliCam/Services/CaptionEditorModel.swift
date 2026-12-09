@@ -889,7 +889,7 @@ final class CaptionEditorModel: ObservableObject {
         log("開始燒字幕 \(wanted.label)，\(lines.count) 句" + (project.activeCuts.isEmpty ? "" : "，套剪法"))
         exporter.start(video: source, lines: lines, style: project.style,
                        resolution: wanted, output: store.url(CaptionStore.newBurnedName(), in: id),
-                       sound: project.sound, soundStage: ExportSound.stage)
+                       sound: project.sound, soundStage: ExportSound.stage(for: project, log: log))
     }
 
     /// 太燙，改成 1080p 從頭燒。

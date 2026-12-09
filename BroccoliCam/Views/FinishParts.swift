@@ -1,7 +1,7 @@
 import SwiftUI
 import AVFoundation
 
-/// 完成頁（F1 B 版）的零件：預覽、加工清單、聲音的小面板。顏色用 CutLook（設計系統代號），字級用系統字型樣式。
+/// 完成頁（F1 B 版）的零件：預覽、加工清單。聲音面板（F3）在 SoundPanel.swift。顏色用 CutLook（設計系統代號），字級用系統字型樣式。
 /// 藕荷只給主要動作（一鍵整理、復原、匯出到照片）；綠給「好了」的勾。
 
 // MARK: - 預覽
@@ -250,61 +250,5 @@ struct FinishProcessList: View {
                     .minimumScaleFactor(0.8)
             }
         }
-    }
-}
-
-// MARK: - 聲音（暫時的小面板）
-
-/// 聲音的小面板：只有「聲音優化」開關和兩行說明。第 5 片會換成 F3 的面板
-/// （一鍵優化聲音、按住聽原音、兩行白話結果、細調）。文案取自 F3。
-struct FinishSoundSheet: View {
-    let isOn: Bool
-    let isBusy: Bool
-    let onChange: (Bool) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text("聲音")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Text("完成")
-                            .font(.headline)
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 8)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Toggle(isOn: Binding(get: { isOn }, set: { onChange($0) })) {
-                    Text("聲音優化")
-                        .font(.body)
-                        .foregroundStyle(.white)
-                }
-                .tint(Theme.accent)
-                .disabled(isBusy)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 52)
-                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("降低環境雜音，把音量拉到一般影片的大小。")
-                    Text("在手機上處理，原片的聲音不會動。")
-                }
-                .font(.footnote)
-                .foregroundStyle(CutLook.text72)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-        }
-        .background(CutLook.sheet.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }

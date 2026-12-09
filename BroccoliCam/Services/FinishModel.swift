@@ -41,6 +41,15 @@ final class FinishModel: ObservableObject {
     @Published private(set) var isPlaying = false
     /// 預覽在播的那一支有多長：剪過就是成品長度。
     @Published private(set) var previewLength: Double = 0
+    /// 聲音優化（F3 面板）：處理好的聲音、波形、兩行結果。
+    let sound: SoundPolishModel
+    /// 正按著「按住聽原音」。
+    @Published private(set) var isHoldingOriginal = false
+    /// 除錯 log（CameraService.log）。聲音處理也寫這裡。
+    var log: (String) -> Void {
+        get { sound.log }
+        set { sound.log = newValue }
+    }
 
     private let store = CaptionStore.shared
     /// 一鍵整理之前的剪法和聲音設定，「復原」退回這一份。
@@ -55,22 +64,37 @@ final class FinishModel: ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var timeObserver: Any?
     private var watches = Set<AnyCancellable>()
+    /// 預覽多放了處理好的聲音時，兩組 audio mix（聽處理好的／聽原音）。
+    private var soundMix: CaptionVideo.SoundMix?
 
-    /// 預覽要不要換：剪法、要燒的字幕、樣式有變才重做。
+    /// 預覽要不要換：剪法、要燒的字幕、樣式、處理好的聲音檔有變才重做。
     private struct PreviewKey: Equatable {
         let cuts: [CaptionCut]
         let lines: [CaptionLine]
         let style: CaptionStyle
+        let sound: URL?
     }
 
     init(video: RecordedVideo) {
         self.video = video
+        sound = SoundPolishModel()
         player.actionAtItemEnd = .pause
         player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
                 MainActor.assumeIsolated {
                     self?.isPlaying = status != .paused
+                }
+            }
+            .store(in: &watches)
+        // 聲音處理好了（或設定改了、要重算）就換預覽的聲音。
+        sound.$file
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.reloadPreview()
                 }
             }
             .store(in: &watches)
@@ -116,6 +140,7 @@ final class FinishModel: ObservableObject {
     /// 重新找這支影片的專案（校對頁、剪一剪關掉之後）。
     func refresh() async {
         project = await Self.existingProject(for: video)
+        sound.sync(project)
         reloadPreview()
     }
 
@@ -190,22 +215,64 @@ final class FinishModel: ObservableObject {
 
     // MARK: - 聲音
 
-    /// 聲音優化開或關。第 5 片會換成 F3 面板，這裡只存開關。
+    /// 聲音優化開或關（F3 的「一鍵優化聲音」、「聲音優化」開關）。
     func setSound(_ on: Bool, sources: [CaptionSource], whole: [CaptionSource], style: CaptionStyle) {
-        guard !isBusy, !isTidying, (project?.sound.isOn ?? false) != on else { return }
+        var next: SoundSettings = project?.sound ?? SoundSettings()
+        guard next.isOn != on else { return }
+        next.isOn = on
+        updateSound(next, sources: sources, whole: whole, style: style)
+    }
+
+    /// 存聲音設定（開關、降噪、細調），存好就照新設定處理聲音（設定沒變過的會直接用存著的那份）。
+    func updateSound(_ next: SoundSettings, sources: [CaptionSource], whole: [CaptionSource], style: CaptionStyle) {
+        guard !isBusy, !isTidying, project?.sound != next else { return }
         isBusy = true
         problem = nil
         Task {
             do {
                 var current: CaptionProject = try await freshProject(sources: sources, whole: whole, style: style).0
-                current.sound.isOn = on
+                current.sound = next
                 current.updatedAt = Date()
                 try await save(current, backup: true)
                 project = current
+                sound.sync(current)
+                reloadPreview()
             } catch {
                 problem = "聲音設定沒存成功：\(error.localizedDescription)"
             }
             isBusy = false
+        }
+    }
+
+    /// 聲音處理失敗之後再試一次。
+    func retrySound() {
+        sound.retry(project)
+    }
+
+    /// 按住聽原音：播的是同一條時間軸，只換聽哪一條聲音。
+    func holdOriginal(_ on: Bool) {
+        guard isHoldingOriginal != on else { return }
+        isHoldingOriginal = on
+        guard let soundMix else { return }
+        player.currentItem?.audioMix = on ? soundMix.original : soundMix.polished
+    }
+
+    /// 聲音面板還沒優化時畫的原音波形：有剪法掃剪過的時間軸，沒有就掃原片。
+    func loadFreshWave() {
+        guard let current = project, ExportPlan.hasCuts(current) else {
+            let url = video.url
+            Task {
+                let asset = AVURLAsset(url: url)
+                guard let length = try? await asset.load(.duration), length.isNumeric, length.seconds > 0 else { return }
+                sound.loadFreshWave(asset: asset, duration: length, id: url.path)
+            }
+            return
+        }
+        let edited = CaptionBridge.makeEditedVideo(current)
+        let id: String = SoundPolishKey(project: current).cuts.description + current.id.uuidString
+        Task {
+            guard (try? await edited.prepare()) != nil, let media = try? edited.media() else { return }
+            sound.loadFreshWave(asset: media.composition, duration: media.duration, id: id)
         }
     }
 
@@ -260,6 +327,7 @@ final class FinishModel: ObservableObject {
                 project = current
                 beforeTidy = before
                 tidy = .done
+                sound.sync(current)
                 let summary = current.cutSummary
                 if summary.isTooShort {
                     show("剪完太短，這次整支沒剪")
@@ -300,6 +368,7 @@ final class FinishModel: ObservableObject {
                 project = current
                 beforeTidy = nil
                 tidy = .idle
+                sound.sync(current)
                 reloadPreview()
             } catch {
                 problem = "沒有復原成功：\(error.localizedDescription)"
@@ -372,24 +441,28 @@ final class FinishModel: ObservableObject {
 
     // MARK: - 預覽
 
-    /// 預覽播的是現在的成品：有剪法就是剪過的、要燒字幕就疊上字幕；都沒有就是原片。
+    /// 預覽播的是現在的成品：有剪法就是剪過的、要燒字幕就疊上字幕、聲音優化好了就多放處理好的聲音；都沒有就是原片。
     func reloadPreview() {
+        let soundFile: URL? = (project?.sound.isOn ?? false) ? sound.file : nil
         let key: PreviewKey? = project.flatMap { current in
             let lines: [CaptionLine] = ExportPlan.burnsCaptions(current) ? ExportPlan.captionLines(current) : []
             let cuts: [CaptionCut] = ExportPlan.hasCuts(current) ? current.activeCuts : []
-            guard !cuts.isEmpty || !lines.isEmpty else { return nil }
-            return PreviewKey(cuts: cuts, lines: lines, style: current.style)
+            guard !cuts.isEmpty || !lines.isEmpty || soundFile != nil else { return nil }
+            return PreviewKey(cuts: cuts, lines: lines, style: current.style, sound: soundFile)
         }
         guard key != previewKey else { return }
+        // 只換聲音（剪法沒變）時接著原本的位置播，不要跳回開頭。
+        let keepTime: Double? = (key?.cuts ?? []) == (previewKey?.cuts ?? []) ? clock.time : nil
         previewKey = key
         previewTask?.cancel()
         let wasPlaying = isPlaying
         player.pause()
+        soundMix = nil
         guard let key, let current = project else {
             previewVideo = nil
             player.replaceCurrentItem(with: AVPlayerItem(url: video.url))
             previewLength = originalLength
-            clock.time = 0
+            resume(at: keepTime, playing: wasPlaying)
             return
         }
         let edited = CaptionBridge.makeEditedVideo(current)
@@ -397,21 +470,42 @@ final class FinishModel: ObservableObject {
             do {
                 try await edited.prepare()
                 edited.update(lines: key.lines, style: key.style)
-                let item: AVPlayerItem = try await edited.playerItem()
+                let item: AVPlayerItem
+                var mix: CaptionVideo.SoundMix?
+                if let file = key.sound {
+                    let made = try await edited.playerItem(sound: file)
+                    item = made.item
+                    mix = made.mix
+                } else {
+                    item = try await edited.playerItem()
+                }
                 try Task.checkCancellation()
                 previewVideo = edited
+                soundMix = mix
+                if let mix, isHoldingOriginal { item.audioMix = mix.original }
                 player.replaceCurrentItem(with: item)
                 previewLength = edited.duration
-                clock.time = 0
-                if wasPlaying { player.play() }
+                resume(at: keepTime, playing: wasPlaying)
             } catch {
                 guard !Task.isCancelled else { return }
                 // 做不出來就播原片，匯出時會再說。
                 previewVideo = nil
                 player.replaceCurrentItem(with: AVPlayerItem(url: video.url))
                 previewLength = originalLength
+                clock.time = 0
             }
         }
+    }
+
+    /// 換了播放器的內容之後，回到 time（nil 從頭），原本在播就接著播。
+    private func resume(at time: Double?, playing: Bool) {
+        if let time, time > 0.05 {
+            player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            clock.time = time
+        } else {
+            clock.time = 0
+        }
+        if playing { player.play() }
     }
 
     func togglePlay() {
@@ -434,6 +528,7 @@ final class FinishModel: ObservableObject {
         player.pause()
         tidyTask?.cancel()
         previewTask?.cancel()
+        sound.cancel()
     }
 
     private func show(_ text: String) {

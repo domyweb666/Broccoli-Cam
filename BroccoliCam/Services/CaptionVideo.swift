@@ -235,6 +235,54 @@ final class CaptionVideo: @unchecked Sendable {
         return item
     }
 
+    /// 聲音面板的預覽：多放一條處理好的聲音軌，用兩組 audio mix 切換聽哪一條（按住聽原音）。
+    struct SoundMix {
+        /// 只聽處理好的那條。
+        let polished: AVAudioMix
+        /// 只聽原音。
+        let original: AVAudioMix
+    }
+
+    /// 跟 playerItem() 一樣，但多一條 sound 檔的聲音軌（從 0 秒開始、長度等於這條時間軸）。
+    /// 時間軸複製一份再加，不動燒錄用的那一份。預設聽處理好的那條。
+    @MainActor
+    func playerItem(sound file: URL) async throws -> (item: AVPlayerItem, mix: SoundMix) {
+        try await prepare()
+        let media: Media = try self.media()
+        guard let copy = media.composition.mutableCopy() as? AVMutableComposition else {
+            throw CaptionVideoError.notPrepared
+        }
+        let originals: [AVAssetTrack] = try await copy.loadTracks(withMediaType: .audio)
+        let source = AVURLAsset(url: file)
+        guard let sound = try await source.loadTracks(withMediaType: .audio).first,
+              let added = copy.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw CaptionVideoError.notPrepared
+        }
+        let range: CMTimeRange = try await sound.load(.timeRange)
+        let length: CMTime = CMTimeMinimum(range.duration, media.duration)
+        try added.insertTimeRange(CMTimeRange(start: range.start, duration: length), of: sound, at: .zero)
+
+        func mix(polished: Float) -> AVAudioMix {
+            let made = AVMutableAudioMix()
+            var parameters: [AVAudioMixInputParameters] = originals.map { track in
+                let one = AVMutableAudioMixInputParameters(track: track)
+                one.setVolume(1 - polished, at: .zero)
+                return one
+            }
+            let mine = AVMutableAudioMixInputParameters(track: added)
+            mine.setVolume(polished, at: .zero)
+            parameters.append(mine)
+            made.inputParameters = parameters
+            return made
+        }
+        let mixes = SoundMix(polished: mix(polished: 1), original: mix(polished: 0))
+        let item = AVPlayerItem(asset: copy)
+        item.videoComposition = makeVideoComposition(media)
+        item.audioMix = mixes.polished
+        currentItem = item
+        return (item, mixes)
+    }
+
     private func makeVideoComposition(_ media: Media) -> AVVideoComposition {
         let size = Self.outputSize(of: media, resolution: .hd1080)
         let maker = CaptionFrameMaker(size: size, placements: media.placements, overlay: overlay, isPreview: true)

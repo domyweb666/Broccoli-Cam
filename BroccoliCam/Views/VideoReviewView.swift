@@ -84,7 +84,7 @@ struct VideoReviewView: View {
     /// 給存檔視窗取了好認檔名的那一份，視窗關掉要收掉。onDismiss 時 exportFile 已經是 nil 了，另外記。
     @State private var exportPrepared: URL?
     @State private var exportState: ExportState = .idle
-    /// 聲音的小面板。
+    /// 聲音面板（F3）。
     @State private var showsSound = false
     /// 匯出頁。
     @State private var exportTicket: ExportModel.Ticket?
@@ -131,8 +131,8 @@ struct VideoReviewView: View {
                                  onRetake: { retakeFile = item.file })
             }
             .sheet(isPresented: $showsSound) {
-                FinishSoundSheet(isOn: finish.project?.sound.isOn ?? false, isBusy: finish.isBusy) { on in
-                    setSound(on)
+                SoundPanel(finish: finish, work: finish.sound) { next in
+                    updateSound(next)
                 }
             }
             .statusBarHidden(true)
@@ -382,7 +382,7 @@ struct VideoReviewView: View {
                           onUndoTidy: { finish.undoTidy() },
                           onCut: openCut,
                           onSound: {
-                              finish.pause()
+                              // 面板只蓋下半頁，預覽照樣播（F3）。
                               showsSound = true
                           },
                           onCaptions: addCaptions)
@@ -444,9 +444,9 @@ struct VideoReviewView: View {
                          log: { [weak camera] message in camera?.log(message) })
     }
 
-    private func setSound(_ on: Bool) {
+    private func updateSound(_ next: SoundSettings) {
         let sources = self.sources
-        finish.setSound(on, sources: sources.parts, whole: sources.whole, style: settings.captionStyle)
+        finish.updateSound(next, sources: sources.parts, whole: sources.whole, style: settings.captionStyle)
     }
 
     /// 字幕：把影片連進字幕專案，再打開校對頁。專案是獨立的一份，這支之後存掉或丟掉都不影響。
@@ -543,6 +543,8 @@ struct VideoReviewView: View {
     private func beginExport(captions: Bool) {
         guard exportTicket == nil else { return }
         finish.pause()
+        // 完成頁還在算的聲音先停：匯出會自己算（算好存回專案，回來就不用再算）。
+        finish.sound.cancel()
         let project = finish.project
         let plain = !ExportPlan.hasWork(project, captions: captions)
         // 解析度照燒錄的規則：校對頁選過就照那個，沒選過看錄影設定；來源不是 4K 一律 1080p（CaptionExporter 會降）。
@@ -554,6 +556,7 @@ struct VideoReviewView: View {
     }
 
     private func exportPageClosed() {
+        finish.sound.sync(finish.project)
         guard againAfterExport else { return }
         againAfterExport = false
         // 跟以前存好之後按「再錄一支」一樣。單支影片和分段沒關係，不要順手刪掉還沒接完的段落。
@@ -655,6 +658,8 @@ struct VideoReviewView: View {
         } catch {
             camera.log("回放音訊設定失敗：\(error.localizedDescription)")
         }
+        let logger = camera
+        finish.log = { [weak logger] message in logger?.log(message) }
         finish.start()
         guard !didStart else { return }
         didStart = true

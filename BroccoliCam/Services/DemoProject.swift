@@ -5,7 +5,7 @@ import SwiftUI
 /// 測試用（只在模擬器版）：啟動參數 `-debugDemoProject cut` 會在 App 資料夾裡現做一支 1:44 的示範影片
 /// 和一份字幕專案（句子照 31 規格 F2 的範例、有稿子），開 App 直接進剪一剪頁。給 CI 的 UI 測試截圖用。
 ///
-/// 影片：直式 360×640、15 格，上下兩塊灰色；聲音：每句講話的時間是 220 Hz 正弦波，其他時間完全沒聲音。
+/// 影片：直式 360×640、15 格，上下兩塊灰色；聲音：每句講話的時間是 220 Hz 加泛音（約 -26 dBFS），全程有 -55 dBFS 的底噪。
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重做一份新的，舊的示範專案刪掉，測試每次都從「還沒剪」開始。
 enum DemoProject {
@@ -243,7 +243,23 @@ enum DemoProject {
         }
     }
 
-    /// 第 index 格畫面那段時間的聲音：講話的範圍是正弦波，其他是 0。
+    /// 講話：220 Hz 加兩個泛音、慢慢晃一點音高（比單一正弦像人聲一點），約 -26 dBFS，聲音優化會把它拉大。
+    private static func voice(_ position: Int) -> Float {
+        let t = Double(position) / sampleRate
+        let phase: Double = 2 * Double.pi * 220 * t + 0.6 * sin(2 * Double.pi * 5 * t)
+        return Float((sin(phase) + 0.5 * sin(2 * phase) + 0.25 * sin(3 * phase)) * 0.045)
+    }
+
+    /// 底噪：約 -55 dBFS 的白噪音（固定的亂數，每次一樣），比一鍵剪的有聲門檻 -45 dBFS 小，不影響剪的地方。
+    private static func hiss(_ position: Int) -> Float {
+        var state = UInt64(truncatingIfNeeded: position) &* 6364136223846793005 &+ 1442695040888963407
+        state ^= state >> 33
+        state = state &* 0xff51afd7ed558ccd
+        state ^= state >> 33
+        return Float(Double(state >> 11) / Double(1 << 53) * 2 - 1) * 0.003
+    }
+
+    /// 第 index 格畫面那段時間的聲音：講話的範圍是 voice，全程有一點底噪。
     private static func appendAudio(_ index: Int, perFrame: Int, spans: [(Int, Int)], format: AVAudioFormat,
                                     to audio: AVAssetWriterInput, writer: AVAssetWriter) throws {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(perFrame)),
@@ -256,7 +272,7 @@ enum DemoProject {
         for offset in 0..<perFrame {
             let position = first + offset
             let speaking = near.contains { $0.0 <= position && position < $0.1 }
-            samples[0][offset] = speaking ? Float(sin(Double(position) * 2 * Double.pi * 220 / sampleRate) * 0.3) : 0
+            samples[0][offset] = speaking ? voice(position) + hiss(position) : hiss(position)
         }
         let time = CMTime(value: CMTimeValue(first), timescale: CMTimeScale(sampleRate))
         guard let sample = AudioReformatter.sampleBuffer(from: buffer, description: format.formatDescription, at: time),

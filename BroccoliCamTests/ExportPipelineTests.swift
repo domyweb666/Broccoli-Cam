@@ -28,7 +28,7 @@ final class ExportPipelineTests: XCTestCase {
     // MARK: - 做測試影片
 
     /// 320×240、30 格、H.264；聲音 44.1k 單聲道 440 Hz。第 k 秒畫面是 grays[k]。
-    private func makeMovie(seconds: Int = 4) async throws -> URL {
+    private func makeMovie(seconds: Int = 4, amplitude: Double = 0.3) async throws -> URL {
         let url: URL = folder.appendingPathComponent("source.mov")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -98,7 +98,7 @@ final class ExportPipelineTests: XCTestCase {
                 buffer.frameLength = AVAudioFrameCount(perFrame)
                 for offset in 0..<perFrame {
                     let position = Double(audioIndex * perFrame + offset)
-                    samples[0][offset] = Float(sin(position * 2 * Double.pi * 440 / rate) * 0.3)
+                    samples[0][offset] = Float(sin(position * 2 * Double.pi * 440 / rate) * amplitude)
                 }
                 let time = CMTime(value: CMTimeValue(audioIndex * perFrame), timescale: CMTimeScale(rate))
                 guard let sample = AudioReformatter.sampleBuffer(from: buffer, description: format.formatDescription, at: time),
@@ -395,6 +395,58 @@ final class ExportPipelineTests: XCTestCase {
         XCTAssertEqual(found.audio, found.video, accuracy: 0.1)
         let sound = try await tone(output)
         XCTAssertEqual(sound.hertz, 440, accuracy: 40, "第 4 片還沒有處理，聲音是原音")
+    }
+
+    /// 第 5 片：真的處理（PolishedSoundStage，不降噪）。原片 440 Hz 很小聲（約 -37 LUFS），成品要拉到 -16 LUFS 附近。
+    @MainActor
+    func testPolishedStageRaisesQuietSound() async throws {
+        let movie = try await makeMovie(seconds: 4, amplitude: 0.02)
+        let stage = PolishedSoundStage(cache: nil, log: SoundLog { print("[匯出聲音] \($0)") })
+        let output = try await export(movie, cuts: [cut(1, 1.5)], lines: [],
+                                      sound: SoundSettings(isOn: true, denoise: false), stage: stage)
+        let found = try await lengths(output)
+        XCTAssertEqual(found.total, 3.5, accuracy: 0.05)
+        XCTAssertEqual(found.audio, found.video, accuracy: 0.1, "處理過的聲音和畫面一樣長")
+        let lufs = try await loudness(output)
+        print("[匯出聲音] 成品響度 \(String(format: "%.2f", lufs)) LUFS")
+        XCTAssertEqual(lufs, -16, accuracy: 1.0, "成品用的是處理過的聲音（拉到 -16 附近）")
+        let sound = try await tone(output)
+        XCTAssertEqual(sound.hertz, 440, accuracy: 40, "內容還是原本的 440 Hz")
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".caf") }
+        XCTAssertTrue(left.isEmpty, "暫存音檔沒刪：\(left)")
+    }
+
+    /// 成品（AAC）解開量整合響度，跳過開頭 0.1 秒（AAC 的起頭）。
+    private func loudness(_ url: URL) async throws -> Double {
+        let asset = AVURLAsset(url: url)
+        let tracks: [AVAssetTrack] = try await asset.loadTracks(withMediaType: .audio)
+        let track = try XCTUnwrap(tracks.first)
+        let formats: [CMFormatDescription] = try await track.load(.formatDescriptions)
+        let basic = try XCTUnwrap(formats.first.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee })
+        let channels = Int(basic.mChannelsPerFrame)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ])
+        reader.add(output)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: 0.1, preferredTimescale: 600),
+                                       duration: CMTime(seconds: 3.3, preferredTimescale: 600))
+        XCTAssertTrue(reader.startReading())
+        let meter = LoudnessMeter(sampleRate: basic.mSampleRate, channels: channels)
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let length = CMBlockBufferGetDataLength(block)
+            var chunk = [Float](repeating: 0, count: length / 4)
+            chunk.withUnsafeMutableBytes { raw in
+                _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+            }
+            meter.add(interleaved: chunk)
+        }
+        return try meter.integratedLoudness()
     }
 }
 

@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// 匯出前的聲音處理階段。第十四輪第 5 片（降噪、響度、限幅）接在這裡。
+/// 匯出前的聲音處理階段。第十四輪第 5 片（降噪、響度、限幅）接在這裡：PolishedSoundStage。
 ///
 /// 做法照 audio-probe.md 的 D 節：響度要整段量完才知道增益、降噪可能卡住要逾時退回，所以**不在寫檔的 soundStep 裡做**，
 /// 而是匯出開始、寫影片之前，先把整段聲音算成一個暫存音檔；寫影片時 CaptionBurnJob 開第二個讀檔器讀那個檔，
@@ -57,15 +57,62 @@ final class ExportSoundJob: @unchecked Sendable {
     var isCancelled: Bool { stopped() }
 }
 
-/// 第 4 片：還沒有聲音處理。share 一律 0（不叫 render），聲音讀原片的。
-/// 聲音優化開著時，CaptionBurnJob 會把聲音解開重壓（不原封不動搬），內容還是原音；第 5 片換成真的處理之後走同一條路。
+/// 不處理：share 一律 0（不叫 render），聲音讀原片的。測試和「原音」對照用。
+/// 聲音優化開著時，CaptionBurnJob 會把聲音解開重壓（不原封不動搬），內容還是原音。
 struct PlainSoundStage: ExportSoundStage {
     func share(for settings: SoundSettings) -> Double { 0 }
     func estimatedBytes(for job: ExportSoundJob) -> Int64 { 0 }
     func render(_ job: ExportSoundJob, progress: @escaping @Sendable (Double) -> Void) async throws -> Bool { false }
 }
 
-/// 匯出用哪一個聲音處理階段。第 5 片把 PlainSoundStage 換成真的那一個，只改這一行。
+/// 第 5 片：真的處理（降噪 → 量響度 → 增益＋限幅，見 Services/Audio/SoundPolisher.swift）。
+/// 完成頁的聲音面板已經算好、設定也沒變（SoundCache 認得出來）就直接拿那一份；沒有就在這裡算，算好順便存回專案資料夾，
+/// 回到完成頁不用再算一次。
+struct PolishedSoundStage: ExportSoundStage {
+    /// 專案資料夾裡的那一份。沒有專案（測試）是 nil，一律現算。
+    let cache: SoundCache?
+    let log: SoundLog
+
+    func share(for settings: SoundSettings) -> Double {
+        guard settings.isOn else { return 0 }
+        // 已經算好的只要複製，進度條幾乎不用留位置。比例是猜的：降噪比壓影片快很多，只做音量更快。
+        if cache?.load() != nil { return 0.02 }
+        return settings.denoise ? 0.25 : 0.1
+    }
+
+    func estimatedBytes(for job: ExportSoundJob) -> Int64 {
+        SoundPolisher.estimatedBytes(duration: job.duration, channels: job.channels)
+    }
+
+    func render(_ job: ExportSoundJob, progress: @escaping @Sendable (Double) -> Void) async throws -> Bool {
+        let files = FileManager.default
+        try? files.removeItem(at: job.output)
+        if let cache, let hit = cache.load(duration: job.duration) {
+            try files.copyItem(at: hit.url, to: job.output)
+            progress(1)
+            log.write("匯出：聲音用完成頁處理好的那一份")
+            return true
+        }
+        let sink = log
+        let request = SoundPolisher.Request(asset: job.asset, duration: job.duration, channels: job.channels,
+                                            settings: job.settings, output: job.output, scratch: job.scratch,
+                                            tempPrefix: job.tempPrefix, isCancelled: { job.isCancelled })
+        let result = try await SoundPolisher.run(request, progress: progress, log: { sink.write($0) })
+        if let cache {
+            do {
+                try cache.store(job.output, result: result, move: false)
+            } catch {
+                log.write("聲音優化：處理好的聲音沒存進專案資料夾（下次要再算）：\(error.localizedDescription)")
+            }
+        }
+        return true
+    }
+}
+
+/// 匯出用哪一個聲音處理階段。
 enum ExportSound {
-    static var stage: any ExportSoundStage { PlainSoundStage() }
+    /// project 給 nil 就不存結果、一律現算。log 接除錯紀錄（CameraService.log 那一條）。
+    static func stage(for project: CaptionProject?, log: @escaping (String) -> Void = { _ in }) -> any ExportSoundStage {
+        PolishedSoundStage(cache: project.map { SoundCache(project: $0) }, log: SoundLog(log))
+    }
 }

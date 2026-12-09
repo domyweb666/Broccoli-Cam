@@ -85,8 +85,8 @@ jobs:
                       name = item.get('suggestedHumanReadableName') or item['exportedFileName']
                       base, ext = os.path.splitext(name)
                       base = re.sub(r'_\d+_[0-9A-Fa-f-]{36}$', '', base)
-                      # 只留測試自己取名的（cut-、finish-、export- 開頭），系統附的除錯描述、錄影不要；artifact 不收 " : < > | * ? 這些字。
-                      if not base.startswith(('cut-', 'finish-', 'export-')):
+                      # 只留測試自己取名的（cut-、finish-、export-、sound- 開頭），系統附的除錯描述、錄影不要；artifact 不收 " : < > | * ? 這些字。
+                      if not base.startswith(('cut-', 'finish-', 'export-', 'sound-')):
                           continue
                       base = re.sub(r'[\":<>|*?\r\n]', '_', base)
                       shutil.copy(source, os.path.join(out, base + (ext or '.png')))
