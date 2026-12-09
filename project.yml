@@ -56,17 +56,34 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.broccolicam.tests
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
+  # 畫面截圖測試（XCUITest）。同樣只在 test 編；用模擬器版才有的示範專案（-debugDemoProject cut）打開剪一剪頁，
+  # 每一步截圖留在 xcresult，CI 匯出成 png（artifact：screenshots）。
+  BroccoliCamUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: BroccoliCamUITests
+    dependencies:
+      - target: BroccoliCam
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.broccolicam.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        TEST_TARGET_NAME: BroccoliCam
 schemes:
   BroccoliCam:
     build:
       targets:
         BroccoliCam: all
         BroccoliCamTests: [test]
+        BroccoliCamUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - BroccoliCamTests
+        - BroccoliCamUITests
     archive:
       config: Release

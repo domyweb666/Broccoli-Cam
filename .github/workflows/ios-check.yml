@@ -1,6 +1,7 @@
 name: 編譯檢查（分支）
 
-# 只編譯、跑單元測試；不簽章、不上傳 TestFlight。給還沒合進 main 的分支用。
+# 只編譯、跑單元測試和畫面截圖測試；不簽章、不上傳 TestFlight。給還沒合進 main 的分支用。
+# 截圖測試的圖匯出成 png，上傳成 artifact「screenshots」。
 on:
   push:
     branches: [round14-edit-audio]
@@ -12,9 +13,9 @@ concurrency:
 
 jobs:
   build:
-    name: 模擬器版與真機版 Release、單元測試
+    name: 模擬器版與真機版 Release、單元測試與截圖
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -45,7 +46,7 @@ jobs:
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 \
             | tee device.log | xcbeautify --renderer github-actions
 
-      - name: 單元測試（模擬器）
+      - name: 單元測試與畫面截圖測試（模擬器）
         if: success() || failure()
         run: |
           set -o pipefail
@@ -63,8 +64,44 @@ jobs:
           ")
           echo "模擬器：$UDID"
           xcodebuild test -project BroccoliCam.xcodeproj -scheme BroccoliCam \
-            -destination "platform=iOS Simulator,id=$UDID" 2>&1 \
+            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath TestResults.xcresult 2>&1 \
             | tee test.log | xcbeautify --renderer github-actions
+
+      - name: 匯出截圖
+        if: success() || failure()
+        run: |
+          mkdir -p raw shots
+          if [ ! -d TestResults.xcresult ]; then echo "沒有 xcresult"; exit 0; fi
+          xcrun xcresulttool export attachments --path TestResults.xcresult --output-path raw || { echo "匯出附件失敗"; exit 0; }
+          python3 - <<'EOF'
+          import json, os, re, shutil
+          raw, out = 'raw', 'shots'
+          manifest = os.path.join(raw, 'manifest.json')
+          count = 0
+          if os.path.exists(manifest):
+              for test in json.load(open(manifest)):
+                  for item in test.get('attachments', []):
+                      source = os.path.join(raw, item['exportedFileName'])
+                      name = item.get('suggestedHumanReadableName') or item['exportedFileName']
+                      base, ext = os.path.splitext(name)
+                      base = re.sub(r'_\d+_[0-9A-Fa-f-]{36}$', '', base)
+                      shutil.copy(source, os.path.join(out, base + (ext or '.png')))
+                      count += 1
+          else:
+              for name in os.listdir(raw):
+                  shutil.copy(os.path.join(raw, name), os.path.join(out, name))
+                  count += 1
+          print(f'匯出 {count} 個附件')
+          EOF
+          ls -la shots
+
+      - name: 上傳截圖
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: warn
 
       - name: 數 Swift 警告
         if: success() || failure()

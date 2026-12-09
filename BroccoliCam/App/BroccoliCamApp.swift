@@ -42,14 +42,16 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            switch camera.authorization {
-            case .authorized:
-                RecordingView()
-            case .unknown:
-                PermissionView(denied: false)
-            case .denied:
-                PermissionView(denied: true)
+            #if targetEnvironment(simulator)
+            // 測試用：-debugDemoProject cut 直接開示範專案的剪一剪頁（CI 的 UI 測試截圖用）。
+            if let mode = DemoProject.mode {
+                DemoProjectView(mode: mode)
+            } else {
+                home
             }
+            #else
+            home
+            #endif
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -58,6 +60,18 @@ struct RootView: View {
                 // 從背景可能直接被滑掉，一離開前景就把腳本寫進檔案。
                 library.flush()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var home: some View {
+        switch camera.authorization {
+        case .authorized:
+            RecordingView()
+        case .unknown:
+            PermissionView(denied: false)
+        case .denied:
+            PermissionView(denied: true)
         }
     }
 }

@@ -40,8 +40,12 @@ struct VideoReviewView: View {
     @State private var didStart = false
     /// 正在建字幕專案。
     @State private var isMakingProject = false
+    /// 正在建的那份是要開剪一剪的（轉圈畫在「剪輯」那顆上）。
+    @State private var isMakingCut = false
     @State private var captionProblem: String?
     @State private var captionTicket: CaptionTicket?
+    /// 剪一剪要打開的專案（暫時的入口，第 4 片的新完成頁會換掉）。
+    @State private var cutTicket: CaptionTicket?
     /// 最近一次打開的專案。
     @State private var openedProject: UUID?
     /// 這支影片已經有字幕專案了。
@@ -95,6 +99,9 @@ struct VideoReviewView: View {
             }
             .fullScreenCover(item: $captionTicket, onDismiss: captionClosed) { ticket in
                 CaptionEditorView(projectID: ticket.id)
+            }
+            .fullScreenCover(item: $cutTicket, onDismiss: captionClosed) { ticket in
+                CutEditorView(projectID: ticket.id)
             }
             .statusBarHidden(true)
     }
@@ -199,7 +206,7 @@ struct VideoReviewView: View {
         if !entries.isEmpty {
             TakeCheckCard(entries: entries, sendsAudioOut: checker.sendsAudioOut,
                           unscripted: unscripted) { entry, issue in
-                guard playback == nil, captionTicket == nil, !isMakingProject else { return }
+                guard playback == nil, captionTicket == nil, cutTicket == nil, !isMakingProject else { return }
                 player?.pause()
                 playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues, time: issue.time)
             }
@@ -308,8 +315,13 @@ struct VideoReviewView: View {
     private var captionRow: some View {
         VStack(spacing: 6) {
             CaptionWideButton(title: captionTitle, icon: "captions.bubble.fill", prominent: true,
-                              busy: isMakingProject, action: addCaptions)
+                              busy: isMakingProject && !isMakingCut, action: addCaptions)
                 // SRT 正在辨識的話等它做完，兩邊一起聽會互相打斷。
+                .disabled(isMakingProject || subtitleState == .working)
+            // 暫時的入口：剪一剪（第十四輪第 3 片）。第 4 片的新完成頁（加工清單的「剪輯」列）會換掉這顆。
+            // 剪一剪要句子，沒有字幕專案時跟加字幕走同一條路建專案、對字幕。
+            CaptionWideButton(title: "剪輯", icon: "scissors", prominent: false,
+                              busy: isMakingProject && isMakingCut, action: openCut)
                 .disabled(isMakingProject || subtitleState == .working)
             // 已經有字幕專案（「改字幕」「還有 N 句」）時打開的是做好的那份，不會再送聲音出去。
             if sendsAudioOut && (captionProject?.lines.isEmpty ?? true) {
@@ -332,8 +344,18 @@ struct VideoReviewView: View {
 
     /// 把影片連進字幕專案，再打開校對頁。專案是獨立的一份，這支之後存掉或丟掉都不影響。
     private func addCaptions() {
-        guard !isMakingProject, captionTicket == nil else { return }
+        openProject(forCut: false)
+    }
+
+    /// 剪一剪：跟加字幕同一份專案，打開的是剪一剪頁。
+    private func openCut() {
+        openProject(forCut: true)
+    }
+
+    private func openProject(forCut: Bool) {
+        guard !isMakingProject, captionTicket == nil, cutTicket == nil else { return }
         isMakingProject = true
+        isMakingCut = forCut
         captionProblem = nil
         player?.pause()
         // 兩邊一起聽會互相打斷，檢查先讓開，校對頁關掉再繼續。
@@ -346,7 +368,11 @@ struct VideoReviewView: View {
             do {
                 let project = try await Self.project(for: video, sources: sources, whole: whole, style: style)
                 openedProject = project.id
-                captionTicket = CaptionTicket(id: project.id)
+                if forCut {
+                    cutTicket = CaptionTicket(id: project.id)
+                } else {
+                    captionTicket = CaptionTicket(id: project.id)
+                }
             } catch {
                 checker.hold(.captions, false)
                 captionProblem = "字幕專案沒有建成：\(error.localizedDescription)"
@@ -409,7 +435,7 @@ struct VideoReviewView: View {
                 if let hearing = clip.hearing { onHeard(hearing, clip.file) }
             }
             // 這中間又按了加字幕的話，等那一次關掉再放行。
-            if captionTicket == nil, !isMakingProject { checker.hold(.captions, false) }
+            if captionTicket == nil, cutTicket == nil, !isMakingProject { checker.hold(.captions, false) }
         }
     }
 
