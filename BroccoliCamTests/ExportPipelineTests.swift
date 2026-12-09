@@ -28,7 +28,21 @@ final class ExportPipelineTests: XCTestCase {
     // MARK: - 做測試影片
 
     /// 320×240、30 格、H.264；聲音 44.1k 單聲道 440 Hz。第 k 秒畫面是 grays[k]。
+    /// CI 的模擬器上，幾條匯出跑完之後偶爾會有一次寫檔器 30 秒都不收資料（兩次 run 各卡一條，卡的是不同條），
+    /// 那是做測試素材的問題、跟要測的東西無關，所以卡住就丟掉重做一次。
     private func makeMovie(seconds: Int = 4, amplitude: Double = 0.3) async throws -> URL {
+        do {
+            return try await writeMovie(seconds: seconds, amplitude: amplitude)
+        } catch let error as TestError where error.reason == stalled {
+            print("[匯出測試] 做測試影片時寫檔器卡住，重做一次")
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent("source.mov"))
+            return try await writeMovie(seconds: seconds, amplitude: amplitude)
+        }
+    }
+
+    private let stalled = "寫檔器一直不收資料"
+
+    private func writeMovie(seconds: Int, amplitude: Double) async throws -> URL {
         let url: URL = folder.appendingPathComponent("source.mov")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -112,7 +126,10 @@ final class ExportPipelineTests: XCTestCase {
                 idle = 0
             } else {
                 idle += 1
-                if idle > 15000 { throw TestError(reason: "寫檔器一直不收資料") }
+                if idle > 15000 {
+                    writer.cancelWriting()
+                    throw TestError(reason: stalled)
+                }
                 try await Task.sleep(nanoseconds: 2_000_000)
             }
         }
@@ -316,16 +333,7 @@ final class ExportPipelineTests: XCTestCase {
     /// 存照片用模擬器的假結果（debugPhotoResult ok），測完拿掉。
     @MainActor
     func testPlainExportSavesOriginalWithoutReencoding() async throws {
-        // CI 上有一次排在前面幾條匯出之後，做測試影片的寫檔器 30 秒不收資料（測試素材的問題，跟要測的無關），
-        // 所以做不出來就刪掉重做一次。
-        let movie: URL
-        do {
-            movie = try await makeMovie()
-        } catch {
-            print("[匯出測試] 第一次做測試影片失敗，重做：\(error)")
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent("source.mov"))
-            movie = try await makeMovie()
-        }
+        let movie = try await makeMovie()
         let before = try Data(contentsOf: movie)
         let filesBefore = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
 

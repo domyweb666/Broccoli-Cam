@@ -125,12 +125,12 @@ final class SoundPanelUITests: XCTestCase {
         tune.tap()
         sleep(1)
         shot(app, "sound-07-large-tune")
-        app.buttons["細調"].firstMatch.swipeUp()
-        sleep(1)
+        // 大字時打開細調，面板直接拉到最高；還放不下的話，按住慢慢往上拖捲到底（快速 swipeUp 在面板裡捲不動）。
         let note = app.staticTexts["降噪拉太強，聲音會變悶。"].firstMatch
-        if note.exists, !note.isHittable, app.buttons["細調"].firstMatch.isHittable {
-            // 第一下沒捲到底再滑一次。
-            app.buttons["細調"].firstMatch.swipeUp()
+        let header = app.buttons["細調"].firstMatch
+        if note.exists, !note.isHittable, header.isHittable {
+            let start = header.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            start.press(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -300)))
             sleep(1)
         }
         shot(app, "sound-08-large-bottom")
