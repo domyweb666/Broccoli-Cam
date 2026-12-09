@@ -65,37 +65,33 @@ final class EditedCompositionTests: XCTestCase {
         writer.startSession(atSourceTime: .zero)
         guard let pool = adaptor.pixelBufferPool else { throw MovieError(reason: "沒有影格緩衝區") }
 
-        // 一格畫面配一格長的聲音，兩條軌一起往前，寫檔器才不會等其中一條。
+        // 一格畫面配一格長的聲音。兩條軌誰收得下就先寫誰：寫檔器要兩條交錯，
+        // 只等其中一條的話，它可能正在等另一條補資料，兩邊就卡住了（第一次在 CI 上就是這樣）。
         let frames: Int = Int((seconds * 30).rounded())
         let perFrame: Int = Int(rate) / 30
-        for index in 0..<frames {
-            try await waitUntilReady(video)
-            var made: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &made)
-            guard let frame = made else { throw MovieError(reason: "要不到影格") }
-            CVPixelBufferLockBaseAddress(frame, [])
-            if let base = CVPixelBufferGetBaseAddress(frame) {
-                memset(base, Int32(index % 200), CVPixelBufferGetBytesPerRow(frame) * CVPixelBufferGetHeight(frame))
+        var videoIndex = 0
+        var audioIndex = 0
+        var idle = 0
+        while videoIndex < frames || audioIndex < frames {
+            if writer.status == .failed { throw writer.error ?? MovieError(reason: "寫檔器失敗") }
+            var wrote = false
+            if videoIndex < frames, video.isReadyForMoreMediaData {
+                try appendFrame(videoIndex, pool: pool, adaptor: adaptor, writer: writer)
+                videoIndex += 1
+                wrote = true
             }
-            CVPixelBufferUnlockBaseAddress(frame, [])
-            guard adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30)) else {
-                throw writer.error ?? MovieError(reason: "畫面寫不進去")
+            if audioIndex < frames, audio.isReadyForMoreMediaData {
+                try appendAudio(audioIndex, perFrame: perFrame, channels: channels, format: format,
+                                to: audio, writer: writer)
+                audioIndex += 1
+                wrote = true
             }
-
-            try await waitUntilReady(audio)
-            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(perFrame)),
-                  let samples = buffer.floatChannelData else { throw MovieError(reason: "聲音緩衝區建不出來") }
-            buffer.frameLength = AVAudioFrameCount(perFrame)
-            for channel in 0..<channels {
-                for offset in 0..<perFrame {
-                    let position = Double(index * perFrame + offset)
-                    samples[channel][offset] = Float(sin(position * 2 * Double.pi * 440 / rate) * 0.2)
-                }
-            }
-            let time = CMTime(value: CMTimeValue(index * perFrame), timescale: CMTimeScale(rate))
-            guard let sample = AudioReformatter.sampleBuffer(from: buffer, description: format.formatDescription, at: time),
-                  audio.append(sample) else {
-                throw writer.error ?? MovieError(reason: "聲音寫不進去")
+            if wrote {
+                idle = 0
+            } else {
+                idle += 1
+                if idle > 5000 { throw MovieError(reason: "寫檔器一直不收資料") }
+                try await Task.sleep(nanoseconds: 2_000_000)
             }
         }
         video.markAsFinished()
@@ -106,12 +102,39 @@ final class EditedCompositionTests: XCTestCase {
         return url
     }
 
-    private func waitUntilReady(_ input: AVAssetWriterInput) async throws {
-        var waited = 0
-        while !input.isReadyForMoreMediaData {
-            try await Task.sleep(nanoseconds: 2_000_000)
-            waited += 1
-            if waited > 5000 { throw MovieError(reason: "寫檔器一直不收資料") }
+    /// 第 index 格畫面：整格同一個灰階，格數不同顏色不同。
+    private func appendFrame(_ index: Int, pool: CVPixelBufferPool, adaptor: AVAssetWriterInputPixelBufferAdaptor,
+                             writer: AVAssetWriter) throws {
+        var made: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &made)
+        guard let frame = made else { throw MovieError(reason: "要不到影格") }
+        CVPixelBufferLockBaseAddress(frame, [])
+        if let base = CVPixelBufferGetBaseAddress(frame) {
+            memset(base, Int32(index % 200), CVPixelBufferGetBytesPerRow(frame) * CVPixelBufferGetHeight(frame))
+        }
+        CVPixelBufferUnlockBaseAddress(frame, [])
+        guard adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30)) else {
+            throw writer.error ?? MovieError(reason: "畫面寫不進去")
+        }
+    }
+
+    /// 第 index 格畫面那段時間的聲音：440 Hz 正弦波。
+    private func appendAudio(_ index: Int, perFrame: Int, channels: Int, format: AVAudioFormat,
+                             to audio: AVAssetWriterInput, writer: AVAssetWriter) throws {
+        let rate: Double = format.sampleRate
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(perFrame)),
+              let samples = buffer.floatChannelData else { throw MovieError(reason: "聲音緩衝區建不出來") }
+        buffer.frameLength = AVAudioFrameCount(perFrame)
+        for channel in 0..<channels {
+            for offset in 0..<perFrame {
+                let position = Double(index * perFrame + offset)
+                samples[channel][offset] = Float(sin(position * 2 * Double.pi * 440 / rate) * 0.2)
+            }
+        }
+        let time = CMTime(value: CMTimeValue(index * perFrame), timescale: CMTimeScale(rate))
+        guard let sample = AudioReformatter.sampleBuffer(from: buffer, description: format.formatDescription, at: time),
+              audio.append(sample) else {
+            throw writer.error ?? MovieError(reason: "聲音寫不進去")
         }
     }
 
