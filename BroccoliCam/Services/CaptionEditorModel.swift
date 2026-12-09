@@ -882,9 +882,14 @@ final class CaptionEditorModel: ObservableObject {
         burn = .running(0)
         burnPhoto = .idle
         saveNow()
-        log("開始燒字幕 \(wanted.label)，\(project.burnLines.count) 句")
-        exporter.start(video: video, lines: project.burnLines, style: project.style,
-                       resolution: wanted, output: store.url(CaptionStore.newBurnedName(), in: id))
+        // 第十四輪：燒錄頁照舊，交給同一條匯出管線時套上剪一剪的剪法和聲音設定，整句被剪掉的句子不燒。
+        // 沒有剪法、聲音沒開時，影片、句子、聲音都跟以前一模一樣。
+        let lines: [CaptionLine] = ExportPlan.captionLines(project)
+        let source: CaptionVideo = project.activeCuts.isEmpty ? video : CaptionBridge.makeEditedVideo(project)
+        log("開始燒字幕 \(wanted.label)，\(lines.count) 句" + (project.activeCuts.isEmpty ? "" : "，套剪法"))
+        exporter.start(video: source, lines: lines, style: project.style,
+                       resolution: wanted, output: store.url(CaptionStore.newBurnedName(), in: id),
+                       sound: project.sound, soundStage: ExportSound.stage)
     }
 
     /// 太燙，改成 1080p 從頭燒。

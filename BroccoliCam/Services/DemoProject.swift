@@ -84,14 +84,32 @@ enum DemoProject {
 
     /// 做影片、建專案，回專案編號。
     static func make() async throws -> UUID {
-        let store = CaptionStore.shared
-        if let old = UserDefaults.standard.string(forKey: lastKey).flatMap(UUID.init(uuidString:)) {
-            try? await store.delete(old)
-        }
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("demo-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
+        return try await build(in: folder).id
+    }
+
+    /// 完成頁的示範（-debugDemoProject finish）：影片留在 App 資料夾當「剛錄完的那一支」，
+    /// 字幕專案用同一個檔、同一份稿子建，完成頁找得到它。專案裡有句子（一鍵整理不用再辨識），
+    /// 但沒有按過「字幕」（wantsCaptions 是 false），所以完成頁的字幕列是「還沒做」。
+    static func makeFinish() async throws -> RecordedVideo {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = support.appendingPathComponent("demo-finish", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let made = try await build(in: folder)
+        return RecordedVideo(url: made.movie, script: made.script, isLandscape: false,
+                             firstSound: sentences.first?.start, lastSound: sentences.last?.end)
+    }
+
+    /// 在 folder 裡做 demo.mov，再用它建字幕專案。上一份示範專案先刪掉。
+    private static func build(in folder: URL) async throws -> (id: UUID, movie: URL, script: String) {
+        let store = CaptionStore.shared
+        if let old = UserDefaults.standard.string(forKey: lastKey).flatMap(UUID.init(uuidString:)) {
+            try? await store.delete(old)
+        }
         let movie = folder.appendingPathComponent("demo.mov")
         let list = sentences
         try await Task.detached(priority: .userInitiated) {
@@ -123,7 +141,7 @@ enum DemoProject {
             }
         }
         UserDefaults.standard.set(project.id.uuidString, forKey: lastKey)
-        return project.id
+        return (project.id, movie, script)
     }
 
     // MARK: - 做影片
@@ -249,15 +267,20 @@ enum DemoProject {
 }
 
 /// 示範專案的入口畫面：做好就直接顯示剪一剪頁。
+/// finish 顯示完成頁（剛錄完那支），從那裡一鍵整理、匯出；匯出的截圖另外加 -debugPhotoResult ok／denied。
 struct DemoProjectView: View {
     let mode: String
     @State private var projectID: UUID?
+    @State private var recorded: RecordedVideo?
     @State private var problem: String?
+    @StateObject private var checker = TakeChecker()
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let projectID {
+            if let recorded {
+                VideoReviewView(video: recorded, checker: checker)
+            } else if let projectID {
                 CutEditorView(projectID: projectID)
             } else if let problem {
                 Text("示範專案做不出來：\(problem)")
@@ -270,9 +293,13 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard projectID == nil, problem == nil else { return }
+            guard projectID == nil, recorded == nil, problem == nil else { return }
             do {
-                projectID = try await DemoProject.make()
+                if mode == "finish" {
+                    recorded = try await DemoProject.makeFinish()
+                } else {
+                    projectID = try await DemoProject.make()
+                }
             } catch {
                 problem = error.localizedDescription
             }

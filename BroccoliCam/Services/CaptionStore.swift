@@ -59,6 +59,8 @@ final class CaptionStore: @unchecked Sendable {
     static let burnedPrefix = "burned-"
     /// 還沒燒完的檔名開頭，和 CaptionExporter 的一樣。
     private static let burningPrefix = ".burning-"
+    /// 完成頁「匯出到照片」做出來的成品。一個專案只留最新的一支，下次匯出成功才換掉。
+    static let exportedName = "exported.mov"
 
     /// 寫檔失敗之類的訊息。在這裡的佇列上呼叫，start 之前設好。
     var onLog: ((String) -> Void)?
@@ -429,7 +431,7 @@ final class CaptionStore: @unchecked Sendable {
         } else {
             let names = (try? manager.contentsOfDirectory(atPath: folder(id).path)) ?? []
             let movies: [String] = names
-                .filter { $0.hasSuffix(".mov") && !$0.hasPrefix(Self.burnedPrefix) && !$0.hasPrefix(".") }
+                .filter { $0.hasSuffix(".mov") && !$0.hasPrefix(Self.burnedPrefix) && !$0.hasPrefix(".") && $0 != Self.exportedName }
                 .sorted()
             guard !movies.isEmpty else { throw CaptionStoreError.videoMissing }
             let clips: [CaptionClip] = movies.map { CaptionClip(file: $0, start: nil, end: nil, script: "") }
@@ -523,13 +525,14 @@ final class CaptionStore: @unchecked Sendable {
         }
     }
 
-    /// 還沒有任何字幕、也沒剪過的專案才刪（辨識被取消時用）。
+    /// 還沒有任何字幕、也沒剪過、沒開聲音優化、沒匯出過的專案才刪（辨識被取消時用）。
     func discardIfEmpty(_ id: UUID) async {
         try? await run { () -> Void in
             let project = try self.read(id)
-            // 沒字幕但剪過的也要留，剪法存在這裡。
+            // 沒字幕但剪過的也要留，剪法存在這裡；聲音設定、匯出的成品也是。
             guard project.lines.isEmpty, project.recognition == nil, project.burnedFile == nil,
-                  project.cuts.isEmpty else { return }
+                  project.cuts.isEmpty, !project.sound.isOn,
+                  !self.manager.fileExists(atPath: self.url(Self.exportedName, in: id).path) else { return }
             // 有壞掉留底的 project.json，現在這份空的是救回來的，留底裡可能還有改過的字。
             let names = try self.manager.contentsOfDirectory(atPath: self.folder(id).path)
             guard !names.contains(where: { $0.hasPrefix(Self.badPrefix) }) else { return }

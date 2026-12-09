@@ -23,11 +23,40 @@ enum CaptionBurnError: LocalizedError {
         case .broken: return "燒出來的檔案不完整，請再燒一次。"
         }
     }
+
+    /// 匯出頁用的說法。errorDescription 是燒錄頁的（「燒」），內容一樣、只換動詞。
+    var exportDescription: String {
+        switch self {
+        case .cannotRead: return "原片讀不出來，匯出不了。"
+        case .cannotWrite: return "檔案寫不進去。"
+        case .noSpace: return "手機空間不夠，請清出空間再匯出一次。"
+        case .noSound: return "聲音沒辦法寫進影片。"
+        case .stoppedBySystem: return "被系統停掉了，請再匯出一次。原片沒有動。"
+        case .broken: return "匯出的檔案不完整，請再匯出一次。"
+        }
+    }
+
+    func message(for purpose: CaptionExporter.Purpose) -> String {
+        purpose == .burn ? (errorDescription ?? "") : exportDescription
+    }
 }
 
-/// 把字幕燒進影片。直接從各段原片輸出成一支，不先接再燒，少壓一次。
+/// 把剪法、聲音、字幕一次做進影片：燒字幕（校對頁）和匯出（完成頁）走的都是這一條。
+/// 直接從各段原片輸出成一支，不先接再燒，畫面和聲音都只壓一次。
+///
+/// - 剪法：跟著 CaptionVideo 走（CaptionBridge.makeEditedVideo），時間軸本來就是剪完的。
+/// - 字幕：給原時間的句子，這裡換成成品時間；沒有字幕給空的。
+/// - 聲音：先問 ExportSoundStage 要不要另外算一個暫存音檔（第 5 片），有就讀那個檔；
+///   沒有的話讀原片，聲音優化開著時一律解開重壓。
+/// 過熱暫停、切到背景、空間不足、取消、失敗時原片不動，都是燒錄那時候的做法。
 @MainActor
 final class CaptionExporter: ObservableObject {
+    /// 做什麼用。只影響錯誤訊息和系統背景進度列的用字。
+    enum Purpose {
+        case burn
+        case export
+    }
+
     enum State: Equatable {
         case idle
         case running(Double)
@@ -52,8 +81,11 @@ final class CaptionExporter: ObservableObject {
         let video: CaptionVideo
         let lines: [CaptionLine]
         let style: CaptionStyle
-        let resolution: CaptionResolution
+        var resolution: CaptionResolution
         let output: URL
+        let sound: SoundSettings
+        let soundStage: any ExportSoundStage
+        let purpose: Purpose
     }
 
     private enum StopReason {
@@ -67,6 +99,8 @@ final class CaptionExporter: ObservableObject {
     private var queued: Request?
     private var stopReason: StopReason?
     private var job: CaptionBurnJob?
+    /// 聲音處理階段看的停止旗標。那時候還沒有 job，取消要另外告訴它。
+    private var soundStop: CaptionStopFlag?
     private var runID = UUID()
     private var keeper: CaptionBurnKeeper?
     private var observers: [NSObjectProtocol] = []
@@ -82,15 +116,22 @@ final class CaptionExporter: ObservableObject {
     // MARK: - 對外
 
     /// 輸出到 output（已經有檔案會換掉，但成功才換）。正在燒的時候再叫一次，就停掉舊的、用新的設定從頭燒。
+    /// lines 給原時間的句子（沒有字幕給空的）；sound、soundStage 不給就是原音、不另外處理（燒錄頁以前的樣子）。
     func start(video: CaptionVideo, lines: [CaptionLine], style: CaptionStyle,
-               resolution: CaptionResolution, output: URL) {
-        let request = Request(video: video, lines: lines, style: style, resolution: resolution, output: output)
+               resolution: CaptionResolution, output: URL,
+               sound: SoundSettings = SoundSettings(), soundStage: any ExportSoundStage = PlainSoundStage(),
+               purpose: Purpose = .burn) {
+        start(Request(video: video, lines: lines, style: style, resolution: resolution, output: output,
+                      sound: sound, soundStage: soundStage, purpose: purpose))
+    }
+
+    private func start(_ request: Request) {
         if isBusy {
             // 太燙時按「改 1080p 繼續」會走到這裡，同一個溫度不要再停一次。
             if isHot { toleratedHeat = heatLevel }
             queued = request
             stopReason = .replaced
-            job?.cancel()
+            stopRunning()
             return
         }
         toleratedHeat = -1
@@ -99,7 +140,7 @@ final class CaptionExporter: ObservableObject {
         fakeHeat = false
         fakeHeatUsed = false
         #endif
-        prepareToRun()
+        prepareToRun(request.purpose)
         current = request
         state = .running(0)
         Task { await self.runAll(from: request) }
@@ -109,14 +150,20 @@ final class CaptionExporter: ObservableObject {
         guard isBusy else { return }
         queued = nil
         stopReason = .user
+        stopRunning()
+    }
+
+    /// 寫檔的 job 和還在算的聲音處理都停。
+    private func stopRunning() {
+        soundStop?.set()
         job?.cancel()
     }
 
     /// 太燙時改用 1080p 從頭燒。
     func continueAt1080() {
-        guard isBusy, let current else { return }
-        start(video: current.video, lines: current.lines, style: current.style,
-              resolution: .hd1080, output: current.output)
+        guard isBusy, var next = current else { return }
+        next.resolution = .hd1080
+        start(next)
     }
 
     /// 太燙也照原本的解析度繼續。
@@ -128,12 +175,12 @@ final class CaptionExporter: ObservableObject {
 
     // MARK: - 流程
 
-    private func prepareToRun() {
+    private func prepareToRun(_ purpose: Purpose) {
         stopReason = nil
         queued = nil
         idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
-        let keeper = CaptionBurnKeeper { [weak self] in
+        let keeper = CaptionBurnKeeper(title: purpose == .burn ? "燒字幕" : "匯出影片") { [weak self] in
             self?.stopBySystem()
         }
         self.keeper = keeper
@@ -186,6 +233,14 @@ final class CaptionExporter: ObservableObject {
     private func burn(_ request: Request) async -> State {
         let folder: URL = request.output.deletingLastPathComponent()
         let temp: URL = folder.appendingPathComponent(Self.tempPrefix + UUID().uuidString + ".mov")
+        let soundFile: URL = folder.appendingPathComponent(Self.tempPrefix + UUID().uuidString + "-sound.caf")
+        let stop = CaptionStopFlag()
+        soundStop = stop
+        // 暫存音檔不管成不成功都不留。
+        defer {
+            soundStop = nil
+            try? FileManager.default.removeItem(at: soundFile)
+        }
         do {
             try await request.video.prepare()
             try checkStop()
@@ -195,16 +250,37 @@ final class CaptionExporter: ObservableObject {
             let size: CGSize = try request.video.pixelSize(wanted)
             let bitRate: Int = CaptionBurnJob.bitRate(for: media, size: size)
 
-            try makeRoom(in: folder, at: temp, bytes: Self.estimate(bitRate: bitRate, media: media))
+            // 聲音處理（第 5 片）：原片有聲音、而且這個階段說要做，才另外算一個暫存音檔。
+            let share: Double = media.audio == nil ? 0 : min(0.9, max(0, request.soundStage.share(for: request.sound)))
+            let soundJob: ExportSoundJob? = media.audio.map { info in
+                ExportSoundJob(asset: media.composition, duration: media.duration, sampleRate: info.sampleRate,
+                               channels: info.channels, settings: request.sound, output: soundFile, scratch: folder,
+                               tempPrefix: Self.tempPrefix, stopped: { stop.isSet })
+            }
+            var soundBytes: Int64 = 0
+            if share > 0, let soundJob { soundBytes = max(0, request.soundStage.estimatedBytes(for: soundJob)) }
+            try makeRoom(in: folder, at: temp, bytes: Self.estimate(bitRate: bitRate, media: media) + soundBytes)
+
+            let id: UUID = runID
+            var processed: URL?
+            if share > 0, let soundJob {
+                let used: Bool = try await request.soundStage.render(soundJob) { [weak self] value in
+                    Task { @MainActor [weak self] in
+                        self?.moved(to: share * min(1, max(0, value)), of: id)
+                    }
+                }
+                try checkStop()
+                if used, FileManager.default.fileExists(atPath: soundFile.path) { processed = soundFile }
+            }
 
             let overlay = CaptionOverlay()
             // 影片帶著剪法的話，字幕換成剪完之後的時間；沒有剪法原樣。
             overlay.set(lines: media.timeline.lines(request.lines), style: request.style)
-            let id: UUID = runID
+            let plan = CaptionBurnJob.SoundPlan(file: processed, reencode: request.sound.isOn)
             let job = CaptionBurnJob(media: media, size: size, bitRate: bitRate, overlay: overlay,
-                                     output: temp) { [weak self] fraction in
+                                     sound: plan, output: temp) { [weak self] fraction in
                 Task { @MainActor [weak self] in
-                    self?.moved(to: fraction, of: id)
+                    self?.moved(to: share + (1 - share) * fraction, of: id)
                 }
             }
             self.job = job
@@ -219,7 +295,7 @@ final class CaptionExporter: ObservableObject {
         } catch {
             job = nil
             try? FileManager.default.removeItem(at: temp)
-            return outcome(of: error)
+            return outcome(of: error, purpose: request.purpose)
         }
     }
 
@@ -227,11 +303,11 @@ final class CaptionExporter: ObservableObject {
         if stopReason != nil { throw CancellationError() }
     }
 
-    private func outcome(of error: Error) -> State {
+    private func outcome(of error: Error, purpose: Purpose) -> State {
         switch stopReason {
         case .user, .replaced: return .cancelled
-        case .system: return .failed(CaptionBurnError.stoppedBySystem.localizedDescription)
-        case nil: return .failed(describe(error))
+        case .system: return .failed(CaptionBurnError.stoppedBySystem.message(for: purpose))
+        case nil: return .failed(describe(error, purpose: purpose))
         }
     }
 
@@ -239,7 +315,7 @@ final class CaptionExporter: ObservableObject {
         guard isBusy, stopReason != .user else { return }
         queued = nil
         stopReason = .system
-        job?.cancel()
+        stopRunning()
     }
 
     private func moved(to fraction: Double, of id: UUID) {
@@ -338,21 +414,22 @@ final class CaptionExporter: ObservableObject {
         }
     }
 
-    private func describe(_ error: Error) -> String {
-        if let known = error as? CaptionBurnError { return known.localizedDescription }
+    private func describe(_ error: Error, purpose: Purpose) -> String {
+        if let known = error as? CaptionBurnError { return known.message(for: purpose) }
         if let known = error as? CaptionVideoError {
             // 背景不給用顯示晶片，轉過方向的影片就畫不出來。這是切出去造成的，不是影片有問題。
             if case .cannotDraw = known, wentToBackground {
-                return CaptionBurnError.stoppedBySystem.localizedDescription
+                return CaptionBurnError.stoppedBySystem.message(for: purpose)
             }
             return known.localizedDescription
         }
-        if Self.isOutOfSpace(error as NSError) { return CaptionBurnError.noSpace.localizedDescription }
+        if Self.isOutOfSpace(error as NSError) { return CaptionBurnError.noSpace.message(for: purpose) }
         let code: AVError.Code? = (error as? AVError)?.code
         if code == .operationInterrupted || code == .mediaServicesWereReset || wentToBackground {
-            return CaptionBurnError.stoppedBySystem.localizedDescription
+            return CaptionBurnError.stoppedBySystem.message(for: purpose)
         }
-        return "沒有燒成功：\(error.localizedDescription)"
+        let verb: String = purpose == .burn ? "燒" : "匯出"
+        return "沒有\(verb)成功：\(error.localizedDescription)"
     }
 
     private static func isOutOfSpace(_ error: NSError) -> Bool {
@@ -365,6 +442,18 @@ final class CaptionExporter: ObservableObject {
 }
 
 // MARK: - 一次燒錄
+
+/// 只會從沒有變成有的旗標，給在背景跑的聲音處理看要不要停。
+private final class CaptionStopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool { lock.withLock { value } }
+
+    func set() {
+        lock.withLock { value = true }
+    }
+}
 
 /// 暫停與取消。
 private final class CaptionBurnGate: @unchecked Sendable {
@@ -464,23 +553,35 @@ private final class CaptionBurnPump: @unchecked Sendable {
 
 /// 讀原片、疊字幕、寫成一支。一個物件只燒一次。
 private final class CaptionBurnJob: @unchecked Sendable {
+    /// 聲音從哪裡來。
+    struct SoundPlan {
+        /// 聲音處理階段算好的暫存音檔（從 0 開始、長度等於成品）。nil 是讀原片的聲音。
+        let file: URL?
+        /// 讀原片時也不要原封不動搬，一律解開重壓（聲音優化開著時）。
+        let reencode: Bool
+    }
+
     private let media: CaptionVideo.Media
     private let size: CGSize
     private let bitRate: Int
     private let overlay: CaptionOverlay
+    private let soundPlan: SoundPlan
     private let output: URL
     private let onProgress: @Sendable (Double) -> Void
     private let gate = CaptionBurnGate()
     private let lock = NSLock()
     private var pumps: [CaptionBurnPump] = []
+    /// 讀暫存音檔的第二個讀檔器。讀原片聲音時是 nil，跟畫面共用一個。
+    private var soundReader: AVAssetReader?
 
     /// onProgress 在寫檔的佇列上叫。
-    init(media: CaptionVideo.Media, size: CGSize, bitRate: Int, overlay: CaptionOverlay, output: URL,
-         onProgress: @escaping @Sendable (Double) -> Void) {
+    init(media: CaptionVideo.Media, size: CGSize, bitRate: Int, overlay: CaptionOverlay, sound: SoundPlan,
+         output: URL, onProgress: @escaping @Sendable (Double) -> Void) {
         self.media = media
         self.size = size
         self.bitRate = bitRate
         self.overlay = overlay
+        self.soundPlan = sound
         self.output = output
         self.onProgress = onProgress
     }
@@ -530,6 +631,12 @@ private final class CaptionBurnJob: @unchecked Sendable {
             writer.cancelWriting()
             throw reason
         }
+        if let soundReader, !soundReader.startReading() {
+            let reason: Error = soundReader.error ?? CaptionBurnError.noSound
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw reason
+        }
         writer.startSession(atSourceTime: .zero)
 
         var made: [CaptionBurnPump] = [
@@ -551,6 +658,7 @@ private final class CaptionBurnJob: @unchecked Sendable {
             try check(all, reader: reader, writer: writer)
         } catch {
             reader.cancelReading()
+            soundReader?.cancelReading()
             writer.cancelWriting()
             throw error
         }
@@ -593,6 +701,7 @@ private final class CaptionBurnJob: @unchecked Sendable {
         if writer.status != .writing { throw writer.error ?? CaptionBurnError.cannotWrite }
         // 讀到一半壞掉，看起來會像讀完。
         if reader.status == .failed { throw reader.error ?? CaptionBurnError.cannotRead }
+        if let soundReader, soundReader.status == .failed { throw soundReader.error ?? CaptionBurnError.noSound }
     }
 
     // MARK: 畫面
@@ -735,10 +844,11 @@ private final class CaptionBurnJob: @unchecked Sendable {
 
     private func addSound(from reader: AVAssetReader, to writer: AVAssetWriter) async throws -> Sound? {
         guard let info = media.audio else { return nil }
+        if let file = soundPlan.file { return try await addProcessedSound(file, to: writer) }
         let tracks: [AVAssetTrack] = try await media.composition.loadTracks(withMediaType: .audio)
         guard let track = tracks.first else { return nil }
 
-        if info.canPassThrough {
+        if info.canPassThrough, !soundPlan.reencode {
             let formats: [CMFormatDescription] = try await track.load(.formatDescriptions)
             let source = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
             source.alwaysCopiesSampleData = false
@@ -780,6 +890,50 @@ private final class CaptionBurnJob: @unchecked Sendable {
         writer.add(input)
         return Sound(source: source, input: input)
     }
+
+    /// 聲音處理階段算好的暫存音檔：自己開一個讀檔器，解成 16 位元交錯 PCM，再壓成 AAC。
+    /// 檔案從 0 開始、長度等於成品，跟畫面的 startSession(.zero)、endSession(成品長度) 對得上。
+    private func addProcessedSound(_ file: URL, to writer: AVAssetWriter) async throws -> Sound {
+        let asset = AVURLAsset(url: file)
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw CaptionBurnError.noSound }
+        let formats: [CMFormatDescription] = try await track.load(.formatDescriptions)
+        guard let basic = formats.first.flatMap({ CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee }) else {
+            throw CaptionBurnError.noSound
+        }
+        // AAC 只收常見的取樣率；檔案不是 44.1k、48k 的話讀的時候順便轉成 48k。
+        let rate: Double = basic.mSampleRate == 44100 || basic.mSampleRate == 48000 ? basic.mSampleRate : 48000
+        let channels: Int = min(2, max(1, Int(basic.mChannelsPerFrame)))
+        let decoded: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: rate,
+            AVNumberOfChannelsKey: channels,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
+        let encoded: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: rate,
+            AVNumberOfChannelsKey: channels,
+            AVEncoderBitRateKey: channels == 1 ? 128_000 : 192_000
+        ]
+        let reader = try AVAssetReader(asset: asset)
+        // 只讀到成品那麼長，處理過的檔多出一點尾巴也不會拉長影片。
+        reader.timeRange = CMTimeRange(start: .zero, duration: media.duration)
+        let source = AVAssetReaderTrackOutput(track: track, outputSettings: decoded)
+        source.alwaysCopiesSampleData = false
+        guard reader.canAdd(source), writer.canApply(outputSettings: encoded, forMediaType: .audio) else {
+            throw CaptionBurnError.noSound
+        }
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: encoded)
+        input.expectsMediaDataInRealTime = false
+        guard writer.canAdd(input) else { throw CaptionBurnError.noSound }
+        reader.add(source)
+        writer.add(input)
+        soundReader = reader
+        return Sound(source: source, input: input)
+    }
 }
 
 // MARK: - 切到背景
@@ -796,19 +950,22 @@ private protocol CaptionContinuedBurn: AnyObject {
 /// 切出去之後盡量做完。iOS 26 有系統的進度列可以一直做；舊系統只有短短一段時間。
 @MainActor
 private final class CaptionBurnKeeper {
+    /// 系統背景進度列的標題（「燒字幕」「匯出影片」）。
+    private let title: String
     private let onExpire: () -> Void
     private var continued: CaptionContinuedBurn?
     private var assertion: UIBackgroundTaskIdentifier = .invalid
     private var observers: [NSObjectProtocol] = []
 
-    init(onExpire: @escaping () -> Void) {
+    init(title: String, onExpire: @escaping () -> Void) {
+        self.title = title
         self.onExpire = onExpire
     }
 
     func start() {
         #if compiler(>=6.2) && !targetEnvironment(simulator)
         if #available(iOS 26.0, *) {
-            continued = CaptionContinuedTask.begin { [weak self] in
+            continued = CaptionContinuedTask.begin(title: title) { [weak self] in
                 self?.onExpire()
             }
         }
@@ -874,7 +1031,7 @@ private final class CaptionContinuedTask: CaptionContinuedBurn {
     var isRunning: Bool { task != nil && !ended }
 
     /// 系統現在不給就回 nil，照舊系統的方式做。
-    static func begin(onExpire: @escaping () -> Void) -> CaptionContinuedTask? {
+    static func begin(title: String, onExpire: @escaping () -> Void) -> CaptionContinuedTask? {
         // 同一個名字只能登記一次，每次燒都用新的。Info.plist 裡登記的是 burn.*。
         let bundle: String = Bundle.main.bundleIdentifier ?? "org.domyweb.broccolicam"
         let name: String = "\(bundle).burn.\(UUID().uuidString)"
@@ -885,7 +1042,7 @@ private final class CaptionContinuedTask: CaptionContinuedBurn {
         }
         // 沒登記成功還送出去會閃退。
         guard registered else { return nil }
-        let request = BGContinuedProcessingTaskRequest(identifier: name, title: "燒字幕", subtitle: "正在輸出影片")
+        let request = BGContinuedProcessingTaskRequest(identifier: name, title: title, subtitle: "正在輸出影片")
         request.strategy = .fail
         do {
             try BGTaskScheduler.shared.submit(request)

@@ -392,6 +392,11 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     /// 剪法：要從成品剪掉哪幾段。時間和 lines 同一個基準（還沒剪的整支影片）。原片不動。
     /// 「救回」是把那條的 isEnabled 關掉，不刪。
     var cuts: [CaptionCut] = []
+    /// 聲音設定（匯出時怎麼處理聲音）。原片的聲音不動。
+    var sound = SoundSettings()
+    /// 字幕要做進成品：在完成頁按「字幕」進過校對頁才算。剪輯、一鍵整理為了找句子對出來的字幕不算，
+    /// 不然沒說要字幕的人匯出時也會被燒上去。
+    var wantsCaptions = false
 
     var script: String { clips.map(\.script).filter { !$0.isEmpty }.joined(separator: "\n") }
     var pendingCount: Int { lines.filter(\.blocksBurning).count }
@@ -405,6 +410,7 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, updatedAt, isLandscape, duration, clips, lines, style, recognition
         case burnedFile, burnedResolution, isBurnStale, cuts
+        case sound, wantsCaptions
     }
 }
 
@@ -414,8 +420,13 @@ extension CaptionProject {
     /// 第十四輪以前的欄位照原本的讀法（少了就整份讀不進來，CaptionStore 會改從備份救）。
     /// cuts 是後來加的：舊的 project.json 沒有這一欄就是空的，裡面壞掉的那幾條跳過，不連累整個專案。
     /// 寫檔用系統合成的，所有欄位都會寫。放在 extension 裡，原本逐欄位的 init 才留得住。
+    /// sound、wantsCaptions 是第十四輪第 4 片加的：sound 沒有或讀不懂就是預設（原音）；
+    /// wantsCaptions 沒有的話，有句子就算要字幕（那時只有「加字幕」會對字幕）。
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
+        let lines: [CaptionLine] = try box.decode([CaptionLine].self, forKey: .lines)
+        let sound: SoundSettings = (try? box.decodeIfPresent(SoundSettings.self, forKey: .sound)) ?? SoundSettings()
+        let wants: Bool = (try? box.decodeIfPresent(Bool.self, forKey: .wantsCaptions)) ?? !lines.isEmpty
         self.init(
             id: try box.decode(UUID.self, forKey: .id),
             createdAt: try box.decode(Date.self, forKey: .createdAt),
@@ -423,13 +434,15 @@ extension CaptionProject {
             isLandscape: try box.decode(Bool.self, forKey: .isLandscape),
             duration: try box.decode(Double.self, forKey: .duration),
             clips: try box.decode([CaptionClip].self, forKey: .clips),
-            lines: try box.decode([CaptionLine].self, forKey: .lines),
+            lines: lines,
             style: try box.decode(CaptionStyle.self, forKey: .style),
             recognition: try box.decodeIfPresent(CaptionRecognition.self, forKey: .recognition),
             burnedFile: try box.decodeIfPresent(String.self, forKey: .burnedFile),
             burnedResolution: try box.decodeIfPresent(CaptionResolution.self, forKey: .burnedResolution),
             isBurnStale: try box.decode(Bool.self, forKey: .isBurnStale),
-            cuts: CaptionCut.readList(from: box, forKey: .cuts)
+            cuts: CaptionCut.readList(from: box, forKey: .cuts),
+            sound: sound,
+            wantsCaptions: wants
         )
     }
 }
