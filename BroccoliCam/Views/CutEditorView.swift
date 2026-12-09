@@ -71,6 +71,7 @@ struct CutEditorView: View {
     @EnvironmentObject private var camera: CameraService
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var model: CutEditorModel
 
     @State private var askLeave = false
@@ -291,7 +292,8 @@ struct CutEditorView: View {
                         model.pause()
                         previewing = true
                     }
-                    .frame(maxWidth: 120)
+                    // 輔助使用的大字時 120 寬放不下「看成品」，改成兩顆平分。
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 120)
                     CaptionWideButton(title: "完成", prominent: true, action: leave)
                 }
                 note("原片不會動，隨時能救回")
