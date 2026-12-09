@@ -26,10 +26,14 @@ struct SettingsView: View {
                 .onChange(of: settings.voiceFollow) { _, on in
                     askSpeech(on)
                 }
+                // 研究 21 改善 6：不寫設定路徑，直接給一顆「前往設定」。
                 .alert("沒有語音辨識的權限", isPresented: $speechDenied) {
-                    Button("好") {}
-                } message: {
-                    Text("請到「設定 → 花椰菜相機」打開「語音辨識」，再回來打開這個開關。")
+                    Button("前往設定") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    Button("好", role: .cancel) {}
                 }
                 // 關掉分段不刪已錄的段落，只是先收起來（RecordingViewModel.applyMode），所以不用紅色按鈕。
                 .alert("已錄的段落先收起來", isPresented: confirmSegmentedShown,
@@ -105,6 +109,8 @@ struct SettingsView: View {
             if settings.guideStyle == .head {
                 LabeledSlider(title: "頭像框大小", value: $settings.guideScale, range: 0.7...1.4, step: 0.05,
                               display: Self.percent(settings.guideScale))
+                // 品牌外觀二選一（40-decisions #13）：虛線橢圓或 App 圖示那種四角括號，多米真機切著比。
+                Toggle("頭像框角括號", isOn: $settings.brandCorners)
             }
             // 主畫面的模式選單也有同一個開關，兩邊綁同一個值。
             if settings.guideStyle != .off {

@@ -78,6 +78,8 @@ final class RecordingViewModel: ObservableObject {
         didSet {
             // 語音跟隨優先，錄影的時候不檢查。
             if phase != .idle { checker.hold(.recording, true) }
+            // 跟丟只算這一條，錄完回到待機就清掉。
+            if phase == .idle, followLost { followLost = false }
             guard phase == .idle, oldValue != .idle else { return }
             // 錄完的那一段要先記下來，再看有沒有等著套用的新稿。
             DispatchQueue.main.async { [weak self] in
@@ -89,6 +91,12 @@ final class RecordingViewModel: ObservableObject {
         }
     }
     @Published private(set) var elapsed: TimeInterval = 0
+    /// 這一條錄影中跟讀跟丟了（辨識一直對不上或開不起來，提詞已改回固定速度）。跟讀鈕換成外框樣子，點一下重跟。
+    @Published private(set) var followLost = false
+    /// 語音辨識權限被拒或受限。跟讀鈕換成灰底加斜線，不再假裝亮著（研究 21 改善 6）。
+    @Published private(set) var speechDenied = false
+    /// 這支手機跟讀要把聲音送到 Apple 辨識。開 App 時看一次就好。
+    private(set) var followNeedsNetwork = false
     @Published var review: RecordedVideo?
     /// 主畫面控制列上方的復原條（例：「已丟掉上一條 0:42・復原」「已錄的 2 段先收起來・復原」）。
     @Published var undo: UndoNote?
@@ -276,6 +284,8 @@ final class RecordingViewModel: ObservableObject {
         self.camera = camera
         self.settings = settings
         isOff = Self.shelvesTakes(settings)
+        followNeedsNetwork = SpeechFollower.needsNetwork
+        refreshSpeechPermission()
         camera.onRecordingFinished = { [weak self] url, note in
             self?.recordingFinished(url, damaged: note != nil)
         }
@@ -1646,11 +1656,44 @@ final class RecordingViewModel: ObservableObject {
 
     // MARK: - 語音跟隨
 
+    /// 權限可能在系統設定裡改了：回到前景、問完權限都看一次。
+    func refreshSpeechPermission() {
+        let denied = SpeechFollower.isDenied
+        if speechDenied != denied { speechDenied = denied }
+    }
+
+    /// 錄影中要不要放那行「聲音送 Apple 辨識中」：這條有在跟讀、這支手機要連網辨識。
+    /// 從開錄就看設定決定，跟丟了也不收，錄到一半不會突然冒出來或消失（研究 21 改善 6）。
+    var showsFollowSending: Bool {
+        guard followNeedsNetwork, !speechDenied, let settings else { return false }
+        guard phase == .recording || phase == .finishing else { return false }
+        return settings.voiceFollow && settings.usesPrompter && !currentIsPoint
+    }
+
+    /// 錄影中跟丟後點跟讀鈕：從提詞目前這一行重新聽。
+    private func refollow() {
+        followLost = false
+        heldByPause = false
+        startFollowingIfWanted()
+        guard prompter.isFollowing else {
+            // 還是開不起來：維持固定速度，鈕回到跟丟的樣子。
+            followLost = true
+            showNote("語音辨識現在不能用")
+            return
+        }
+        prompter.play()
+    }
+
     /// 開關語音跟隨。還沒有權限就先問，沒給就維持關著。
     func toggleVoiceFollow() {
         // 看起來沒反應的時候，要分得出是沒按到、還是按到了沒效果。
         logVoicePress()
         guard let settings else { return }
+        // 跟丟了：這一下是「重跟」，不是關掉。
+        if followLost, phase == .recording, settings.voiceFollow, !currentIsPoint {
+            refollow()
+            return
+        }
         if settings.voiceFollow {
             setVoiceFollow(false)
             return
@@ -1668,6 +1711,7 @@ final class RecordingViewModel: ObservableObject {
             // 等太久又問了一次的話，兩次會一起回來，只算一次。
             guard let self, self.speechAskedAt != nil else { return }
             self.speechAskedAt = nil
+            self.refreshSpeechPermission()
             if granted {
                 self.setVoiceFollow(true)
                 // 剛錄完那段之前沒有權限，現在可以檢查了。
@@ -1708,6 +1752,7 @@ final class RecordingViewModel: ObservableObject {
     func applyVoiceFollowSetting() {
         guard phase == .recording, !currentIsPoint else { return }
         guard settings?.voiceFollow ?? false else {
+            followLost = false
             guard prompter.isFollowing else { return }
             // 改回固定速度，播放中的繼續播。
             heldByPause = false
@@ -1731,8 +1776,11 @@ final class RecordingViewModel: ObservableObject {
         let here = prompter.readingOffset(in: text)
         guard follower.start(text: text, from: here, charsPerMinute: settings?.speechRate ?? 220) else {
             camera.log("語音跟隨無法啟動，使用固定速度")
+            // 有權限卻開不起來（辨識暫時不能用）：這一條算跟丟，鈕照實換樣子。
+            if phase == .recording, SpeechFollower.isAuthorized { followLost = true }
             return
         }
+        followLost = false
         camera.audioSampleHandler = { [weak follower] buffer in
             follower?.append(buffer)
         }
@@ -1749,6 +1797,7 @@ final class RecordingViewModel: ObservableObject {
     private func fallBackToFixedSpeed() {
         heldByPause = false
         stopFollowing()
+        if phase == .recording { followLost = true }
         showNote("改回固定速度")
     }
 

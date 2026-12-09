@@ -15,6 +15,11 @@ struct FramingGuideView: View {
     var strength: Double = 0.85
     /// 自己的畫面被藏起來了（不看自己）。這時在框裡另外標出臉在哪，黑畫面上才看得出偏哪邊。
     var marksFace: Bool = false
+    /// 品牌開關：虛線橢圓改成 App 圖示取景框那種四角括號（奶油色）。肩線照畫，對準時一樣變綠。
+    var corners: Bool = false
+
+    /// App 圖示取景框角的奶油色 #F8EAD2（30-prototype-spec 1.5 brandCorner）。
+    static let cream = Color(red: 248 / 255, green: 234 / 255, blue: 210 / 255)
 
     /// 目前頭像框的寬（佔短邊的比例）。看不到臉時維持上一次的大小。
     @State private var fraction: CGFloat = 0.46
@@ -54,7 +59,8 @@ struct FramingGuideView: View {
         let head = Self.headRect(in: size, fraction: fraction, scale: scale, topReserve: topReserve)
         let isGood = FaceDetectionService.status(face: turnedFace(in: size), guide: head) == .good
         // 變綠是回饋，比平常的線再清楚一點；預設濃淡 0.85 時綠線就是原本的不透明。
-        let color: Color = isGood ? Theme.good.opacity(min(1, strength + 0.15)) : Color.white.opacity(strength)
+        let base: Color = corners ? Self.cream : Color.white
+        let color: Color = isGood ? Theme.good.opacity(min(1, strength + 0.15)) : base.opacity(strength)
         // 視訊通話的小窗也會畫頭像框，線要跟著變細。
         let line: CGFloat = max(0.5, min(1, min(size.width, size.height) / 300))
         let stroke = StrokeStyle(lineWidth: max(1, 2 * line), dash: [8 * line, 7 * line])
@@ -66,13 +72,20 @@ struct FramingGuideView: View {
                 faceMark(marked, isGood: isGood, line: line)
             }
 
-            Ellipse()
-                .stroke(color, style: stroke)
-                .frame(width: head.width, height: head.height)
-                .position(x: head.midX, y: head.midY)
+            if corners {
+                CornerShape(arm: head.width * 0.16)
+                    .stroke(color, style: StrokeStyle(lineWidth: max(1.5, 3 * line), lineCap: .round, lineJoin: .round))
+                    .frame(width: head.width, height: head.height)
+                    .position(x: head.midX, y: head.midY)
+            } else {
+                Ellipse()
+                    .stroke(color, style: stroke)
+                    .frame(width: head.width, height: head.height)
+                    .position(x: head.midX, y: head.midY)
+            }
 
             ShoulderShape(headMidX: head.midX, headMaxY: head.maxY, headWidth: head.width)
-                .stroke(color.opacity(0.7), style: stroke)
+                .stroke((corners && !isGood ? Color.white.opacity(strength) : color).opacity(0.7), style: stroke)
         }
         // 自己藏起來時，框底下可能是聆聽者的畫面（視訊通話的小窗），淺色衣服上綠線看不清楚，墊一圈淡黑邊。
         .shadow(color: Color.black.opacity(marksFace ? 0.6 : 0), radius: 1.5)
@@ -120,6 +133,29 @@ struct FramingGuideView: View {
             return CGRect(x: size.width - face.maxY, y: face.minX, width: face.height, height: face.width)
         }
         return face
+    }
+}
+
+/// 頭像框的四個角括號，畫在頭的外接矩形四角（30-prototype-spec 1.5：每邊長約頭寬的 16%）。
+private struct CornerShape: Shape {
+    let arm: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let a = min(arm, rect.width / 2, rect.height / 2)
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + a))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX + a, y: rect.minY))
+        path.move(to: CGPoint(x: rect.maxX - a, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + a))
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY - a))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + a, y: rect.maxY))
+        path.move(to: CGPoint(x: rect.maxX - a, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - a))
+        return path
     }
 }
 

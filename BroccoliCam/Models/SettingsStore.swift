@@ -329,6 +329,8 @@ final class SettingsStore: ObservableObject {
     @Published var segmentPlayback: SegmentPlayback {
         didSet { defaults.set(segmentPlayback.rawValue, forKey: "segmentPlayback") }
     }
+    /// 品牌開關：頭像框的虛線橢圓改成 App 圖示那種四角括號（40-decisions #13，預設關）。
+    @Published var brandCorners: Bool { didSet { defaults.set(brandCorners, forKey: "brandCorners") } }
     /// 直放時提詞框的位置和大小，用預覽區的比例存（0–1），換手機、換尺寸都套得上。nil 是預設位置。
     /// 橫放不套這個，提詞照舊是貼著鏡頭的一直欄。
     @Published var promptFrame: CGRect? {
@@ -404,6 +406,7 @@ final class SettingsStore: ObservableObject {
             .flatMap { try? JSONDecoder().decode(RemoteBindings.self, from: $0) } ?? .standard
         homeLayout = HomeLayout(rawValue: d.string(forKey: "homeLayout") ?? "") ?? .underPrompt
         segmentPlayback = SegmentPlayback(rawValue: d.string(forKey: "segmentPlayback") ?? "") ?? .inline
+        brandCorners = (d.object(forKey: "brandCorners") as? Bool) ?? false
         promptFrame = SettingsStore.savedFrame(d.array(forKey: "promptFrame"))
         showDebug = (d.object(forKey: "showDebug") as? Bool) ?? false
     }
