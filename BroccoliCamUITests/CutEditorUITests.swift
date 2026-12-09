@@ -127,6 +127,10 @@ final class CutEditorUITests: XCTestCase {
         expect(text(app, "剪一剪"), "剪一剪", timeout: 180)
         expect(button(app, "一鍵剪"), "一鍵剪", timeout: 30)
         shot(app, "cut-09-large-text-fresh")
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "cut-09-large-text-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
         button(app, "一鍵剪").tap()
         expect(button(app, "全部救回"), "全部救回", timeout: 90)
         shot(app, "cut-10-large-text-after-onetap")

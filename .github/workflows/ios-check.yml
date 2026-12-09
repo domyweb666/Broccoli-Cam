@@ -85,12 +85,17 @@ jobs:
                       name = item.get('suggestedHumanReadableName') or item['exportedFileName']
                       base, ext = os.path.splitext(name)
                       base = re.sub(r'_\d+_[0-9A-Fa-f-]{36}$', '', base)
+                      # 只留測試自己取名的（cut- 開頭），系統附的除錯描述、錄影不要；artifact 不收 " : < > | * ? 這些字。
+                      if not base.startswith('cut-'):
+                          continue
+                      base = re.sub(r'[\":<>|*?\r\n]', '_', base)
                       shutil.copy(source, os.path.join(out, base + (ext or '.png')))
                       count += 1
           else:
               for name in os.listdir(raw):
-                  shutil.copy(os.path.join(raw, name), os.path.join(out, name))
-                  count += 1
+                  if name.lower().endswith('.png'):
+                      shutil.copy(os.path.join(raw, name), os.path.join(out, re.sub(r'[\":<>|*?\r\n]', '_', name)))
+                      count += 1
           print(f'匯出 {count} 個附件')
           EOF
           ls -la shots
