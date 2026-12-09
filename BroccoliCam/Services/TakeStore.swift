@@ -110,6 +110,10 @@ struct SavedVideo: Codable, Equatable {
     var takes: [String]?
     /// 一鏡到底那支錄完檢查時聽到的字。
     var hearing: TakeHearing?
+    /// 一鏡到底那支錄影當下量到第一次、最後一次有聲音的時間（秒）。只記著給一鍵剪用，這支本身不裁。
+    /// 接好的、救回來的、舊的清單是 nil。
+    var firstSound: Double?
+    var lastSound: Double?
 }
 
 struct TakeManifest: Codable, Equatable {

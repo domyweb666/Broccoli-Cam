@@ -42,12 +42,31 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
+  # 單元測試。下面 scheme 裡只勾了 test，跑測試（xcodebuild test）才會編；
+  # build 和 archive 不會帶到它，CI 的編譯檢查和上傳 TestFlight 照舊只編 App。
+  BroccoliCamTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: BroccoliCamTests
+    dependencies:
+      - target: BroccoliCam
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.broccolicam.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
 schemes:
   BroccoliCam:
     build:
       targets:
         BroccoliCam: all
+        BroccoliCamTests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - BroccoliCamTests
     archive:
       config: Release

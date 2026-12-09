@@ -198,7 +198,8 @@ final class CaptionExporter: ObservableObject {
             try makeRoom(in: folder, at: temp, bytes: Self.estimate(bitRate: bitRate, media: media))
 
             let overlay = CaptionOverlay()
-            overlay.set(lines: request.lines, style: request.style)
+            // 影片帶著剪法的話，字幕換成剪完之後的時間；沒有剪法原樣。
+            overlay.set(lines: media.timeline.lines(request.lines), style: request.style)
             let id: UUID = runID
             let job = CaptionBurnJob(media: media, size: size, bitRate: bitRate, overlay: overlay,
                                      output: temp) { [weak self] fraction in

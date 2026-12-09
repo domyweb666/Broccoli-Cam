@@ -9,6 +9,9 @@ struct CaptionSource: Equatable {
     var script = ""
     /// 錄完檢查時聽到的字，有就不用再辨識一次。
     var hearing: TakeHearing?
+    /// 錄影當下量到的有聲音範圍（影片檔自己的秒數）。一鏡到底那支才有。
+    var firstSound: Double?
+    var lastSound: Double?
 }
 
 /// 字幕專案列表的一列。
@@ -317,7 +320,8 @@ final class CaptionStore: @unchecked Sendable {
                 if clips.contains(where: { $0.file == name }) { name = "\(index)-\(name)" }
                 try attach(source.url, to: staging.appendingPathComponent(name))
                 clips.append(CaptionClip(file: name, start: source.start, end: source.end, script: source.script,
-                                         hearing: source.hearing))
+                                         hearing: source.hearing,
+                                         firstSound: source.firstSound, lastSound: source.lastSound))
             }
             let project = CaptionProject(id: id, isLandscape: isLandscape, duration: 0, clips: clips, style: style)
             let data = try Self.encode(project)
@@ -519,11 +523,13 @@ final class CaptionStore: @unchecked Sendable {
         }
     }
 
-    /// 還沒有任何字幕的專案才刪（辨識被取消時用）。
+    /// 還沒有任何字幕、也沒剪過的專案才刪（辨識被取消時用）。
     func discardIfEmpty(_ id: UUID) async {
         try? await run { () -> Void in
             let project = try self.read(id)
-            guard project.lines.isEmpty, project.recognition == nil, project.burnedFile == nil else { return }
+            // 沒字幕但剪過的也要留，剪法存在這裡。
+            guard project.lines.isEmpty, project.recognition == nil, project.burnedFile == nil,
+                  project.cuts.isEmpty else { return }
             // 有壞掉留底的 project.json，現在這份空的是救回來的，留底裡可能還有改過的字。
             let names = try self.manager.contentsOfDirectory(atPath: self.folder(id).path)
             guard !names.contains(where: { $0.hasPrefix(Self.badPrefix) }) else { return }

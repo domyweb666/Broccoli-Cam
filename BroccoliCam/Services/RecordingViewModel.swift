@@ -24,10 +24,14 @@ struct RecordedVideo: Identifiable {
     var takes: [String] = []
     /// 接片時實際用的各段和裁切範圍，字幕逐段對時用。單支、或重開 App 救回來的是空的。
     var parts: [RecordedPart] = []
+    /// 一鏡到底那支錄影當下量到的有聲音範圍（秒）。影片本身不裁，只帶去給一鍵剪標開頭、結尾空白。
+    /// 接好的那種各段已經照這個裁過了，這裡是 nil。
+    var firstSound: Double?
+    var lastSound: Double?
 
     /// 整支當成一段。
     var wholeSource: [CaptionSource] {
-        [CaptionSource(url: url, script: script)]
+        [CaptionSource(url: url, script: script, firstSound: firstSound, lastSound: lastSound)]
     }
 
     /// 做字幕專案用的來源：拿得到各段就逐段，不然整支加整份稿子。
@@ -208,8 +212,8 @@ final class RecordingViewModel: ObservableObject {
 
     /// 判定「有聲音」的門檻（dBFS），比說話偵測寬鬆，寧可少裁。
     private let soundFloor: Float = -45
-    private let trimLead: Double = 0.5
-    private let trimTail: Double = 0.8
+    private let trimLead: Double = SilenceTrim.lead
+    private let trimTail: Double = SilenceTrim.tail
 
     var isBusy: Bool {
         phase != .idle || isMerging
@@ -451,7 +455,8 @@ final class RecordingViewModel: ObservableObject {
             self.openingVideo = false
             self.show(RecordedVideo(url: self.store.url(video.file), isStitched: video.isStitched,
                                     script: video.script, isLandscape: video.isLandscape,
-                                    notice: video.notice, takes: video.takes ?? []))
+                                    notice: video.notice, takes: video.takes ?? [],
+                                    firstSound: video.firstSound, lastSound: video.lastSound))
         }
     }
 
@@ -507,7 +512,8 @@ final class RecordingViewModel: ObservableObject {
         if !videos.contains(where: { $0.file == file }) {
             videos.append(SavedVideo(file: file, isStitched: video.isStitched, script: video.script,
                                      isLandscape: video.isLandscape, notice: video.notice,
-                                     takes: video.isStitched ? video.takes : nil, hearing: hearings[file]))
+                                     takes: video.isStitched ? video.takes : nil, hearing: hearings[file],
+                                     firstSound: video.firstSound, lastSound: video.lastSound))
         }
         shownVideo = video.url
         review = video
@@ -1194,8 +1200,9 @@ final class RecordingViewModel: ObservableObject {
             recordingError = notice
             persist()
         } else {
+            // 一鏡到底不自動裁，有聲音的範圍只記下來，之後一鍵剪用。
             show(RecordedVideo(url: url, script: pieces.first?.captionScript ?? "", isLandscape: lockedAngle != 0,
-                               notice: notice))
+                               notice: notice, firstSound: firstSound, lastSound: lastSound))
             // 跟隨會從目前讀到的位置開始，下一次重錄要從頭。
             prompter.reset()
         }

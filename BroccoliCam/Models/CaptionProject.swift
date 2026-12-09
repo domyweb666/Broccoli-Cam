@@ -331,6 +331,10 @@ struct CaptionClip: Codable, Equatable {
     var script: String
     /// 錄完檢查時聽到的字。沒有檢查過、舊的專案是 nil。
     var hearing: TakeHearing?
+    /// 錄影當下量到第一次、最後一次有聲音的時間（影片檔自己的秒數）。一鏡到底那支才有，
+    /// 一鍵剪拿來標開頭、結尾空白。沒量到、舊的專案是 nil。
+    var firstSound: Double?
+    var lastSound: Double?
 }
 
 /// 辨識的經過，給畫面提醒和除錯用。
@@ -385,6 +389,9 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     var burnedResolution: CaptionResolution?
     /// 這次燒完之後又改過字幕或樣式。
     var isBurnStale = false
+    /// 剪法：要從成品剪掉哪幾段。時間和 lines 同一個基準（還沒剪的整支影片）。原片不動。
+    /// 「救回」是把那條的 isEnabled 關掉，不刪。
+    var cuts: [CaptionCut] = []
 
     var script: String { clips.map(\.script).filter { !$0.isEmpty }.joined(separator: "\n") }
     var pendingCount: Int { lines.filter(\.blocksBurning).count }
@@ -392,5 +399,68 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     /// 真的會燒上去的句子，照時間排。
     var burnLines: [CaptionLine] {
         lines.filter(\.isBurnable).sorted { $0.start < $1.start }
+    }
+
+    // 存檔的欄位。加新欄位要一起加在這裡和下面的 init(from:)。
+    private enum CodingKeys: String, CodingKey {
+        case id, createdAt, updatedAt, isLandscape, duration, clips, lines, style, recognition
+        case burnedFile, burnedResolution, isBurnStale, cuts
+    }
+}
+
+// MARK: - 讀檔
+
+extension CaptionProject {
+    /// 第十四輪以前的欄位照原本的讀法（少了就整份讀不進來，CaptionStore 會改從備份救）。
+    /// cuts 是後來加的：舊的 project.json 沒有這一欄就是空的，裡面壞掉的那幾條跳過，不連累整個專案。
+    /// 寫檔用系統合成的，所有欄位都會寫。放在 extension 裡，原本逐欄位的 init 才留得住。
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try box.decode(UUID.self, forKey: .id),
+            createdAt: try box.decode(Date.self, forKey: .createdAt),
+            updatedAt: try box.decode(Date.self, forKey: .updatedAt),
+            isLandscape: try box.decode(Bool.self, forKey: .isLandscape),
+            duration: try box.decode(Double.self, forKey: .duration),
+            clips: try box.decode([CaptionClip].self, forKey: .clips),
+            lines: try box.decode([CaptionLine].self, forKey: .lines),
+            style: try box.decode(CaptionStyle.self, forKey: .style),
+            recognition: try box.decodeIfPresent(CaptionRecognition.self, forKey: .recognition),
+            burnedFile: try box.decodeIfPresent(String.self, forKey: .burnedFile),
+            burnedResolution: try box.decodeIfPresent(CaptionResolution.self, forKey: .burnedResolution),
+            isBurnStale: try box.decode(Bool.self, forKey: .isBurnStale),
+            cuts: CaptionCut.readList(from: box, forKey: .cuts)
+        )
+    }
+}
+
+// MARK: - 剪法
+
+extension CaptionProject {
+    /// 現在有在剪的那幾條。
+    var activeCuts: [CaptionCut] { cuts.filter(\.isEnabled) }
+
+    /// 照現在的剪法算出來的時間軸：剪掉哪些、留下哪些、成品多長、時間怎麼換。
+    /// 用的是存著的 duration；真的剪影片時 VideoStitcher 會用實際的長度再算一次，差別在毫秒以內。
+    var editTimeline: EditTimeline { EditTimeline(duration: duration, cuts: cuts) }
+
+    /// 開或關一條剪法。關掉就是救回，資料留著。找不到這條回 false。
+    @discardableResult
+    mutating func setCut(_ id: UUID, enabled: Bool) -> Bool {
+        guard let index = cuts.firstIndex(where: { $0.id == id }) else { return false }
+        cuts[index].isEnabled = enabled
+        return true
+    }
+
+    /// 全部救回：每一條都關掉，一條都不刪。
+    mutating func restoreAllCuts() {
+        for index in cuts.indices { cuts[index].isEnabled = false }
+    }
+
+    /// 一鏡到底（只有一段、沒裁過）的專案，照錄影時量到的有聲音範圍回開頭空白、結尾空白兩條剪法。
+    /// 分段接成的、沒量到的回空的；那種要用音量另外掃。
+    var silenceCuts: [CaptionCut] {
+        guard clips.count == 1, let clip = clips.first, clip.start == nil, clip.end == nil else { return [] }
+        return CaptionCut.silenceCuts(duration: duration, firstSound: clip.firstSound, lastSound: clip.lastSound)
     }
 }
