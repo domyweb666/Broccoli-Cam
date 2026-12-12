@@ -18,6 +18,8 @@ enum MaterialsFolder {
         let size: Int64
         /// 還在 iCloud 上、這支手機還沒下載。
         let isRemote: Bool
+        /// 已經傳上 iCloud（不在 iCloud 的是 true，不用等）。
+        var isUploaded = true
 
         var id: URL { url }
     }
@@ -95,12 +97,64 @@ enum MaterialsFolder {
                 if remote {
                     try? files.startDownloadingUbiquitousItem(at: spot.url.appendingPathComponent(shown))
                 }
+                var uploaded = true
+                if spot.isCloud, !remote {
+                    let values = try? url.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey])
+                    uploaded = values?.ubiquitousItemIsUploaded ?? true
+                }
                 items.append(Item(url: remote ? spot.url.appendingPathComponent(shown) : url,
-                                  name: shown, date: date, size: size, isRemote: remote))
+                                  name: shown, date: date, size: size, isRemote: remote, isUploaded: uploaded))
             }
             items.sort { $0.date > $1.date }
             DispatchQueue.main.async { then(items, spot) }
         }
+    }
+
+    /// 同上，給 async 的地方用。
+    static func list() async -> ([Item], Place) {
+        await withCheckedContinuation { done in
+            list { items, place in
+                done.resume(returning: (items, place))
+            }
+        }
+    }
+
+    /// 刪掉一支成品（iCloud 上的那份也會刪）。結果在主執行緒回呼：刪成功是 true。
+    static func delete(_ item: Item, then: @escaping (Bool) -> Void) {
+        queue.async {
+            let files = FileManager.default
+            var removed = false
+            var failure: NSError?
+            NSFileCoordinator(filePresenter: nil)
+                .coordinate(writingItemAt: item.url, options: .forDeleting, error: &failure) { target in
+                    removed = (try? files.removeItem(at: target)) != nil
+                }
+            if !removed, item.isRemote {
+                // 還沒下載的，手機上只有「.原檔名.icloud」那個占位檔。
+                let holder = item.url.deletingLastPathComponent().appendingPathComponent(".\(item.name).icloud")
+                removed = (try? files.removeItem(at: holder)) != nil
+            }
+            if !removed {
+                removed = !files.fileExists(atPath: item.url.path)
+            }
+            let result = removed
+            DispatchQueue.main.async { then(result) }
+        }
+    }
+
+    static func delete(_ item: Item) async -> Bool {
+        await withCheckedContinuation { done in
+            delete(item) { ok in
+                done.resume(returning: ok)
+            }
+        }
+    }
+
+    /// 這支手機還有多少空間可以放重要的東西（拍片、存檔）。讀不到是 nil。
+    static func availableSpace() -> Int64? {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let values = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage
     }
 
     static func fileStem(_ date: Date) -> String {

@@ -3,6 +3,7 @@ import SwiftUI
 /// 簡單設定。只列出此裝置實際支援的畫質與幀率。不放說明文字，選項要大、好按（QC-0005）。
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @ObservedObject private var achievements = AchievementStore.shared
     @EnvironmentObject private var camera: CameraService
     @Environment(\.dismiss) private var dismiss
     /// 主畫面有錄好、還沒接起來的段落。
@@ -94,6 +95,7 @@ struct SettingsView: View {
             } label: {
                 Label("成就", systemImage: "trophy")
             }
+            Toggle("數成就、拿貼紙", isOn: $achievements.isEnabled)
             Toggle("成品另存一份", isOn: $settings.iCloudMaterials)
         } header: {
             Text("素材與成就")

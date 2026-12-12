@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// 會記次數的事。
@@ -12,112 +13,265 @@ enum AchievementEvent: String, CaseIterable {
     case export
     /// 補錄一句
     case patch
+    /// 一鍵整理做完
+    case tidy
+    /// 一口氣錄完一段超過 60 秒
+    case longTake
 }
 
-/// 一個成就。
-struct Achievement: Identifiable, Equatable {
+/// 一張貼紙（成就）。
+struct Achievement: Identifiable, Hashable {
+    /// 成就頁的分區。
+    enum Category: String, CaseIterable {
+        case recording
+        case editing
+        case export
+
+        var title: String {
+            switch self {
+            case .recording: return "錄影"
+            case .editing: return "剪輯"
+            case .export: return "出片"
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .recording: return "講完一段就算"
+            case .editing: return "錄完之後的收尾"
+            case .export: return "存進照片的成品"
+            }
+        }
+    }
+
+    /// 怎樣算拿到。
+    enum Rule: Hashable {
+        /// 這件事做了幾次
+        case count(AchievementEvent, Int)
+        /// 有錄影的日子加起來幾天（不用連續）
+        case days(Int)
+    }
+
     let id: String
     let title: String
+    /// 條件，畫面上寫在名稱下面。
     let detail: String
+    /// 貼紙圖還沒放進來時，占位圖中間畫的 SF Symbol。
     let icon: String
-    /// 要記的事和要幾次。連續天數用 nil 事件、days 記。
-    let event: AchievementEvent?
-    let goal: Int
+    let category: Category
+    let rule: Rule
+    /// 秘密的：沒拿到前不說名稱和條件。
+    var secret = false
 
+    var goal: Int {
+        switch rule {
+        case .count(_, let goal): return goal
+        case .days(let goal): return goal
+        }
+    }
+
+    /// 累積型：沒拿到時剪影上一圈進度環。
+    var isCumulative: Bool { goal > 1 }
+
+    /// Assets.xcassets 裡的貼紙圖名稱。
+    var imageName: String { "sticker-" + id }
+
+    static func named(_ id: String) -> Achievement? {
+        all.first { $0.id == id }
+    }
+
+    /// 舊版的 streak3、streak7 拿掉了；其他 id 沿用，已經拿到的不會不見。
     static let all: [Achievement] = [
-        Achievement(id: "firstRecording", title: "開錄了", detail: "錄完第一段", icon: "video.fill", event: .recording, goal: 1),
-        Achievement(id: "tenRecordings", title: "越講越順", detail: "錄完 10 段", icon: "video.badge.checkmark", event: .recording, goal: 10),
-        Achievement(id: "fiftyRecordings", title: "口播老手", detail: "錄完 50 段", icon: "star.fill", event: .recording, goal: 50),
-        Achievement(id: "streak3", title: "三天不間斷", detail: "連續 3 天都有錄", icon: "flame", event: nil, goal: 3),
-        Achievement(id: "streak7", title: "一整週", detail: "連續 7 天都有錄", icon: "flame.fill", event: nil, goal: 7),
-        Achievement(id: "firstCaption", title: "字幕上身", detail: "第一次做字幕", icon: "captions.bubble.fill", event: .caption, goal: 1),
-        Achievement(id: "firstCut", title: "第一刀", detail: "第一次用剪一剪", icon: "scissors", event: .cut, goal: 1),
-        Achievement(id: "firstPatch", title: "漏講救回來", detail: "第一次補錄", icon: "record.circle", event: .patch, goal: 1),
-        Achievement(id: "firstExport", title: "出片", detail: "第一次把成品存進照片", icon: "square.and.arrow.down.fill", event: .export, goal: 1),
-        Achievement(id: "tenExports", title: "十支成品", detail: "存了 10 支成品", icon: "trophy.fill", event: .export, goal: 10)
+        Achievement(id: "firstRecording", title: "開錄了", detail: "錄完第一段", icon: "video.fill",
+                    category: .recording, rule: .count(.recording, 1)),
+        Achievement(id: "tenRecordings", title: "越講越順", detail: "錄完 10 段", icon: "video.badge.checkmark",
+                    category: .recording, rule: .count(.recording, 10)),
+        Achievement(id: "fiftyRecordings", title: "口播老手", detail: "錄完 50 段", icon: "star.fill",
+                    category: .recording, rule: .count(.recording, 50)),
+        Achievement(id: "days7", title: "熟面孔", detail: "有錄影的日子，加起來 7 天", icon: "calendar",
+                    category: .recording, rule: .days(7)),
+        Achievement(id: "days30", title: "老主顧", detail: "有錄影的日子，加起來 30 天，中間隔幾天都算",
+                    icon: "calendar.badge.checkmark", category: .recording, rule: .days(30)),
+        Achievement(id: "firstCut", title: "第一刀", detail: "第一次用剪一剪", icon: "scissors",
+                    category: .editing, rule: .count(.cut, 1)),
+        Achievement(id: "firstPatch", title: "漏講救回來", detail: "第一次補錄", icon: "record.circle",
+                    category: .editing, rule: .count(.patch, 1)),
+        Achievement(id: "firstCaption", title: "字幕上身", detail: "第一次做字幕", icon: "captions.bubble.fill",
+                    category: .editing, rule: .count(.caption, 1)),
+        Achievement(id: "firstTidy", title: "一鍵收工", detail: "第一次用一鍵整理", icon: "checklist",
+                    category: .editing, rule: .count(.tidy, 1)),
+        Achievement(id: "firstExport", title: "出片", detail: "第一次把成品存進照片", icon: "square.and.arrow.down.fill",
+                    category: .export, rule: .count(.export, 1)),
+        Achievement(id: "tenExports", title: "十支成品", detail: "存了 10 支成品", icon: "trophy.fill",
+                    category: .export, rule: .count(.export, 10)),
+        Achievement(id: "longTake", title: "一鏡到底", detail: "一口氣錄完一段超過 1 分鐘", icon: "timer",
+                    category: .export, rule: .count(.longTake, 1), secret: true)
     ]
 }
 
-/// 成就：次數、有錄影的日子、解鎖時間，都存在 UserDefaults。只在主執行緒用。
+/// 算進度、算有沒有拿到。都是純函式，不碰存檔和畫面。
+enum AchievementRules {
+    /// 一段超過幾秒算「一鏡到底」。
+    static let longTakeSeconds: Double = 60
+
+    /// 現在數到多少（還沒封頂）。
+    static func value(_ achievement: Achievement, counts: [String: Int], dayCount: Int) -> Int {
+        switch achievement.rule {
+        case .count(let event, _): return counts[event.rawValue] ?? 0
+        case .days: return dayCount
+        }
+    }
+
+    /// 進度環的百分比：0 是還沒開始，有進度就落在 1～99（100 是拿到了，不畫環）。
+    static func percent(value: Int, goal: Int) -> Int {
+        guard value > 0, goal > 0 else { return 0 }
+        let rounded = Int((Double(value) / Double(goal) * 100).rounded())
+        return min(99, max(1, rounded))
+    }
+
+    /// 這次新拿到的：還沒拿過、數字到了。
+    static func newlyReached(counts: [String: Int], dayCount: Int, unlocked: Set<String>) -> [Achievement] {
+        Achievement.all.filter { achievement in
+            !unlocked.contains(achievement.id)
+                && value(achievement, counts: counts, dayCount: dayCount) >= achievement.goal
+        }
+    }
+
+    /// 「2026-12-13」。
+    static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// 加一天，排好、不重複。累計天數只會增加，舊的日子不丟。
+    static func adding(_ day: String, to days: [String]) -> [String] {
+        guard !days.contains(day) else { return days }
+        return (days + [day]).sorted()
+    }
+}
+
+/// 成就：次數、有錄影的日子、拿到的時間、還沒看過的，都存在 UserDefaults。只在主執行緒用。
 final class AchievementStore: ObservableObject {
     static let shared = AchievementStore()
 
     @Published private(set) var counts: [String: Int]
-    /// 有錄影的日子（yyyy-MM-dd），只留最近 60 天。
+    /// 有錄影的日子（yyyy-MM-dd）。舊版只留最近 60 天，從這版起全部留著，累計天數從留下來的算起。
     @Published private(set) var days: [String]
-    /// 解鎖的成就和時間（秒，1970 起算）。
+    /// 拿到的成就和時間（秒，1970 起算）。舊版的 streak3、streak7 可能還在裡面，畫面不算它們。
     @Published private(set) var unlocked: [String: Double]
-    /// 剛解鎖、畫面要跳一下的那個。
-    @Published var justUnlocked: Achievement?
+    /// 拿到了、還沒點開看過（卡片右上的「新」）。
+    @Published private(set) var fresh: Set<String>
+    /// 上面要滑下來的那一條；空的就是沒有。
+    @Published private(set) var banner: [Achievement] = []
+    /// 整個成就開著。關掉時不數、不跳提示（設定頁的開關）。
+    @Published var isEnabled: Bool {
+        didSet { defaults.set(isEnabled, forKey: Self.enabledKey) }
+    }
 
     private let defaults: UserDefaults
     private static let countsKey = "achievementCounts"
     private static let daysKey = "achievementDays"
     private static let unlockedKey = "achievementUnlocked"
+    private static let freshKey = "achievementFresh"
+    private static let enabledKey = "achievementsEnabled"
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, now: Date = Date()) {
         self.defaults = defaults
         counts = (defaults.dictionary(forKey: Self.countsKey) as? [String: Int]) ?? [:]
         days = defaults.stringArray(forKey: Self.daysKey) ?? []
         unlocked = (defaults.dictionary(forKey: Self.unlockedKey) as? [String: Double]) ?? [:]
+        fresh = Set(defaults.stringArray(forKey: Self.freshKey) ?? [])
+        isEnabled = (defaults.object(forKey: Self.enabledKey) as? Bool) ?? true
+        // 新加的成就（例如累計 7 天）用舊資料就夠了的，打開就給。
+        if isEnabled { check(on: now) }
     }
+
+    // MARK: - 讀
 
     func count(_ event: AchievementEvent) -> Int { counts[event.rawValue] ?? 0 }
 
-    /// 到今天為止連續幾天有錄（今天還沒錄的話從昨天往回算）。
-    var streak: Int { Self.streak(days: days, today: Date()) }
+    /// 有錄影的日子，加起來幾天。
+    var dayCount: Int { days.count }
 
     func isUnlocked(_ achievement: Achievement) -> Bool { unlocked[achievement.id] != nil }
 
-    /// 進度，0 到 goal。
-    func progress(_ achievement: Achievement) -> Int {
-        let value: Int = achievement.event.map { count($0) } ?? streak
-        return min(achievement.goal, value)
+    func date(_ achievement: Achievement) -> Date? {
+        unlocked[achievement.id].map { Date(timeIntervalSince1970: $0) }
     }
 
+    /// 數到多少，封頂在 goal。
+    func value(_ achievement: Achievement) -> Int {
+        min(achievement.goal, AchievementRules.value(achievement, counts: counts, dayCount: dayCount))
+    }
+
+    /// 進度環的百分比：累積型、沒拿到、不是秘密才有。
+    func ringPercent(_ achievement: Achievement) -> Int? {
+        guard achievement.isCumulative, !achievement.secret, !isUnlocked(achievement) else { return nil }
+        return AchievementRules.percent(
+            value: AchievementRules.value(achievement, counts: counts, dayCount: dayCount),
+            goal: achievement.goal
+        )
+    }
+
+    /// 拿到幾張（只算現在清單上的）。
+    var unlockedCount: Int { Achievement.all.filter { isUnlocked($0) }.count }
+
+    // MARK: - 記
+
     func record(_ event: AchievementEvent, on date: Date = Date()) {
+        guard isEnabled else { return }
         counts[event.rawValue, default: 0] += 1
         defaults.set(counts, forKey: Self.countsKey)
         if event == .recording {
-            let today: String = Self.dayKey(date)
-            if !days.contains(today) {
-                days = Array((days + [today]).sorted().suffix(60))
+            let updated = AchievementRules.adding(AchievementRules.dayKey(date), to: days)
+            if updated != days {
+                days = updated
                 defaults.set(days, forKey: Self.daysKey)
             }
         }
         check(on: date)
     }
 
+    /// 錄完一段：記一次錄影；這段超過 60 秒再記一次「一鏡到底」（長度要讀檔，晚一點才記）。
+    func recordTake(_ url: URL) {
+        guard isEnabled else { return }
+        record(.recording)
+        Task { @MainActor [weak self] in
+            let asset = AVURLAsset(url: url)
+            guard let length = try? await asset.load(.duration) else { return }
+            self?.recordTake(seconds: length.seconds, countRecording: false)
+        }
+    }
+
+    /// 已經知道長度時用。countRecording 是 false 時只看要不要記「一鏡到底」。
+    func recordTake(seconds: Double, countRecording: Bool = true) {
+        guard isEnabled else { return }
+        if countRecording { record(.recording) }
+        if seconds.isFinite, seconds > AchievementRules.longTakeSeconds {
+            record(.longTake)
+        }
+    }
+
+    /// 詳情頁打開了：這張不再算「新」。
+    func markSeen(_ id: String) {
+        guard fresh.remove(id) != nil else { return }
+        defaults.set(Array(fresh).sorted(), forKey: Self.freshKey)
+    }
+
+    /// 那一條收起來（時間到、被點了）。
+    func clearBanner() {
+        if !banner.isEmpty { banner = [] }
+    }
+
     private func check(on date: Date) {
-        var newest: Achievement?
-        for achievement in Achievement.all where !isUnlocked(achievement) && progress(achievement) >= achievement.goal {
+        let newly = AchievementRules.newlyReached(counts: counts, dayCount: dayCount, unlocked: Set(unlocked.keys))
+        guard !newly.isEmpty else { return }
+        for achievement in newly {
             unlocked[achievement.id] = date.timeIntervalSince1970
-            newest = achievement
+            fresh.insert(achievement.id)
         }
-        guard let newest else { return }
         defaults.set(unlocked, forKey: Self.unlockedKey)
-        justUnlocked = newest
-    }
-
-    static func dayKey(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-    }
-
-    static func streak(days: [String], today: Date) -> Int {
-        let recorded = Set(days)
-        let calendar = Calendar.current
-        var day: Date = today
-        if !recorded.contains(dayKey(day)) {
-            guard let yesterday = calendar.date(byAdding: .day, value: -1, to: day) else { return 0 }
-            day = yesterday
-        }
-        var total = 0
-        while recorded.contains(dayKey(day)) {
-            total += 1
-            guard let before = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-            day = before
-        }
-        return total
+        defaults.set(Array(fresh).sorted(), forKey: Self.freshKey)
+        banner += newly.filter { !banner.contains($0) }
     }
 }
