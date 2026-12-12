@@ -51,7 +51,11 @@ struct CaptionEditorView: View {
     /// output：從完成頁打開時帶完成頁那份輸出狀態，存了原片兩邊一起更新。
     init(projectID: UUID, output: OutputStatus? = nil) {
         _model = StateObject(wrappedValue: CaptionEditorModel(id: projectID, output: output))
+        fromFinish = output != nil
     }
+
+    /// 從完成頁打開的：這裡只校對，不燒錄、不匯出。校對好回完成頁，在那裡決定要不要匯出（12 月改版）。
+    private let fromFinish: Bool
 
     // body 拆成幾層（畫面、生命週期、彈出視窗），串太長編譯器會算不完。
     var body: some View {
@@ -408,7 +412,18 @@ struct CaptionEditorView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            CaptionLineList(model: model, keyboardUp: keyboardUp, isLocked: panel == .shift)
+            VStack(spacing: 0) {
+                if model.project.pendingCount > 0, !keyboardUp {
+                    // 「確認」是什麼意思（多米 12 月回報）：講清楚黃句是什麼、要做什麼。
+                    Text("黃色是沒聽清楚的句子：點一下聽聽看，字對了按確認，不對直接改字。")
+                        .font(.footnote)
+                        .foregroundStyle(.yellow.opacity(0.9))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                }
+                CaptionLineList(model: model, keyboardUp: keyboardUp, isLocked: panel == .shift)
+            }
         }
     }
 
@@ -447,7 +462,9 @@ struct CaptionEditorView: View {
                 if showsOutput {
                     outputRows
                 }
-                if model.has4K, !isBurnedClean, model.project.canBurn {
+                if fromFinish {
+                    finishRow
+                } else if model.has4K, !isBurnedClean, model.project.canBurn {
                     HStack(spacing: 10) {
                         ForEach(CaptionResolution.allCases) { resolution in
                             CaptionChip(title: resolution.label, selected: model.resolution == resolution) {
@@ -456,6 +473,7 @@ struct CaptionEditorView: View {
                         }
                     }
                 }
+                if !fromFinish {
                 HStack(spacing: 10) {
                     // 不用 textformat：中文系統會把它畫成「格式」兩個字，變成「格式 樣式」。
                     CaptionWideButton(title: "樣式", icon: "paintpalette", prominent: false) {
@@ -465,12 +483,36 @@ struct CaptionEditorView: View {
                     .frame(maxWidth: isBurnedClean ? 96 : 120)
                     burnButtons
                 }
-                if model.project.isBurnStale, model.project.canBurn {
+                }
+                if !fromFinish, model.project.isBurnStale, model.project.canBurn {
                     Text("照片裡的舊字幕版不會自動刪掉")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.72))
                         .frame(maxWidth: .infinity)
                 }
+            }
+        }
+    }
+
+    /// 從完成頁來的底列：樣式、還差幾句或「校對好了，回去匯出」。不燒錄，回完成頁按「匯出到照片」才一次做進去。
+    private var finishRow: some View {
+        let count = model.project.pendingCount
+        return HStack(spacing: 10) {
+            CaptionWideButton(title: "樣式", icon: "paintpalette", prominent: false) {
+                hideKeyboard()
+                panel = .style
+            }
+            .frame(maxWidth: 120)
+            if count > 0 {
+                CaptionWideButton(title: "還差 \(count) 句", trailingIcon: "chevron.down", prominent: false) {
+                    hideKeyboard()
+                    DispatchQueue.main.async {
+                        model.stepPending(forward: true)
+                    }
+                }
+                .accessibilityLabel("還差 \(count) 句，跳到下一句要確認的")
+            } else {
+                CaptionWideButton(title: "校對好了，回去匯出", icon: "checkmark", prominent: true, action: leave)
             }
         }
     }

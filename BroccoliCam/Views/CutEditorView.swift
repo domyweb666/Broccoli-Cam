@@ -77,6 +77,8 @@ struct CutEditorView: View {
     @State private var askLeave = false
     @State private var previewing = false
     @State private var sendsAudioOut = false
+    /// 正在補錄的那句。
+    @State private var patching: CaptionLine?
 
     init(projectID: UUID) {
         _model = StateObject(wrappedValue: CutEditorModel(id: projectID))
@@ -93,6 +95,11 @@ struct CutEditorView: View {
             }
             .fullScreenCover(isPresented: $previewing) {
                 CutPreviewView(project: model.project)
+            }
+            .fullScreenCover(item: $patching, onDismiss: { model.returnToForeground() }) { line in
+                PatchRecorderView(sentence: line.scriptText ?? line.text) { recorded in
+                    model.addPatch(from: recorded, for: line)
+                }
             }
             .tint(Theme.accent)
             .statusBarHidden(true)
@@ -199,7 +206,7 @@ struct CutEditorView: View {
                         model.saveError = nil
                     }
                 }
-                CutList(model: model)
+                CutList(model: model, onPatch: { patching = $0 })
                 bottomBar
             }
         }
@@ -495,11 +502,27 @@ private struct CutTrack: View {
 
 private struct CutList: View {
     @ObservedObject var model: CutEditorModel
+    let onPatch: (CaptionLine) -> Void
+
+    @State private var editing: CaptionLine?
+    @State private var draft = ""
 
     var body: some View {
         let rows: [CutRow] = model.rows
+        let missing: [CaptionLine] = model.project.missingLines
         ScrollView {
             LazyVStack(spacing: 0) {
+                if !missing.isEmpty {
+                    CutMissingSection(lines: missing, onPatch: onPatch)
+                }
+                if !rows.isEmpty {
+                    Text("長按句子可以改字")
+                        .font(.caption)
+                        .foregroundStyle(CutLook.text60)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                }
                 if let reason = model.noLinesReason {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(reason)
@@ -527,6 +550,16 @@ private struct CutList: View {
             }
         }
         .frame(maxHeight: .infinity)
+        .alert("改字", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            TextField("這句字幕", text: $draft)
+            Button("好") {
+                if let line = editing { model.rename(line.id, to: draft) }
+                editing = nil
+            }
+            Button("取消", role: .cancel) { editing = nil }
+        } message: {
+            Text("改的是字幕上的字，影片不會變。")
+        }
     }
 
     @ViewBuilder
@@ -536,6 +569,14 @@ private struct CutList: View {
             CutLineRow(line: line, isPlaying: model.playingID == line.id,
                        onPlay: { model.play(from: line.start) },
                        onCut: { model.cut(line) })
+                .contextMenu {
+                    Button {
+                        draft = line.text
+                        editing = line
+                    } label: {
+                        Label("改字", systemImage: "pencil")
+                    }
+                }
         case .cut(let cut, let lines):
             CutRemovedRow(cut: cut, time: row.time, gone: lines.map(\.text).joined(separator: " "),
                           onPlay: { model.play(from: row.time) },
@@ -879,5 +920,60 @@ final class CutPreviewModel: ObservableObject {
                 self.clock.time = time.seconds
             }
         }
+    }
+}
+
+
+// MARK: - 漏講
+
+/// 稿子有、錄的時候沒講到的句子。每句可以補錄，補好的那段會插進它該在的地方。
+private struct CutMissingSection: View {
+    let lines: [CaptionLine]
+    let onPatch: (CaptionLine) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("漏講 \(lines.count) 句，可以補錄")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.yellow)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+            ForEach(lines) { line in
+                HStack(alignment: .center, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color.yellow.opacity(0.8))
+                        .frame(width: 4)
+                    Text(line.scriptText ?? line.text)
+                        .font(.body)
+                        .foregroundStyle(CutLook.text85)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        onPatch(line)
+                    } label: {
+                        Label("補錄", systemImage: "record.circle")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 32)
+                            .background(Theme.accent, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(line.scriptText ?? line.text)
+                }
+                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 56)
+            }
+            Rectangle()
+                .fill(CutLook.fill12)
+                .frame(height: 0.5)
+        }
+        .background(Color.yellow.opacity(0.06))
     }
 }

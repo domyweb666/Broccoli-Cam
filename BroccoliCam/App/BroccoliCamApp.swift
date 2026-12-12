@@ -18,6 +18,7 @@ struct BroccoliCamApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .overlay(alignment: .top) { AchievementToast() }
                 .environmentObject(settings)
                 .environmentObject(library)
                 .environmentObject(camera)

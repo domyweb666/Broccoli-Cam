@@ -205,6 +205,7 @@ final class FinishModel: ObservableObject {
         guard var current = try? await store.open(id), !current.wantsCaptions else { return }
         current.wantsCaptions = true
         current.updatedAt = Date()
+        AchievementStore.shared.record(.caption)
         do {
             try await save(current)
             project = current

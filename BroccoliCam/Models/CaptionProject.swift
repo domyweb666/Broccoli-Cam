@@ -397,7 +397,12 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     /// 字幕要做進成品：在完成頁按「字幕」進過校對頁才算。剪輯、一鍵整理為了找句子對出來的字幕不算，
     /// 不然沒說要字幕的人匯出時也會被燒上去。
     var wantsCaptions = false
+    /// 補錄之前的片段。補錄會把一段切開、插進新錄的一段，完成頁還是要用原本的片段認出這個專案。
+    /// 沒補錄過是 nil。
+    var originClips: [CaptionClip]?
 
+    /// 認專案用的片段：補錄過用補錄前的。
+    var matchClips: [CaptionClip] { originClips ?? clips }
     var script: String { clips.map(\.script).filter { !$0.isEmpty }.joined(separator: "\n") }
     var pendingCount: Int { lines.filter(\.blocksBurning).count }
     var canBurn: Bool { pendingCount == 0 && lines.contains(where: \.isBurnable) }
@@ -410,7 +415,7 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, updatedAt, isLandscape, duration, clips, lines, style, recognition
         case burnedFile, burnedResolution, isBurnStale, cuts
-        case sound, wantsCaptions
+        case sound, wantsCaptions, originClips
     }
 }
 
@@ -442,7 +447,8 @@ extension CaptionProject {
             isBurnStale: try box.decode(Bool.self, forKey: .isBurnStale),
             cuts: CaptionCut.readList(from: box, forKey: .cuts),
             sound: sound,
-            wantsCaptions: wants
+            wantsCaptions: wants,
+            originClips: (try? box.decodeIfPresent([CaptionClip].self, forKey: .originClips)) ?? nil
         )
     }
 }

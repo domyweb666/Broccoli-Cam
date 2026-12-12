@@ -1511,6 +1511,7 @@ final class RecordingViewModel: ObservableObject {
         activeFile = nil
         phase = .idle
         recordings.removeAll { $0.file == url.lastPathComponent }
+        AchievementStore.shared.record(.recording)
         var notes: [String] = []
         if damaged { notes.append("結尾有一小段沒存到") }
         // 錄到一半外接麥斷線，影片照常存，但後段是另一支麥克風收的，要講清楚。

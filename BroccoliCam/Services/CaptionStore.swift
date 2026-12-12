@@ -169,7 +169,7 @@ final class CaptionStore: @unchecked Sendable {
         let wanted: [String] = sources.map { $0.url.lastPathComponent }
         let scripts: [String] = sources.map { Self.flat($0.script) }
         let found: [CaptionProject] = await candidates(files: wanted) { project in
-            project.clips.map(\.file) == wanted && project.clips.map({ Self.flat($0.script) }) == scripts
+            project.matchClips.map(\.file) == wanted && project.matchClips.map({ Self.flat($0.script) }) == scripts
         }
         guard !found.isEmpty else { return nil }
         if let exact = Self.best(found.filter { Self.sameCuts($0, sources) }) { return exact }
@@ -184,9 +184,9 @@ final class CaptionStore: @unchecked Sendable {
             wantedRanges.append(Self.kept(source.start, source.end, in: span))
         }
         let same: [CaptionProject] = found.filter { project in
-            guard project.clips.count == spans.count else { return false }
-            return project.clips.indices.allSatisfy { index in
-                let clip: CaptionClip = project.clips[index]
+            guard project.matchClips.count == spans.count else { return false }
+            return project.matchClips.indices.allSatisfy { index in
+                let clip: CaptionClip = project.matchClips[index]
                 let range: ClosedRange<Double> = Self.kept(clip.start, clip.end, in: spans[index])
                 return Self.near(range.lowerBound, wantedRanges[index].lowerBound)
                     && Self.near(range.upperBound, wantedRanges[index].upperBound)
@@ -199,7 +199,7 @@ final class CaptionStore: @unchecked Sendable {
     /// 檔名和順序都一樣、總長也一樣，才是同一支。length 讀不到（nil）就只看檔名。
     func existing(takes: [String], length: Double?) async -> CaptionProject? {
         guard !takes.isEmpty else { return nil }
-        let found: [CaptionProject] = await candidates(files: takes) { $0.clips.map(\.file) == takes }
+        let found: [CaptionProject] = await candidates(files: takes) { $0.matchClips.map(\.file) == takes }
         guard let length, length.isFinite else { return Self.best(found) }
         return Self.best(found.filter { abs($0.duration - length) <= 0.5 })
     }
@@ -224,7 +224,7 @@ final class CaptionStore: @unchecked Sendable {
                 }
                 // 讀的時候可能從備份救回來重寫過，時間和大小在讀完之後才記。
                 if let now = self.stamp(id) {
-                    entries[key] = IndexEntry(files: project.clips.map(\.file), modified: now.modified, size: now.size)
+                    entries[key] = IndexEntry(files: project.matchClips.map(\.file), modified: now.modified, size: now.size)
                 } else {
                     entries[key] = nil
                 }
@@ -284,8 +284,8 @@ final class CaptionStore: @unchecked Sendable {
     }
 
     private static func sameCuts(_ project: CaptionProject, _ sources: [CaptionSource]) -> Bool {
-        guard project.clips.count == sources.count else { return false }
-        return zip(project.clips, sources).allSatisfy { clip, source in
+        guard project.matchClips.count == sources.count else { return false }
+        return zip(project.matchClips, sources).allSatisfy { clip, source in
             near(clip.start, source.start) && near(clip.end, source.end)
         }
     }

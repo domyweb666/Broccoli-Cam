@@ -197,15 +197,21 @@ final class ExportModel: ObservableObject {
     private func save(_ url: URL, plain: Bool) {
         PhotoSaver.save(videoAt: url) { [weak self] result in
             MainActor.assumeIsolated {
-                self?.saved(result, plain: plain)
+                self?.saved(result, plain: plain, url: url)
             }
         }
     }
 
-    private func saved(_ result: Result<Void, Error>, plain: Bool) {
+    private func saved(_ result: Result<Void, Error>, plain: Bool, url: URL) {
         switch result {
         case .success:
             phase = .done
+            AchievementStore.shared.record(.export)
+            // 素材頁：成品在 iCloud Drive（或「檔案」App）另存一份。設定關掉就不存。
+            MaterialsFolder.keep(url) { [weak self] place in
+                guard let place else { return }
+                self?.log(place.isCloud ? "成品另存到 iCloud Drive" : "成品另存到「檔案」App")
+            }
             onSaved()
             if plain {
                 original = .saved

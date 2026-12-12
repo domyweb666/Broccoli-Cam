@@ -16,6 +16,8 @@ struct RecordingView: View {
 
     @State private var showScript = false
     @State private var showSettings = false
+    /// 主畫面直放時的「素材」「成就」。
+    @State private var libraryPage: LibraryPage?
     @State private var showModes = false
     @State private var showLook = false
     /// 提詞框調整模式（拖位置、改大小、字級）。錄影中不能進。
@@ -132,7 +134,8 @@ struct RecordingView: View {
                 angle: uiAngle,
                 compact: uiAngle == 0,
                 showScript: $showScript,
-                showSettings: $showSettings
+                showSettings: $showSettings,
+                libraryPage: $libraryPage
             )
         }
         .padding(.bottom, 6)
@@ -501,7 +504,7 @@ struct RecordingView: View {
     }
 
     private var remoteActive: Bool {
-        if showScript || showSettings || showModes || showUnsaved || adjusting { return false }
+        if showScript || showSettings || libraryPage != nil || showModes || showUnsaved || adjusting { return false }
         return !viewModel.hasWindow
     }
 
@@ -540,6 +543,7 @@ struct RecordingView: View {
             }
             .onChange(of: showScript) { _, _ in updateHardwareEnabled() }
             .onChange(of: showSettings) { _, _ in updateHardwareEnabled() }
+            .onChange(of: libraryPage) { _, _ in updateHardwareEnabled() }
             .onChange(of: showModes) { _, _ in updateHardwareEnabled() }
             .onChange(of: showUnsaved) { _, _ in updateHardwareEnabled() }
             .onChange(of: viewModel.watchingPending) { _, watching in watchingChanged(watching) }
@@ -763,6 +767,21 @@ struct RecordingView: View {
             SettingsView(hasTakes: hasTakes, onCaptionEditing: { open in captionEditing(open) },
                          onUnsaved: { afterSheet = .unsaved })
         }
+        .sheet(item: $libraryPage) { page in
+            NavigationStack {
+                Group {
+                    switch page {
+                    case .materials: MaterialsView(onCaptionEditing: { open in captionEditing(open) })
+                    case .achievements: AchievementsView()
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { libraryPage = nil }
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $showModes, onDismiss: { viewModel.reconsiderScript() }) {
             ModeSheet()
         }
@@ -911,7 +930,7 @@ struct RecordingView: View {
     }
 
     private func updateHardwareEnabled() {
-        viewModel.hardwareEnabled = !(showScript || showSettings || showModes || showUnsaved || adjusting)
+        viewModel.hardwareEnabled = !(showScript || showSettings || libraryPage != nil || showModes || showUnsaved || adjusting)
     }
 
     /// 有稿子要唸、又開著語音跟隨，先把辨識權限問完，不要等按了錄影才跳出來。
@@ -1226,7 +1245,7 @@ private struct PreviewStack: View {
             // 視訊通話時 cam 是右下角的小窗，頭像框和臉的位置都是小窗自己的座標，跟著小窗畫。
             FramingGuideView(faces: camera.faces, scale: CGFloat(settings.guideScale), angle: angle,
                              topReserve: guideTopReserve, strength: guideStrength, marksFace: marksFace,
-                             corners: settings.brandCorners)
+                             corners: settings.brandCorners, alertsRed: settings.redFrameAlert)
                 .turned(angle, width: cam.width, height: cam.height)
                 .position(x: cam.midX, y: cam.midY)
                 .opacity(guideHidden ? 0 : 1)
@@ -1574,7 +1593,7 @@ private struct StatusRow: View {
         if settings.autoLandscape {
             return "把手機橫過來架好，錄出來就是 16:9，適合放 YouTube。提詞會變成貼著鏡頭的一直欄。"
         }
-        return "打開之後，手機橫過來架就會錄 16:9。設定裡的「手機橫放時錄橫式影片」也可以開關。"
+        return "橫放時頭的位置偵測比較不準，現在預設只錄直的 9:16。真的要錄 16:9 可以打開，設定裡的「手機橫放時錄橫式影片」也能開關。"
     }
 
     /// 模式膠囊：能按，不透明深灰實心底加 ⌄（研究 21 改善 10、30-prototype-spec A1 第 13 項）。
@@ -1732,6 +1751,7 @@ private struct ControlBar: View {
     let compact: Bool
     @Binding var showScript: Bool
     @Binding var showSettings: Bool
+    @Binding var libraryPage: LibraryPage?
 
     /// 有字而且會捲。重點是靜止的，播放和回開頭用不到。
     private var scrolls: Bool {
@@ -1753,7 +1773,12 @@ private struct ControlBar: View {
             .opacity(viewModel.isBusy ? 0.35 : 1)
 
             if compact {
-                // 直放沒有這一格。
+                // 直放這一格放「素材」：錄好的、做字幕的、成品都從這裡找。
+                BarButton(title: "素材", systemImage: "square.stack.3d.up", angle: angle) {
+                    libraryPage = .materials
+                }
+                .disabled(viewModel.isBusy)
+                .opacity(viewModel.isBusy ? 0.35 : 1)
             } else if scrolls {
                 // 「試捲」：語音跟讀壞掉時的備用自動捲動（以前叫「提詞」）。
                 BarButton(title: prompter.isPlaying ? "暫停" : "試捲",
@@ -1775,7 +1800,11 @@ private struct ControlBar: View {
             .opacity(viewModel.pending != nil || viewModel.isMerging ? 0.35 : 1)
 
             if compact {
-                // 直放沒有這一格。
+                BarButton(title: "成就", systemImage: "trophy", angle: angle) {
+                    libraryPage = .achievements
+                }
+                .disabled(viewModel.isBusy)
+                .opacity(viewModel.isBusy ? 0.35 : 1)
             } else if rewinds {
                 // 錄影中原地停用：按到整篇跳回開頭，這條多半要重錄（研究 21 改善 7）。
                 BarButton(title: "回開頭", systemImage: "arrow.counterclockwise", angle: angle) {
@@ -2062,6 +2091,14 @@ private struct BarButton: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// 主畫面打開的素材頁、成就頁。
+enum LibraryPage: String, Identifiable {
+    case materials
+    case achievements
+
+    var id: String { rawValue }
 }
 
 /// 控制列上空出來的位置，跟 BarButton 一樣大。

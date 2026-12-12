@@ -17,9 +17,13 @@ struct FramingGuideView: View {
     var marksFace: Bool = false
     /// 品牌開關：虛線橢圓改成 App 圖示取景框那種四角括號（奶油色）。肩線照畫，對準時一樣變綠。
     var corners: Bool = false
+    /// 偵測到臉、但頭不在框裡：框變紅，畫面四周也描一圈紅邊提醒。沒偵測到臉照舊不警告。
+    var alertsRed: Bool = false
 
     /// App 圖示取景框角的奶油色 #F8EAD2（30-prototype-spec 1.5 brandCorner）。
     static let cream = Color(red: 248 / 255, green: 234 / 255, blue: 210 / 255)
+    /// 頭跑出框的提醒紅。
+    static let alertRed = Color(red: 1, green: 0.27, blue: 0.23)
 
     /// 目前頭像框的寬（佔短邊的比例）。看不到臉時維持上一次的大小。
     @State private var fraction: CGFloat = 0.46
@@ -57,10 +61,19 @@ struct FramingGuideView: View {
 
     private func outline(in size: CGSize) -> some View {
         let head = Self.headRect(in: size, fraction: fraction, scale: scale, topReserve: topReserve)
-        let isGood = FaceDetectionService.status(face: turnedFace(in: size), guide: head) == .good
+        let status: FramingStatus = FaceDetectionService.status(face: turnedFace(in: size), guide: head)
+        let isGood = status == .good
+        let isOff = alertsRed && status == .adjust
         // 變綠是回饋，比平常的線再清楚一點；預設濃淡 0.85 時綠線就是原本的不透明。
         let base: Color = corners ? Self.cream : Color.white
-        let color: Color = isGood ? Theme.good.opacity(min(1, strength + 0.15)) : base.opacity(strength)
+        let color: Color
+        if isGood {
+            color = Theme.good.opacity(min(1, strength + 0.15))
+        } else if isOff {
+            color = Self.alertRed.opacity(min(1, strength + 0.15))
+        } else {
+            color = base.opacity(strength)
+        }
         // 視訊通話的小窗也會畫頭像框，線要跟著變細。
         let line: CGFloat = max(0.5, min(1, min(size.width, size.height) / 300))
         let stroke = StrokeStyle(lineWidth: max(1, 2 * line), dash: [8 * line, 7 * line])
@@ -68,6 +81,12 @@ struct FramingGuideView: View {
         let marked: CGRect? = marksFace ? turnedFace(in: size) : nil
 
         return ZStack {
+            // 四周的紅邊：頭跑出框才出現，貼著預覽邊緣。
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Self.alertRed.opacity(isOff ? 0.9 : 0), lineWidth: 5)
+                .frame(width: size.width, height: size.height)
+                .position(x: size.width / 2, y: size.height / 2)
+
             if let marked {
                 faceMark(marked, isGood: isGood, line: line)
             }
@@ -90,6 +109,7 @@ struct FramingGuideView: View {
         // 自己藏起來時，框底下可能是聆聽者的畫面（視訊通話的小窗），淺色衣服上綠線看不清楚，墊一圈淡黑邊。
         .shadow(color: Color.black.opacity(marksFace ? 0.6 : 0), radius: 1.5)
         .animation(.easeInOut(duration: 0.25), value: isGood)
+        .animation(.easeInOut(duration: 0.25), value: isOff)
         .animation(.easeOut(duration: 0.35), value: fraction)
         .animation(.easeInOut(duration: 0.3), value: marked == nil)
     }

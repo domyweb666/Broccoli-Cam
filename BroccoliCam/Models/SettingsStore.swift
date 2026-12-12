@@ -319,6 +319,12 @@ final class SettingsStore: ObservableObject {
     @Published var takeCheck: Bool { didSet { defaults.set(takeCheck, forKey: "takeCheck") } }
     /// 手機橫放時錄橫式 16:9
     @Published var autoLandscape: Bool { didSet { defaults.set(autoLandscape, forKey: "autoLandscape") } }
+    /// 字幕照實際講的字（以語音為主），稿子只拿來對時間和校正錯字。關掉就照以前用稿子的字
+    @Published var captionsFollowSpeech: Bool { didSet { defaults.set(captionsFollowSpeech, forKey: "captionsFollowSpeech") } }
+    /// 頭沒在頭像框裡時，頭像框和畫面四周變紅
+    @Published var redFrameAlert: Bool { didSet { defaults.set(redFrameAlert, forKey: "redFrameAlert") } }
+    /// 匯出的成品另外存一份到 iCloud Drive 的「花椰菜相機」資料夾
+    @Published var iCloudMaterials: Bool { didSet { defaults.set(iCloudMaterials, forKey: "iCloudMaterials") } }
     /// 使用者已經知道可以橫著拍（橫過來過一次，或點過比例小標）。之前比例小標會多寫一句提示
     @Published var landscapeHintDone: Bool { didSet { defaults.set(landscapeHintDone, forKey: "landscapeHintDone") } }
 
@@ -426,7 +432,15 @@ final class SettingsStore: ObservableObject {
         frontMic = (d.object(forKey: "frontMic") as? Bool) ?? true
         windNoiseRemoval = (d.object(forKey: "windNoiseRemoval") as? Bool) ?? true
         takeCheck = (d.object(forKey: "takeCheck") as? Bool) ?? true
-        autoLandscape = (d.object(forKey: "autoLandscape") as? Bool) ?? true
+        // 12 月改版：專注直式。橫放偵測頭不準，預設一律錄直的；改版前存過的值也收回一次，之後使用者再打開就照他的。
+        if !d.bool(forKey: "portraitFocus1212") {
+            d.set(true, forKey: "portraitFocus1212")
+            d.set(false, forKey: "autoLandscape")
+        }
+        autoLandscape = (d.object(forKey: "autoLandscape") as? Bool) ?? false
+        captionsFollowSpeech = (d.object(forKey: "captionsFollowSpeech") as? Bool) ?? true
+        redFrameAlert = (d.object(forKey: "redFrameAlert") as? Bool) ?? true
+        iCloudMaterials = (d.object(forKey: "iCloudMaterials") as? Bool) ?? true
         landscapeHintDone = d.bool(forKey: "landscapeHintDone")
         scriptTextScale = (d.object(forKey: "scriptTextScale") as? Double) ?? 1.0
         segmentedRecording = (d.object(forKey: "segmentedRecording") as? Bool) ?? false

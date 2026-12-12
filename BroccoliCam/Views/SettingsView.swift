@@ -68,6 +68,7 @@ struct SettingsView: View {
     private var form: some View {
         // 看多少字、有人聽、顯示我的畫面、即時反應只放在主畫面的「拍攝模式」選單，這裡不再重複（QC-0012，回報 #94）。
         Form {
+            librarySection
             homeSection
             guideSection
             promptSection
@@ -77,6 +78,27 @@ struct SettingsView: View {
             micSection
             subtitleSection
             advancedSection
+        }
+    }
+
+    /// 素材、成就、iCloud：放在最上面，錄好的東西都從這裡找。
+    private var librarySection: some View {
+        Section {
+            NavigationLink {
+                MaterialsView(onCaptionEditing: onCaptionEditing)
+            } label: {
+                Label("素材", systemImage: "square.stack.3d.up")
+            }
+            NavigationLink {
+                AchievementsView()
+            } label: {
+                Label("成就", systemImage: "trophy")
+            }
+            Toggle("成品另存一份到 iCloud", isOn: $settings.iCloudMaterials)
+        } header: {
+            Text("素材與成就")
+        } footer: {
+            Text("匯出到照片的成品，會在 iCloud Drive 的「花椰菜相機」資料夾另外存一份，換手機也找得到。")
         }
     }
 
@@ -117,6 +139,8 @@ struct SettingsView: View {
                               display: Self.percent(settings.guideScale))
                 // 品牌外觀二選一（40-decisions #13）：虛線橢圓或 App 圖示那種四角括號，多米真機切著比。
                 Toggle("頭像框角括號", isOn: $settings.brandCorners)
+                // 偵測到臉、但頭不在框裡：框和畫面四周變紅。沒偵測到臉照舊不警告。
+                Toggle("頭不在框裡時變紅", isOn: $settings.redFrameAlert)
             }
             // 主畫面的模式選單也有同一個開關，兩邊綁同一個值。
             if settings.guideStyle != .off {
@@ -325,6 +349,8 @@ struct SettingsView: View {
             NavigationLink("字幕專案") {
                 CaptionListView(onEditing: onCaptionEditing)
             }
+            // 以語音為主：字照實際講的字，稿子只拿來對時間、校正錯字。多半的句子就不用再一句句確認。
+            Toggle("字幕照我實際講的字", isOn: $settings.captionsFollowSpeech)
             CaptionStylePicker(style: $settings.captionStyle)
                 .padding(.vertical, 8)
             LabeledSlider(title: "直式一行字數", value: $settings.captionCharsPortrait, range: 6...16, step: 1,

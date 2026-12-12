@@ -381,6 +381,7 @@ final class CutEditorModel: ObservableObject {
     /// 一步：記下改之前的、換上新的、存檔。
     private func apply(_ cuts: [CaptionCut]) {
         guard cuts != project.cuts else { return }
+        if cuts.filter(\.isEnabled).count > project.activeCuts.count { AchievementStore.shared.record(.cut) }
         undoStack.append(project.cuts)
         if undoStack.count > undoLimit { undoStack.removeFirst(undoStack.count - undoLimit) }
         canUndo = true
@@ -393,6 +394,73 @@ final class CutEditorModel: ObservableObject {
         next.updatedAt = Date()
         project = next
         save()
+    }
+
+    // MARK: - 改字、補錄
+
+    /// 改一句的字（長按「改字」）。改的是字幕，影片不動。
+    func rename(_ lineID: UUID, to text: String) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let index = project.lines.firstIndex(where: { $0.id == lineID }),
+              project.lines[index].text != clean else { return }
+        var next = project
+        next.lines[index].text = clean
+        next.lines[index].clearDoubt()
+        next.lines[index].isConfirmed = true
+        if next.burnedFile != nil { next.isBurnStale = true }
+        next.updatedAt = Date()
+        project = next
+        save()
+        show("改好了")
+    }
+
+    /// 補錄好的一段插進影片：放進專案資料夾、切開那一段、後面的句子和剪法往後挪、重開播放器。
+    /// 片段變了，之前的剪法步驟不能再復原，復原紀錄清掉。
+    func addPatch(from recorded: URL, for line: CaptionLine) {
+        guard phase == .ready, !isScanning else { return }
+        player.pause()
+        let name = "patch-\(Int(Date().timeIntervalSince1970))-\(line.id.uuidString.prefix(6)).mov"
+        let destination = store.url(name, in: id)
+        Task {
+            do {
+                let files = FileManager.default
+                if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
+                do {
+                    try files.moveItem(at: recorded, to: destination)
+                } catch {
+                    try files.copyItem(at: recorded, to: destination)
+                }
+                let length: Double = try await AVURLAsset(url: destination).load(.duration).seconds
+                let timeline = try await CaptionBridge.timeline(project)
+                var next = project
+                let time = next.patchTime(for: line)
+                guard length.isFinite, length > 0.2,
+                      next.insertPatch(file: name, length: length, at: time, for: line.id,
+                                       offsets: timeline.offsets, durations: timeline.durations) else {
+                    throw PatchError.unreadable
+                }
+                undoStack.removeAll()
+                canUndo = false
+                project = next
+                dirty = true
+                touched = true
+                saveNow(force: true, backup: true)
+                try await openPlayer()
+                seek(to: time)
+                show("補好了，插在 \(CutTime.position(time))")
+                AchievementStore.shared.record(.patch)
+                log("補錄插在 \(time) 秒，長 \(length) 秒")
+            } catch {
+                log("補錄沒加進去：\(error.localizedDescription)")
+                show("補錄沒加進去，再試一次")
+            }
+        }
+    }
+
+    enum PatchError: LocalizedError {
+        case unreadable
+
+        var errorDescription: String? { "補錄的影片讀不到" }
     }
 
     // MARK: - 存檔
