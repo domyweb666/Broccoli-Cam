@@ -99,21 +99,33 @@ final class CompanionClipPlayer: ObservableObject {
         let token: Int
     }
 
-    /// 交叉淡化的秒數。現在只在接縫切，兩邊畫面幾乎一樣，稍微拉長一點把剩下的小差異蓋掉。
-    static let fade: TimeInterval = 0.3
+    /// 交叉淡化的秒數，CompanionView 的淡入、換定格圖也用這個。
+    /// 2026-12 素材重做接縫：每支片頭尾 0.1–0.2 秒都貼著定格圖（臉部 SSIM 0.95 以上），
+    /// 片尾是慢慢移回定格姿勢，不再最後兩格硬跳，淡化只要蓋掉壓縮的小差異。
+    /// 淡化拉長反而會在兩個不同姿勢之間看到疊影，所以縮短。
+    static let fade: TimeInterval = 0.15
+    /// 新的那台換到前面後，畫面層最多等這麼久「第一格可以顯示了」才開始淡入。
+    /// 沒等的話，淡入的前段是空的，看起來像閃一下；等太久又像卡住，所以設上限。
+    static let displayWait: TimeInterval = 0.25
+    /// 舊的那台被蓋過去後要留多久才能拿去載別的片：最慢的淡入（先等 displayWait 再淡 fade）加一點餘裕。
+    /// 太早放掉的話，還在畫面上的那一層會被換成別的片。
+    static let releaseDelay: TimeInterval = displayWait + fade + 0.1
     /// 反應片這麼久還沒載好就算了，太晚才反應很怪。
     private static let lateLimit: TimeInterval = 0.4
     /// 片子可以播了，但一直沒回報第一格解好，等這麼久就當作好了。
     private static let prerollLimit: TimeInterval = 0.3
     /// 待機片播不到這麼久，畫面還在定格圖附近，反應可以馬上切過去。
     private static let seamWindow: TimeInterval = 0.15
-    /// 反應排隊時，待機片播快一點，早點回到接縫。待機動作很小，這個速度看不太出來；設 1 就不加速。
-    private static let catchUpRate: Float = 1.4
+    /// 反應排隊時，待機片播快一點，早點回到接縫；設 1 就不加速。
+    /// 原本 1.4：播放速度是一瞬間切過去的，動作突然快四成，正在動的頭看得出來。
+    /// 1.15 在待機這種慢動作上幾乎看不出來；代價是能排隊的範圍變短
+    /// （點頭原本剩 2.8 秒內可以排，現在 2.3 秒），排不到的這次反應就不做，冷卻會退回來。
+    static let catchUpRate: Float = 1.15
     /// 保險：預估到接縫的時間過了這麼久，待機片還沒播完（片子卡住），就不等了。
     private static let seamSlack: TimeInterval = 0.3
 
     /// 排隊最多等多久（實際秒數，已經算進加速）。超過就不做這次反應，太晚做會對不上對方。
-    private static func seamWaitLimit(_ reaction: CompanionReaction) -> TimeInterval {
+    static func seamWaitLimit(_ reaction: CompanionReaction) -> TimeInterval {
         switch reaction {
         // 停頓後點頭：晚一點點頭，對方接著講也還是自然的附和。
         case .nod: return 2.0
@@ -124,6 +136,15 @@ final class CompanionClipPlayer: ObservableObject {
         // 歪頭是等對方繼續講，停頓本來就長，可以等最久。
         case .tilt: return 2.5
         }
+    }
+
+    /// 待機片還剩 remaining 秒（片子本身的秒數）時排隊，要等幾秒（實際秒數）才到接縫。
+    /// 回傳 nil 代表等太久，這次反應不做。
+    static func seamWait(for reaction: CompanionReaction, remaining: TimeInterval,
+                         canFastForward: Bool) -> (wait: TimeInterval, rate: Float)? {
+        let rate: Float = canFastForward ? catchUpRate : 1
+        let wait = max(0, remaining) / TimeInterval(rate)
+        return wait <= seamWaitLimit(reaction) ? (wait: wait, rate: rate) : nil
     }
 
     /// 一台在前面播，其他的先載好接下來可能要播的：下一支待機、兩種最可能的反應。
@@ -383,10 +404,11 @@ final class CompanionClipPlayer: ObservableObject {
     private func enqueue(_ clip: URL, for reaction: CompanionReaction, remaining: TimeInterval) -> Bool {
         let player = players[front]
         // 沒在播（例如剛被系統停掉）就等不到接縫。
-        guard player.rate > 0 else { return false }
-        let rate: Float = player.currentItem?.canPlayFastForward == true ? Self.catchUpRate : 1
-        let wait = remaining / TimeInterval(rate)
-        guard wait <= Self.seamWaitLimit(reaction), let index = slot(for: clip) else { return false }
+        guard player.rate > 0,
+              let plan = Self.seamWait(for: reaction, remaining: remaining,
+                                       canFastForward: player.currentItem?.canPlayFastForward == true),
+              let index = slot(for: clip) else { return false }
+        let wait = plan.wait, rate = plan.rate
         queueToken += 1
         let token = queueToken
         queued = Queued(index: index, generation: slots[index].generation, token: token)
@@ -630,11 +652,25 @@ final class CompanionClipPlayer: ObservableObject {
             return
         }
         // 淡化結束後把舊的那台停掉，空出來載下一支。
-        slots[previous].fading = true
-        let generation = slots[previous].generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.fade + 0.1) { [weak self] in
-            self?.release(previous, generation: generation)
+        retire(previous)
+    }
+
+    /// 這台被蓋過去了：淡化結束前還看得到，留一下再停掉、空出來載下一支。
+    private func retire(_ index: Int) {
+        slots[index].fading = true
+        let generation = slots[index].generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.releaseDelay) { [weak self] in
+            self?.release(index, generation: generation)
         }
+    }
+
+    /// 前面那支播完了、下一支還沒好：不要停在最後一格發呆，淡回底下的定格圖墊著，
+    /// 下一支好了再從定格圖淡進來（片頭也是定格圖，接得起來）。
+    private func showStillWhileWaiting() {
+        guard frontEnded, players.indices.contains(front) else { return }
+        let ended = front
+        front = -1
+        retire(ended)
     }
 
     private func release(_ index: Int, generation: Int) {
@@ -656,11 +692,12 @@ final class CompanionClipPlayer: ObservableObject {
         model?.isReacting = false
         if let queued {
             // 接縫到了，換排隊的反應片上來。還沒載好就照一般的等法（最多 lateLimit），
-            // 這段時間畫面停在待機的最後一格，和反應片第一格一樣，晚一點接也看不出接縫。
+            // 這段時間淡回定格圖墊著（和待機最後一格、反應片第一格都一樣），晚一點接也看不出接縫。
             self.queued = nil
             guard slots[queued.index].generation == queued.generation else {
                 model?.reactionDropped()
                 playIdle()
+                showStillWhileWaiting()
                 return
             }
             if slots[queued.index].ready {
@@ -668,9 +705,12 @@ final class CompanionClipPlayer: ObservableObject {
             } else {
                 startWaiting(index: queued.index, generation: queued.generation, kind: .reaction)
             }
+            showStillWhileWaiting()
             return
         }
         // 有反應片正在等，就讓它接；沒有才接待機。
         if waiting == nil { playIdle() }
+        // 接得上的話 present 已經把 frontEnded 清掉，這裡不會動。
+        showStillWhileWaiting()
     }
 }

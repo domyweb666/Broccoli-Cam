@@ -38,6 +38,10 @@ private struct CompanionVideoView: UIViewRepresentable {
             }
         }
         private var shownFront = -1
+        /// 已經開始淡入的是哪一台。shownFront 換了但第一格還沒能顯示時，兩個會不一樣。
+        private var revealedFront = -1
+        /// 等新的那一層「第一格可以顯示了」。
+        private var readyObservation: NSKeyValueObservation?
         /// 疊放順序，最後一個在最上面。
         private var stacking: [Int]
 
@@ -110,24 +114,58 @@ private struct CompanionVideoView: UIViewRepresentable {
             }
         }
 
+        deinit {
+            readyObservation?.invalidate()
+        }
+
         /// 把指定的那台播放器疊到最上面淡入，舊的留在底下不動，等蓋滿了再拿掉。
         /// 兩台同時一進一出的話，中間會透出底色，換人時看起來會閃。
+        /// 新的那一層第一格還沒能顯示時先不淡入（淡入的前段會是空的），最多等 displayWait。
         func show(front: Int, animated: Bool) {
             guard front != shownFront else { return }
             shownFront = front
+            readyObservation?.invalidate()
+            readyObservation = nil
 
             guard videoLayers.indices.contains(front) else {
-                hideOthers(than: front)
+                fadeToStill(animated: animated)
                 return
             }
             stacking.removeAll { $0 == front }
             stacking.append(front)
-
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             for (depth, index) in stacking.enumerated() {
                 videoLayers[index].zPosition = CGFloat(depth + 1)
             }
+            CATransaction.commit()
+
+            let top = videoLayers[front]
+            guard animated, !top.isReadyForDisplay else {
+                reveal(front, animated: animated)
+                return
+            }
+            // KVO 可能從別的執行緒回來，一律回主執行緒；reveal 自己會擋掉過時的和重複的。
+            readyObservation = top.observe(\.isReadyForDisplay, options: [.new]) { [weak self] layer, _ in
+                guard layer.isReadyForDisplay else { return }
+                DispatchQueue.main.async {
+                    self?.reveal(front, animated: true)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + CompanionClipPlayer.displayWait) { [weak self] in
+                self?.reveal(front, animated: true)
+            }
+        }
+
+        /// 真的開始淡入。只做目前要顯示的那一台，而且只做一次。
+        private func reveal(_ front: Int, animated: Bool) {
+            guard front == shownFront, front != revealedFront, videoLayers.indices.contains(front) else { return }
+            revealedFront = front
+            readyObservation?.invalidate()
+            readyObservation = nil
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             CATransaction.setCompletionBlock { [weak self] in
                 guard let self, self.shownFront == front else { return }
                 self.hideOthers(than: front)
@@ -145,11 +183,38 @@ private struct CompanionVideoView: UIViewRepresentable {
             CATransaction.commit()
         }
 
+        /// 播放器那邊沒有片可以接（前一支播完、下一支還沒好）：影片淡掉，露出底下的定格圖。
+        private func fadeToStill(animated: Bool) {
+            revealedFront = -1
+            guard animated else {
+                hideOthers(than: -1)
+                return
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            CATransaction.setCompletionBlock { [weak self] in
+                guard let self, self.shownFront == -1 else { return }
+                self.hideOthers(than: -1)
+            }
+            for videoLayer in videoLayers where videoLayer.opacity > 0 {
+                let fadeOut = CABasicAnimation(keyPath: "opacity")
+                fadeOut.fromValue = videoLayer.presentation()?.opacity ?? videoLayer.opacity
+                fadeOut.toValue = 0
+                fadeOut.duration = CompanionClipPlayer.fade
+                fadeOut.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                videoLayer.removeAnimation(forKey: "fadeIn")
+                videoLayer.opacity = 0
+                videoLayer.add(fadeOut, forKey: "fadeOut")
+            }
+            CATransaction.commit()
+        }
+
         private func hideOthers(than front: Int) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             for (index, videoLayer) in videoLayers.enumerated() where index != front {
                 videoLayer.removeAnimation(forKey: "fadeIn")
+                videoLayer.removeAnimation(forKey: "fadeOut")
                 videoLayer.opacity = 0
             }
             CATransaction.commit()
