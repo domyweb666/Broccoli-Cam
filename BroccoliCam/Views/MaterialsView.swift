@@ -26,7 +26,7 @@ struct MaterialsView: View {
                 Text("加過字幕、剪過的影片都在這裡，點進去可以接著改。")
             }
             Section {
-                Toggle("成品另存一份到 iCloud", isOn: $settings.iCloudMaterials)
+                Toggle("成品另存一份", isOn: $settings.iCloudMaterials)
                 finished
             } header: {
                 Text("成品")

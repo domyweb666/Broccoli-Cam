@@ -71,27 +71,16 @@ final class RegressionUITests: XCTestCase {
         expect(confirmAll, "選單裡的全部確認", timeout: 10)
         confirmAll.tap()
         expect(text(app, "都確認了"), "都確認了", timeout: 10)
-        let burn = button(app, "燒錄")
-        expect(burn, "燒錄", timeout: 10)
-        XCTAssertTrue(burn.isEnabled, "全部確認之後燒錄按得下去")
+        // 12 月改版：從完成頁進來的校對頁不燒錄、不匯出，改成「校對好了，回去匯出」，回完成頁再決定。
+        XCTAssertFalse(button(app, "燒錄").exists, "從完成頁進來不該有燒錄鈕")
+        let back = button(app, "校對好了，回去匯出")
+        expect(back, "校對好了，回去匯出", timeout: 10)
+        XCTAssertTrue(back.isEnabled, "全部確認之後按得下去")
         sleep(1)
         shot(app, "regress-03-confirmed")
 
-        // 4. 燒錄 → 燒好了 → 自動存到照片（假的結果）。
-        burn.tap()
-        if text(app, "正在燒字幕").waitForExistence(timeout: 15) {
-            shot(app, "regress-04-burning")
-        }
-        expect(text(app, "燒好了"), "燒好了", timeout: 300)
-        expect(text(app, "字幕版已存到照片"), "字幕版已存到照片", timeout: 20)
-        expect(button(app, "分享"), "燒好之後的分享")
-        // UIUX 改版的詞彙表：「存原片」改「原片儲存到照片」。
-        expect(button(app, "原片儲存到照片"), "燒好之後的原片儲存到照片")
-        sleep(1)
-        shot(app, "regress-05-burned")
-
-        // 5. 完成：從完成頁打開的校對頁，燒好按「完成」直接回完成頁（UIUX 改版）。字幕列變成已校對。
-        button(app, "完成").tap()
+        // 4. 回完成頁。字幕列變成已校對。
+        back.tap()
         let captioned = buttonStarting(app, "字幕：已校對 ")
         expect(captioned, "字幕：已校對 N 句", timeout: 30)
         expect(button(app, "匯出到照片"), "回到完成頁")

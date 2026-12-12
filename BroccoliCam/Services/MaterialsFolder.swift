@@ -22,7 +22,7 @@ enum MaterialsFolder {
         var id: URL { url }
     }
 
-    /// 設定裡「成品另存一份到 iCloud」，預設開。
+    /// 設定裡「成品另存一份」，預設開。
     static var isOn: Bool {
         (UserDefaults.standard.object(forKey: "iCloudMaterials") as? Bool) ?? true
     }

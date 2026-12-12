@@ -682,7 +682,7 @@ Build 編號用 Actions 的 run number，版本號在 `project.yml` 的 `MARKETI
 - **頭不在框裡變紅**：設定「頭不在框裡時變紅」（預設開），框線變紅、畫面外圈一圈紅框。
 - **專注豎屏**：「手機橫放時錄橫式影片」改成預設關（舊的設定只會被關一次）。
 - **素材頁**：主畫面直放時控制列多了「素材」「成就」兩格；設定最上面也有。素材頁放字幕專案和另存的成品。
-- **iCloud**：匯出到照片成功後，另存一份到 iCloud Drive 的「花椰菜相機」資料夾（預設開）。沒有 iCloud 時存在「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」。iCloud 權限只放在 Release（entitlements）。
+- **iCloud**：匯出到照片成功後另存一份（預設開）。程式會先找 iCloud Drive 的「花椰菜相機」資料夾，找不到就存在「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」。目前還沒有 iCloud 權限：用 API 金鑰自動簽章建不了 iCloud 容器（第一次封存失敗：profile 對不上 icloud-container-identifiers），所以先存「檔案」。要開 iCloud Drive：Apple Developer 建容器 iCloud.org.domyweb.broccolicam、App ID 勾 iCloud（CloudKit／iCloud Documents）並指定容器，再加 entitlements。
 - **燒好字幕不直接匯出**：從完成頁進校對頁時，底下只剩「校對好了，回去匯出」，回完成頁再決定要不要匯出。
 - **成就**：10 個成就（錄影次數、連續天數、第一次字幕／剪一剪／補錄／匯出等），解鎖時畫面上方跳一下。
 - **TestFlight**：任何分支的 commit 訊息含 `[testflight]` 就自動編譯上傳（ios.yml）；main 和手動照舊。

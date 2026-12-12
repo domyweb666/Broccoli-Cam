@@ -50,11 +50,9 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
-      # iCloud（素材頁的成品另存）只放在 Release：TestFlight 封存時自動簽章會幫 App ID 開 iCloud；
-      # 模擬器跑測試（Debug）不帶，免得沒有開發者團隊時簽不了。
-      configs:
-        Release:
-          CODE_SIGN_ENTITLEMENTS: BroccoliCam/BroccoliCam.entitlements
+      # iCloud Drive 要先在 Apple Developer 建好容器 iCloud.org.domyweb.broccolicam、App ID 打開 iCloud，
+      # 再加 entitlements（CODE_SIGN_ENTITLEMENTS）。用 API 金鑰自動簽章建不了容器，加了封存會失敗。
+      # 沒有 iCloud 時素材頁的成品存在「檔案」App 看得到的文件夾。
   # 單元測試。下面 scheme 裡只勾了 test，跑測試（xcodebuild test）才會編；
   # build 和 archive 不會帶到它，CI 的編譯檢查和上傳 TestFlight 照舊只編 App。
   BroccoliCamTests:

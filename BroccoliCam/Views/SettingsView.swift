@@ -94,11 +94,11 @@ struct SettingsView: View {
             } label: {
                 Label("成就", systemImage: "trophy")
             }
-            Toggle("成品另存一份到 iCloud", isOn: $settings.iCloudMaterials)
+            Toggle("成品另存一份", isOn: $settings.iCloudMaterials)
         } header: {
             Text("素材與成就")
         } footer: {
-            Text("匯出到照片的成品，會在 iCloud Drive 的「花椰菜相機」資料夾另外存一份，換手機也找得到。")
+            Text("匯出到照片的成品，會另外存一份到「檔案」App 的「花椰菜相機」資料夾；iCloud Drive 開通之後改存那裡。")
         }
     }
 
