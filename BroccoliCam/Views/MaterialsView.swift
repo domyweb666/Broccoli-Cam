@@ -428,8 +428,7 @@ private struct MaterialsTileView: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .overlay(alignment: .topLeading) { specBadge }
-                .overlay(alignment: .topTrailing) { editingBadge }
+                .overlay(alignment: .top) { topBadges }
                 .overlay(alignment: .bottomTrailing) { durationBadge }
                 .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
@@ -454,18 +453,28 @@ private struct MaterialsTileView: View {
         }
     }
 
+    /// 左上規格、右上「編輯中」排在同一排：格子窄時規格字先縮小、再不夠才截斷，不會被「編輯中」蓋住。
+    private var topBadges: some View {
+        HStack(alignment: .top, spacing: 4) {
+            specBadge
+            Spacer(minLength: 0)
+            editingBadge
+        }
+        .padding(5)
+        .accessibilityHidden(true)
+    }
+
     @ViewBuilder private var specBadge: some View {
         if let spec {
             Text(spec)
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
+                .truncationMode(.tail)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 1)
                 .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
-                .padding(5)
-                .accessibilityHidden(true)
         }
     }
 
@@ -474,11 +483,12 @@ private struct MaterialsTileView: View {
             Text("編輯中")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(AchievementPalette.onAccent)
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Theme.accent, in: Capsule())
-                .padding(5)
-                .accessibilityHidden(true)
+                .layoutPriority(1)
         }
     }
 

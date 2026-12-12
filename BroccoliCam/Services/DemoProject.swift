@@ -302,7 +302,13 @@ struct DemoProjectView: View {
             } else if screenReady, mode == "materials" {
                 NavigationStack { MaterialsView(onCaptionEditing: { _ in }) }
             } else if screenReady, mode == "achievements" {
-                NavigationStack { AchievementsView() }
+                // 跟主畫面打開成就頁一樣有「完成」，導覽列才會在。
+                NavigationStack {
+                    AchievementsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) { Button("完成") {} }
+                        }
+                }
             } else if let recorded {
                 VideoReviewView(video: recorded, checker: checker)
             } else if let projectID {
