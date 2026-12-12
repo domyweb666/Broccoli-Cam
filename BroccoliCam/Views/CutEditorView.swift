@@ -78,10 +78,24 @@ struct CutEditorView: View {
     @State private var previewing = false
     @State private var sendsAudioOut = false
     /// 正在補錄的那句。
-    @State private var patching: CaptionLine?
+    @State private var patching: PatchTarget?
 
     init(projectID: UUID) {
         _model = StateObject(wrappedValue: CutEditorModel(id: projectID))
+    }
+
+    /// 補錄：照錄影設定（鏡像、畫面優化、防抖）和原片的畫質準備好，再打開補錄畫面。
+    private func openPatch(_ line: CaptionLine) {
+        guard patching == nil, !model.isPreparingPatch else { return }
+        let look = PatchFlow.Look(mirrored: settings.mirrorOutput, look: settings.look,
+                                  lookEnabled: settings.lookEnabled, stabilization: settings.stabilization)
+        Task { @MainActor in
+            if let target = await model.patchTarget(for: line, look: look) {
+                patching = target
+            } else {
+                model.show("補錄畫面打不開，再試一次")
+            }
+        }
     }
 
     var body: some View {
@@ -96,9 +110,9 @@ struct CutEditorView: View {
             .fullScreenCover(isPresented: $previewing) {
                 CutPreviewView(project: model.project)
             }
-            .fullScreenCover(item: $patching, onDismiss: { model.returnToForeground() }) { line in
-                PatchRecorderView(sentence: line.scriptText ?? line.text) { recorded in
-                    model.addPatch(from: recorded, for: line)
+            .fullScreenCover(item: $patching, onDismiss: { model.returnToForeground() }) { target in
+                PatchRecorderView(target: target) { recorded in
+                    model.addPatch(from: recorded, for: target)
                 }
             }
             .tint(Theme.accent)
@@ -206,7 +220,7 @@ struct CutEditorView: View {
                         model.saveError = nil
                     }
                 }
-                CutList(model: model, onPatch: { patching = $0 })
+                CutList(model: model, onPatch: openPatch)
                 bottomBar
             }
         }

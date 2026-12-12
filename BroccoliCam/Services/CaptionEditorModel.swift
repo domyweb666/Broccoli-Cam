@@ -101,6 +101,8 @@ final class CaptionEditorModel: ObservableObject {
     @Published private(set) var picked: [UUID] = []
     /// 用上下鍵或燒錄鍵跳句子時加一，清單就算選的是同一句也捲過去。
     @Published private(set) var focusTick = 0
+    /// 清單上要不要列出不燒的句子。改錯字時那些句子礙眼，預設收起來。
+    @Published var showsHidden = false
 
     private let store = CaptionStore.shared
     private var video: CaptionVideo?
@@ -154,10 +156,16 @@ final class CaptionEditorModel: ObservableObject {
 
     /// 還要確認的，照清單上的順序（都在前段，照時間）。
     var pending: [CaptionLine] { project.lines.filter(\.blocksBurning) }
-    /// 清單前段：打開時黃的（確認了也留著），加上之後才變黃的。照時間。
-    var front: [CaptionLine] { project.lines.filter { frontIDs.contains($0.id) || $0.blocksBurning } }
+    /// 清單前段：打開時黃的（確認了也留著），加上之後才變黃的。照時間。不燒的句子收起來時不列。
+    var front: [CaptionLine] { listed.filter { frontIDs.contains($0.id) || $0.blocksBurning } }
     /// 清單後段：其餘照時間。
-    var rest: [CaptionLine] { project.lines.filter { !frontIDs.contains($0.id) && !$0.blocksBurning } }
+    var rest: [CaptionLine] { listed.filter { !frontIDs.contains($0.id) && !$0.blocksBurning } }
+    /// 清單上列得出來的句子：不燒的收起來時就拿掉（上下鍵、連選都照清單走，也跟著跳過）。
+    private var listed: [CaptionLine] { showsHidden ? project.lines : project.lines.filter { !$0.isHidden } }
+    /// 不燒的句子有幾句。
+    var hiddenCount: Int { project.lines.filter(\.isHidden).count }
+    /// 會燒的句子有幾句（清單上方「N 句字幕」）。
+    var shownCount: Int { project.lines.count - hiddenCount }
     /// 清單上由上到下的順序。
     var ordered: [CaptionLine] { front + rest }
     var isPicking: Bool { !picked.isEmpty }

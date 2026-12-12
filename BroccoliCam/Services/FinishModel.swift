@@ -23,8 +23,14 @@ final class FinishModel: ObservableObject {
     }
 
     let video: RecordedVideo
-    /// 這支影片的字幕專案。沒有是 nil。
-    @Published private(set) var project: CaptionProject?
+    /// 這支影片的字幕專案。沒有是 nil。換了之後看補錄還能不能復原（之後又剪過、改過字就不能）。
+    @Published private(set) var project: CaptionProject? {
+        didSet { checkPatchUndo() }
+    }
+    /// 正在準備補錄畫面、或把補錄插進去、復原。
+    @Published private(set) var isPatching = false
+    /// 這次開著完成頁補錄的最後一筆，還能復原。
+    @Published private(set) var patchUndo: PatchSnapshot?
     @Published private(set) var tidy: Tidy = .idle
     /// 正在為一鍵整理、聲音建專案或存檔。
     @Published private(set) var isBusy = false
@@ -66,9 +72,14 @@ final class FinishModel: ObservableObject {
     private var watches = Set<AnyCancellable>()
     /// 預覽多放了處理好的聲音時，兩組 audio mix（聽處理好的／聽原音）。
     private var soundMix: CaptionVideo.SoundMix?
+    /// 補錄剛插好時的片段、句子、剪法。專案之後又變了（剪過、改過字），復原就會蓋掉那些改動，所以不給復原。
+    private var patchAfter: (clips: [CaptionClip], lines: [CaptionLine], cuts: [CaptionCut])?
+    /// 補錄之前「一鍵整理」記下的剪法。補錄會把那份往後挪，復原補錄時換回這一份。
+    private var tidyCutsBeforePatch: [CaptionCut]?
 
-    /// 預覽要不要換：剪法、要燒的字幕、樣式、處理好的聲音檔有變才重做。
+    /// 預覽要不要換：片段（補錄）、剪法、要燒的字幕、樣式、處理好的聲音檔有變才重做。
     private struct PreviewKey: Equatable {
+        let clips: [CaptionClip]
         let cuts: [CaptionCut]
         let lines: [CaptionLine]
         let style: CaptionStyle
@@ -260,7 +271,7 @@ final class FinishModel: ObservableObject {
 
     /// 聲音面板還沒優化時畫的原音波形：有剪法掃剪過的時間軸，沒有就掃原片。
     func loadFreshWave() {
-        guard let current = project, ExportPlan.hasCuts(current) else {
+        guard let current = project, ExportPlan.hasCuts(current) || ExportPlan.hasPatch(current) else {
             let url = video.url
             Task {
                 let asset = AVURLAsset(url: url)
@@ -327,7 +338,9 @@ final class FinishModel: ObservableObject {
                 try await save(current, backup: true)
                 project = current
                 beforeTidy = before
+                tidyCutsBeforePatch = nil
                 tidy = .done
+                AchievementStore.shared.record(.tidy)
                 sound.sync(current)
                 let summary = current.cutSummary
                 if summary.isTooShort {
@@ -440,20 +453,202 @@ final class FinishModel: ObservableObject {
         }
     }
 
+    // MARK: - 補錄
+
+    /// 補好的一處：插在成品的第幾秒、多長、還能不能復原。檢查小卡那一列用。
+    struct PatchInfo: Equatable {
+        let script: String
+        /// 插在哪（成品時間，剪過的話是剪完的時間，和預覽進度條一樣）。
+        let at: Double
+        let length: Double
+        let canUndo: Bool
+    }
+
+    /// 檢查小卡的一處漏講補過了沒。
+    func patchInfo(for script: String) -> PatchInfo? {
+        guard let current = project, let patch = current.patch(for: script) else { return nil }
+        let at: Double = current.editTimeline.outputTime(for: patch.time)
+        return PatchInfo(script: patch.script, at: at, length: patch.length,
+                         canUndo: patchUndo?.patch.lineID == patch.lineID && patchUndo?.patch.file == patch.file)
+    }
+
+    /// 預覽進度條上補錄那幾段（0–1）。預覽播的是原片（還沒換成專案）時是空的。
+    var patchMarks: [ClosedRange<Double>] {
+        guard previewKey != nil, previewLength > 0, let current = project, ExportPlan.hasPatch(current) else { return [] }
+        let timeline: EditTimeline = current.editTimeline
+        return current.patches.compactMap { patch -> ClosedRange<Double>? in
+            let start: Double = timeline.outputTime(for: patch.time) / previewLength
+            let end: Double = timeline.outputTime(for: patch.time + patch.length) / previewLength
+            let low: Double = min(1, max(0, start))
+            let high: Double = min(1, max(0, end))
+            return high > low ? low...high : nil
+        }
+    }
+
+    /// 按了「補錄」：找或建專案；還沒有句子的先對字幕（hold 讓錄完檢查先讓開）；找到那句漏講，準備補錄畫面。
+    /// script 是檢查小卡寫的那句；file、fileTime 是那一處在哪一段影片檔的第幾秒（用來分辨同樣字的句子）。
+    /// 找不到那句或準備不好回 nil，原因寫在 problem。
+    func preparePatch(script: String, file: String?, fileTime: Double, look: PatchFlow.Look,
+                      sources: [CaptionSource], whole: [CaptionSource], style: CaptionStyle, limits: Limits,
+                      hold: @escaping (Bool) -> Void, log: @escaping (String) -> Void) async -> PatchTarget? {
+        guard !isPatching, !isTidying, !isBusy else { return nil }
+        isPatching = true
+        problem = nil
+        player.pause()
+        defer { isPatching = false }
+        var held = false
+        do {
+            let fresh = try await freshProject(sources: sources, whole: whole, style: style)
+            var current: CaptionProject = fresh.0
+            var known: CaptionBridge.Timeline? = fresh.1
+            if current.recognition == nil && current.lines.isEmpty {
+                // 要先有句子才知道漏講的那句在哪。跟一鍵整理同一條路。
+                held = true
+                hold(true)
+                tidyLog = log
+                if let heard = await recognize(current, known: known, limits: limits) {
+                    current = heard
+                    try await save(current, backup: true)
+                }
+                hold(false)
+                held = false
+            }
+            project = current
+            guard !current.lines.isEmpty else {
+                problem = "沒有對到字幕，找不到漏講的那句"
+                return nil
+            }
+            if known == nil { known = try await CaptionBridge.timeline(current) }
+            let offsets: [Double] = known?.offsets ?? []
+            let near: Double? = file.flatMap { current.wholeTime(file: $0, fileTime: fileTime, offsets: offsets) }
+            let ids: [UUID] = current.missingLineIDs(for: script, near: near)
+            guard !ids.isEmpty else {
+                problem = "字幕裡找不到這句漏講，可以到「剪輯」裡補錄"
+                log("補錄：專案裡找不到「\(script)」")
+                return nil
+            }
+            guard let target = await PatchFlow.target(project: current, lineIDs: ids, look: look) else {
+                problem = "補錄畫面打不開，再試一次"
+                return nil
+            }
+            return target
+        } catch {
+            if held { hold(false) }
+            problem = "補錄畫面打不開：\(error.localizedDescription)"
+            log("補錄準備失敗：\(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// 按了「用這段」：插進專案、存檔、記一筆可以復原的。預覽、聲音都換成插好的版本。
+    func usePatch(_ recorded: URL, for target: PatchTarget) {
+        guard !isPatching else { return }
+        isPatching = true
+        problem = nil
+        Task {
+            do {
+                let latest: CaptionProject = try await store.open(target.projectID)
+                let made = try await PatchFlow.insert(recorded: recorded, into: latest, lineIDs: target.lineIDs)
+                do {
+                    try await save(made.project, backup: true)
+                } catch {
+                    PatchFlow.discardFile(of: made.snapshot)
+                    throw error
+                }
+                let patch: CaptionPatch = made.snapshot.patch
+                // 先記好復原要的，再換專案（換專案時會檢查還能不能復原）。
+                patchUndo = made.snapshot
+                patchAfter = (made.project.clips, made.project.lines, made.project.cuts)
+                tidyCutsBeforePatch = beforeTidy?.cuts
+                if let before = beforeTidy {
+                    beforeTidy = (cuts: CaptionProject.shiftedCuts(before.cuts, at: patch.time, by: patch.length),
+                                  sound: before.sound)
+                }
+                project = made.project
+                AchievementStore.shared.record(.patch)
+                sound.sync(made.project)
+                reloadPreview()
+                show("補好了")
+                log("補錄插在 \(patch.time) 秒，長 \(patch.length) 秒")
+            } catch {
+                problem = "補錄沒加進去：\(error.localizedDescription)"
+                log("補錄沒加進去：\(error.localizedDescription)")
+            }
+            isPatching = false
+        }
+    }
+
+    /// 復原最後一次補錄：片段、句子、剪法回到補錄前，補錄那段的檔案收掉。
+    func undoPatch() {
+        guard let snapshot = patchUndo, !isPatching, !isBusy, !isTidying else { return }
+        isPatching = true
+        problem = nil
+        player.pause()
+        Task {
+            do {
+                var current: CaptionProject = try await store.open(snapshot.projectID)
+                current.undoPatch(snapshot)
+                try await save(current, backup: true)
+                patchUndo = nil
+                patchAfter = nil
+                if let cuts = tidyCutsBeforePatch, let before = beforeTidy {
+                    beforeTidy = (cuts: cuts, sound: before.sound)
+                }
+                tidyCutsBeforePatch = nil
+                project = current
+                PatchFlow.discardFile(of: snapshot)
+                sound.sync(current)
+                reloadPreview()
+                show("復原了")
+            } catch {
+                problem = "沒有復原成功：\(error.localizedDescription)"
+            }
+            isPatching = false
+        }
+    }
+
+    /// 補錄畫面關掉了：聲音切回播放，喇叭才有聲音。
+    func patchClosed() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .moviePlayback)
+            try session.setActive(true)
+        } catch {
+            log("補錄後音訊設定失敗：\(error.localizedDescription)")
+        }
+    }
+
+    /// 專案換了：補錄之後又剪過、改過字、整理過，復原就不給了（會把那些改動一起蓋掉）。
+    private func checkPatchUndo() {
+        guard patchUndo != nil else { return }
+        guard let after = patchAfter, let current = project, current.id == patchUndo?.projectID,
+              current.clips == after.clips, current.lines == after.lines, current.cuts == after.cuts else {
+            patchUndo = nil
+            patchAfter = nil
+            tidyCutsBeforePatch = nil
+            return
+        }
+    }
+
     // MARK: - 預覽
 
-    /// 預覽播的是現在的成品：有剪法就是剪過的、要燒字幕就疊上字幕、聲音優化好了就多放處理好的聲音；都沒有就是原片。
+    /// 預覽播的是現在的成品：補錄過就用專案的片段、有剪法就是剪過的、要燒字幕就疊上字幕、
+    /// 聲音優化好了就多放處理好的聲音；都沒有就是原片。
     func reloadPreview() {
         let soundFile: URL? = (project?.sound.isOn ?? false) ? sound.file : nil
         let key: PreviewKey? = project.flatMap { current in
             let lines: [CaptionLine] = ExportPlan.burnsCaptions(current) ? ExportPlan.captionLines(current) : []
             let cuts: [CaptionCut] = ExportPlan.hasCuts(current) ? current.activeCuts : []
-            guard !cuts.isEmpty || !lines.isEmpty || soundFile != nil else { return nil }
-            return PreviewKey(cuts: cuts, lines: lines, style: current.style, sound: soundFile)
+            let patched: Bool = ExportPlan.hasPatch(current)
+            guard patched || !cuts.isEmpty || !lines.isEmpty || soundFile != nil else { return nil }
+            return PreviewKey(clips: patched ? current.clips : [], cuts: cuts, lines: lines,
+                              style: current.style, sound: soundFile)
         }
         guard key != previewKey else { return }
-        // 只換聲音（剪法沒變）時接著原本的位置播，不要跳回開頭。
-        let keepTime: Double? = (key?.cuts ?? []) == (previewKey?.cuts ?? []) ? clock.time : nil
+        // 只換聲音（片段、剪法沒變）時接著原本的位置播，不要跳回開頭。
+        let sameTimeline: Bool = (key?.cuts ?? []) == (previewKey?.cuts ?? [])
+            && (key?.clips ?? []) == (previewKey?.clips ?? [])
+        let keepTime: Double? = sameTimeline ? clock.time : nil
         previewKey = key
         previewTask?.cancel()
         let wasPlaying = isPlaying

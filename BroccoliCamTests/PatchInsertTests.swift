@@ -1,0 +1,150 @@
+import XCTest
+@testable import BroccoliCam
+
+/// 補錄插進專案、復原。完成頁和剪一剪頁共用 CaptionProject.applyPatch，這裡測那一套純計算。
+/// 秒數挑 1/600 秒格子上的值，比較時留一點誤差。
+final class PatchInsertTests: XCTestCase {
+    private let accuracy = 1e-9
+
+    private func line(_ text: String, _ start: Double, _ end: Double,
+                      _ status: CaptionStatus = .matched) -> CaptionLine {
+        CaptionLine(text: text, scriptText: text, heardText: status == .missing ? nil : text,
+                    start: start, end: end, status: status, isHidden: status == .missing)
+    }
+
+    /// 兩段各 5 秒：第一段「開頭」「（漏講）」「接著」，第二段「最後」。第二段有一條剪法。
+    private func sample() -> (project: CaptionProject, missing: CaptionLine) {
+        let missing = line("來開啟語音追蹤", 2.2, 2.8, .missing)
+        var project = CaptionProject(isLandscape: false, duration: 10, clips: [
+            CaptionClip(file: "a.mov", start: nil, end: nil, script: "開頭來開啟語音追蹤接著"),
+            CaptionClip(file: "b.mov", start: 1, end: 6, script: "最後")
+        ])
+        project.lines = [line("開頭", 0.5, 2.0), missing, line("接著", 3.0, 4.5), line("最後", 6, 7)]
+        project.cuts = [CaptionCut(start: 6.5, end: 6.8, reason: .manual, isEnabled: true)]
+        return (project, missing)
+    }
+
+    func testFinishPagePatchPutsClipsAndLinesInPlace() throws {
+        let made = sample()
+        var project = made.project
+        let missing = made.missing
+        let original = project
+        // 檢查小卡記的是「a.mov 的第 2.3 秒」，換成整支影片的時間。
+        let near = project.wholeTime(file: "a.mov", fileTime: 2.3, offsets: [0, 5])
+        XCTAssertEqual(try XCTUnwrap(near), 2.3, accuracy: accuracy)
+        let ids = project.missingLineIDs(for: "來開啟「語音追蹤」", near: near)
+        XCTAssertEqual(ids, [missing.id])
+
+        let snapshot = try XCTUnwrap(project.applyPatch(file: "patch-1.mov", length: 2, for: ids,
+                                                        offsets: [0, 5], durations: [5, 5]))
+        // 插在「開頭」講完（2.0）和「接著」開始（3.0）中間。
+        XCTAssertEqual(snapshot.patch.time, 2.5, accuracy: accuracy)
+        XCTAssertEqual(snapshot.patch.length, 2, accuracy: accuracy)
+
+        // 第一段在 2.5 秒切開，補錄插在中間。
+        XCTAssertEqual(project.clips.map(\.file), ["a.mov", "patch-1.mov", "a.mov", "b.mov"])
+        XCTAssertNil(project.clips[0].start)
+        XCTAssertEqual(try XCTUnwrap(project.clips[0].end), 2.5, accuracy: accuracy)
+        XCTAssertEqual(try XCTUnwrap(project.clips[2].start), 2.5, accuracy: accuracy)
+        XCTAssertNil(project.clips[1].start)
+        XCTAssertEqual(project.clips[3], original.clips[1])
+        XCTAssertEqual(project.originClips, original.clips)
+        XCTAssertTrue(project.isPatched)
+        XCTAssertEqual(project.duration, 12, accuracy: accuracy)
+
+        // 漏講那句變成講了的，落在補錄那段裡；後面的句子和剪法往後挪 2 秒，前面的不動。
+        let patched = try XCTUnwrap(project.lines.first { $0.id == missing.id })
+        XCTAssertEqual(patched.status, .matched)
+        XCTAssertFalse(patched.isHidden)
+        XCTAssertFalse(patched.blocksBurning)
+        XCTAssertEqual(patched.start, 2.6, accuracy: accuracy)
+        XCTAssertEqual(patched.end, 4.4, accuracy: accuracy)
+        let byText = Dictionary(uniqueKeysWithValues: project.lines.map { ($0.text, $0) })
+        XCTAssertEqual(try XCTUnwrap(byText["開頭"]).start, 0.5, accuracy: accuracy)
+        XCTAssertEqual(try XCTUnwrap(byText["接著"]).start, 5.0, accuracy: accuracy)
+        XCTAssertEqual(try XCTUnwrap(byText["接著"]).end, 6.5, accuracy: accuracy)
+        XCTAssertEqual(try XCTUnwrap(byText["最後"]).start, 8, accuracy: accuracy)
+        XCTAssertEqual(project.cuts.count, 1)
+        XCTAssertEqual(project.cuts[0].start, 8.5, accuracy: accuracy)
+        XCTAssertEqual(project.cuts[0].end, 8.8, accuracy: accuracy)
+
+        // 補錄紀錄：檢查小卡用字對得到，匯出一定要重做（不能直接存原片）。
+        XCTAssertEqual(project.patches.count, 1)
+        XCTAssertEqual(project.patch(for: "來開啟「語音追蹤」")?.file, "patch-1.mov")
+        XCTAssertTrue(ExportPlan.hasPatch(project))
+        XCTAssertTrue(project.missingLines.isEmpty)
+    }
+
+    func testUndoGoesBackToBeforePatch() throws {
+        let made = sample()
+        var project = made.project
+        let missing = made.missing
+        let original = project
+        let snapshot = try XCTUnwrap(project.applyPatch(file: "patch-1.mov", length: 2, for: [missing.id],
+                                                        offsets: [0, 5], durations: [5, 5]))
+        project.undoPatch(snapshot)
+        XCTAssertEqual(project.clips, original.clips)
+        XCTAssertNil(project.originClips)
+        XCTAssertEqual(project.lines, original.lines)
+        XCTAssertEqual(project.cuts, original.cuts)
+        XCTAssertEqual(project.duration, original.duration, accuracy: accuracy)
+        XCTAssertTrue(project.patches.isEmpty)
+        XCTAssertFalse(project.isPatched)
+        XCTAssertFalse(ExportPlan.hasPatch(project))
+        XCTAssertNil(project.patch(for: "來開啟語音追蹤"))
+    }
+
+    func testConsecutiveMissingLinesBecomeOnePatch() throws {
+        var project = CaptionProject(isLandscape: false, duration: 10, clips: [
+            CaptionClip(file: "a.mov", start: nil, end: nil, script: "")
+        ])
+        let first = line("輕點角落的波形按鈕", 2.0, 2.5, .missing)
+        let second = line("來開啟語音追蹤", 2.5, 3.0, .missing)
+        project.lines = [line("歡迎使用", 0.2, 1.8), first, second, line("接著讀下去", 4, 5)]
+        // 檢查小卡把連著漏掉的兩行併成一處。
+        let ids = project.missingLineIDs(for: "輕點角落的波形按鈕來開啟語音追蹤", near: nil)
+        XCTAssertEqual(ids, [first.id, second.id])
+
+        let snapshot = try XCTUnwrap(project.applyPatch(file: "patch-2.mov", length: 3, for: ids,
+                                                        offsets: [0], durations: [10]))
+        XCTAssertEqual(project.lines.count, 3)
+        let merged = try XCTUnwrap(project.lines.first { $0.id == first.id })
+        XCTAssertEqual(merged.text, "輕點角落的波形按鈕來開啟語音追蹤")
+        XCTAssertEqual(merged.status, .matched)
+        XCTAssertEqual(snapshot.patch.time, 2.9, accuracy: accuracy)
+        XCTAssertEqual(project.clips.map(\.file), ["a.mov", "patch-2.mov", "a.mov"])
+        // 沒剪、沒聲音、沒字幕，只補錄過也要重做成品，不能直接存原片。
+        XCTAssertTrue(ExportPlan.hasWork(project, captions: true))
+
+        project.undoPatch(snapshot)
+        XCTAssertEqual(project.lines.count, 4)
+        XCTAssertEqual(project.clips.count, 1)
+        XCTAssertFalse(ExportPlan.hasWork(project, captions: true))
+    }
+
+    func testLaterPatchMovesEarlierRecord() throws {
+        let made = sample()
+        var project = made.project
+        let missing = made.missing
+        _ = try XCTUnwrap(project.applyPatch(file: "patch-1.mov", length: 2, for: [missing.id],
+                                             offsets: [0, 5], durations: [5, 5]))
+        // 開頭前面再補一句：已經補好的那段跟著往後挪。
+        let extra = line("大家好", 0, 0.2, .missing)
+        project.lines.insert(extra, at: 0)
+        _ = try XCTUnwrap(project.applyPatch(file: "patch-0.mov", length: 1, for: [extra.id],
+                                             offsets: [0, 2.5, 4.5, 7], durations: [2.5, 2, 2.5, 5]))
+        // 新的一段插在「開頭」前面的 0.25 秒。
+        let moved = try XCTUnwrap(project.patches.first { $0.file == "patch-1.mov" })
+        XCTAssertEqual(moved.time, 3.5, accuracy: accuracy)
+        XCTAssertEqual(try XCTUnwrap(project.patches.first).time, 0.25, accuracy: accuracy)
+        XCTAssertEqual(project.patches.map(\.file), ["patch-0.mov", "patch-1.mov"])
+    }
+
+    func testHiddenLinesDoNotBlockBurning() {
+        var hidden = line("漏講", 1, 2, .missing)
+        XCTAssertTrue(hidden.isHidden)
+        XCTAssertFalse(hidden.blocksBurning)
+        hidden.isHidden = false
+        XCTAssertTrue(hidden.blocksBurning)
+    }
+}

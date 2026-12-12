@@ -53,6 +53,8 @@ final class CutEditorModel: ObservableObject {
     @Published private(set) var noLinesReason: String?
     /// 影片播不出來的訊息。
     @Published private(set) var playerProblem: String?
+    /// 正在準備補錄畫面。
+    @Published private(set) var isPreparingPatch = false
 
     private let store = CaptionStore.shared
     private var video: CaptionVideo?
@@ -414,34 +416,29 @@ final class CutEditorModel: ObservableObject {
         show("改好了")
     }
 
-    /// 補錄好的一段插進影片：放進專案資料夾、切開那一段、後面的句子和剪法往後挪、重開播放器。
-    /// 片段變了，之前的剪法步驟不能再復原，復原紀錄清掉。
-    func addPatch(from recorded: URL, for line: CaptionLine) {
-        guard phase == .ready, !isScanning else { return }
+    /// 打開補錄畫面要的東西（原片的畫質、前後句、原片那一格畫面）。準備不好回 nil。
+    func patchTarget(for line: CaptionLine, look: PatchFlow.Look) async -> PatchTarget? {
+        guard phase == .ready, !isScanning, !isPreparingPatch else { return nil }
+        isPreparingPatch = true
+        defer { isPreparingPatch = false }
         player.pause()
-        let name = "patch-\(Int(Date().timeIntervalSince1970))-\(line.id.uuidString.prefix(6)).mov"
-        let destination = store.url(name, in: id)
+        return await PatchFlow.target(project: project, lineIDs: [line.id], look: look)
+    }
+
+    /// 補錄好的一段插進影片：放進專案資料夾、切開那一段、後面的句子和剪法往後挪、重開播放器。
+    /// 插的做法和完成頁同一套（PatchFlow.insert → CaptionProject.applyPatch）。
+    /// 片段變了，之前的剪法步驟不能再復原，復原紀錄清掉。
+    func addPatch(from recorded: URL, for target: PatchTarget) {
+        guard phase == .ready, !isScanning, target.projectID == id else { return }
+        player.pause()
         Task {
             do {
-                let files = FileManager.default
-                if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
-                do {
-                    try files.moveItem(at: recorded, to: destination)
-                } catch {
-                    try files.copyItem(at: recorded, to: destination)
-                }
-                let length: Double = try await AVURLAsset(url: destination).load(.duration).seconds
-                let timeline = try await CaptionBridge.timeline(project)
-                var next = project
-                let time = next.patchTime(for: line)
-                guard length.isFinite, length > 0.2,
-                      next.insertPatch(file: name, length: length, at: time, for: line.id,
-                                       offsets: timeline.offsets, durations: timeline.durations) else {
-                    throw PatchError.unreadable
-                }
+                let made = try await PatchFlow.insert(recorded: recorded, into: project, lineIDs: target.lineIDs)
+                let time: Double = made.snapshot.patch.time
+                let length: Double = made.snapshot.patch.length
                 undoStack.removeAll()
                 canUndo = false
-                project = next
+                project = made.project
                 dirty = true
                 touched = true
                 saveNow(force: true, backup: true)
@@ -455,12 +452,6 @@ final class CutEditorModel: ObservableObject {
                 show("補錄沒加進去，再試一次")
             }
         }
-    }
-
-    enum PatchError: LocalizedError {
-        case unreadable
-
-        var errorDescription: String? { "補錄的影片讀不到" }
     }
 
     // MARK: - 存檔

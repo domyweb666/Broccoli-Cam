@@ -422,6 +422,9 @@ struct CaptionEditorView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)
                 }
+                if !keyboardUp {
+                    CaptionListHeader(model: model)
+                }
                 CaptionLineList(model: model, keyboardUp: keyboardUp, isLocked: panel == .shift)
             }
         }
@@ -916,6 +919,35 @@ enum CaptionTime {
 }
 
 // MARK: - 句子清單
+
+/// 清單上方一列：左邊「N 句字幕」，右邊「顯示不燒的 N 句」開關。沒有不燒的句子時不放開關。
+private struct CaptionListHeader: View {
+    @ObservedObject var model: CaptionEditorModel
+
+    var body: some View {
+        let hidden: Int = model.hiddenCount
+        HStack(spacing: 8) {
+            Text("\(model.shownCount) 句字幕")
+                .font(.subheadline)
+                .foregroundStyle(CutLook.text72)
+                .monospacedDigit()
+            Spacer(minLength: 8)
+            if hidden > 0 {
+                Toggle(isOn: $model.showsHidden) {
+                    Text("顯示不燒的 \(hidden) 句")
+                        .font(.subheadline)
+                        .foregroundStyle(CutLook.text72)
+                        .monospacedDigit()
+                }
+                .toggleStyle(.switch)
+                .tint(Theme.accent)
+                .fixedSize()
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+    }
+}
 
 /// 要確認的排最前面，其餘照時間。
 private struct CaptionLineList: View {

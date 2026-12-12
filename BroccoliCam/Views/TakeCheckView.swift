@@ -14,6 +14,14 @@ struct TakeCheckCard: View {
     var maxRows: Int = 4
     /// 點了一處：哪一段、從第幾秒（影片檔的秒數）開始聽。
     let onOpen: (TakeCheckEntry, Double) -> Void
+    /// 完成頁才有：漏講那列旁邊的「補錄」。nil 不顯示（主畫面沒有）。
+    var onPatch: ((TakeCheckSummary.Row) -> Void)? = nil
+    /// 補好的那一處：漏講那列換成綠勾「補好了」。
+    var patched: (TakeIssue) -> FinishModel.PatchInfo? = { _ in nil }
+    /// 復原最後一次補錄。
+    var onUndoPatch: (() -> Void)? = nil
+    /// 正在做別的事，補錄、復原先不給按。
+    var patchLocked = false
 
     /// 主畫面上少一列，才不會往上蓋到提詞。
     static let compactRows = 3
@@ -50,6 +58,13 @@ struct TakeCheckCard: View {
             if summary.rows.count > shown {
                 moreRow(summary.rows[shown], count: summary.rows.count - shown)
             }
+            if onPatch != nil, summary.rows.contains(where: { $0.issue.kind == .missing }) {
+                Text("補錄的那段會插在前後兩句中間，剪輯、聲音、字幕都會一起算進去。")
+                    .font(.caption)
+                    .foregroundStyle(CutLook.text60)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 8)
+            }
             status(summary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,13 +73,93 @@ struct TakeCheckCard: View {
         .buttonStyle(.plain)
     }
 
+    @ViewBuilder
     private func issueRow(_ row: TakeCheckSummary.Row) -> some View {
+        if row.issue.kind == .missing, let onPatch {
+            if let info = patched(row.issue) {
+                patchedRow(row, info)
+            } else {
+                HStack(spacing: 8) {
+                    playButton(row)
+                    Button {
+                        onPatch(row)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(Theme.record)
+                                .frame(width: 8, height: 8)
+                            Text("補錄")
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.13))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
+                        .background(Theme.accent, in: Capsule())
+                        .frame(minHeight: Self.rowHeight)
+                        .contentShape(Rectangle())
+                    }
+                    .disabled(patchLocked)
+                    .opacity(patchLocked ? 0.45 : 1)
+                    .accessibilityLabel("補錄")
+                    .accessibilityHint(row.issue.script)
+                }
+            }
+        } else {
+            playButton(row)
+        }
+    }
+
+    private func playButton(_ row: TakeCheckSummary.Row) -> some View {
         Button {
             onOpen(row.entry, row.issue.time)
         } label: {
             TakeIssueLabel(text: row.text, kind: row.issue.kind)
                 .frame(minHeight: Self.rowHeight)
         }
+    }
+
+    /// 補好的一處：綠勾「補好了「…」」，下面小字插在哪、多長，右邊「復原」（只有最後一次補的能復原）。
+    private func patchedRow(_ row: TakeCheckSummary.Row, _ info: FinishModel.PatchInfo) -> some View {
+        let title: String = (row.entry.title.map { $0 + " " } ?? "") + "補好了「\(row.issue.script)」"
+        let detail: String = "插在 \(CutTime.position(info.at))，長 \(String(format: "%.1f", info.length)) 秒"
+        return HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle")
+                .foregroundStyle(Theme.good)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(detail)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(CutLook.text60)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 4)
+            if info.canUndo, let onUndoPatch {
+                Button(action: onUndoPatch) {
+                    Text("復原")
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
+                        .background(CutLook.fill16, in: Capsule())
+                        .frame(minHeight: Self.rowHeight)
+                        .contentShape(Rectangle())
+                }
+                .disabled(patchLocked)
+                .opacity(patchLocked ? 0.45 : 1)
+                .accessibilityLabel("復原這次補錄")
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: Self.rowHeight)
     }
 
     private func moreRow(_ row: TakeCheckSummary.Row, count: Int) -> some View {

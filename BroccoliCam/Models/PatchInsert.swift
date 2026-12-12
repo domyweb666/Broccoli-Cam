@@ -1,11 +1,46 @@
 import Foundation
 
+/// 補錄插進去的一段。存在專案裡，完成頁的檢查小卡寫「補好了」、進度條標出補錄那段都靠它。
+struct CaptionPatch: Codable, Equatable {
+    /// 補的是哪一句（插好之後那句變成講了的）。
+    var lineID: UUID
+    /// 專案資料夾裡的檔名。
+    var file: String
+    /// 插在哪（原時間：還沒剪的整支影片，和 lines 同一個基準）。後面又插了補錄會跟著往後挪。
+    var time: Double
+    /// 補錄那段多長（秒）。
+    var length: Double
+    /// 補錄講的那句（稿子寫的）。
+    var script: String
+}
+
+/// 補錄之前的專案，「復原」退回這一份。只記補錄會動到的欄位，其他（樣式、聲音、要不要字幕）不動。
+struct PatchSnapshot: Equatable {
+    let projectID: UUID
+    /// 這次插進去的那一段。
+    let patch: CaptionPatch
+    let clips: [CaptionClip]
+    let originClips: [CaptionClip]?
+    let lines: [CaptionLine]
+    let cuts: [CaptionCut]
+    let patches: [CaptionPatch]
+    let duration: Double
+    let burnedFile: String?
+    let isBurnStale: Bool
+}
+
 /// 補錄：漏講的句子另外錄一段，插進影片裡它該在的地方。原片不動，改的是專案的片段清單。
 extension CaptionProject {
     /// 漏講的句子（有稿子、沒講到）。照時間排。
     var missingLines: [CaptionLine] {
         lines.filter { $0.status == .missing && !($0.scriptText ?? $0.text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .sorted { $0.start < $1.start }
+    }
+
+    /// 補錄過（片段清單和建專案時不一樣）。
+    var isPatched: Bool {
+        guard let originClips else { return false }
+        return originClips != clips
     }
 
     /// 補錄要插在哪裡（原時間）：前一句講完、和後一句開始的中間，才不會切到別句講到一半。
@@ -22,8 +57,170 @@ extension CaptionProject {
         return min(max(0, time), max(0, duration))
     }
 
+    // MARK: - 找句子
+
+    /// 比字用：只留字和數字，大小寫不分。標點、空白不算。
+    static func patchKey(_ text: String) -> String {
+        var kept = String.UnicodeScalarView()
+        for scalar in text.lowercased().unicodeScalars where CharacterSet.alphanumerics.contains(scalar) {
+            kept.append(scalar)
+        }
+        return String(kept)
+    }
+
+    /// 檢查小卡上的一處漏講，對到專案裡的哪幾句。檢查小卡會把連著漏掉的幾行併成一處，專案裡可能是好幾句。
+    /// script 是檢查小卡寫的那句；near 是大概在整支影片的第幾秒（對不到段落就是 nil，只看字）。
+    /// 找不到回空的。回來的照時間排。
+    func missingLineIDs(for script: String, near time: Double?) -> [UUID] {
+        let key: String = Self.patchKey(script)
+        guard !key.isEmpty else { return [] }
+        let missing: [CaptionLine] = missingLines
+        let seeds: [CaptionLine] = missing.filter { line in
+            let mine: String = Self.patchKey(line.scriptText ?? line.text)
+            return !mine.isEmpty && (key.contains(mine) || mine.contains(key))
+        }
+        guard !seeds.isEmpty else { return [] }
+        let seed: CaptionLine
+        if let time, time.isFinite {
+            seed = seeds.min { abs($0.start - time) < abs($1.start - time) } ?? seeds[0]
+        } else {
+            seed = seeds[0]
+        }
+        let seedKey: String = Self.patchKey(seed.scriptText ?? seed.text)
+        // 這句比檢查小卡寫的還長（或一樣），就是它了。
+        guard key.contains(seedKey), key != seedKey else { return [seed.id] }
+
+        // 往前、往後把連著漏掉、而且字也在這一處裡的句子接起來。
+        let ordered: [CaptionLine] = lines
+            .filter { !($0.scriptText ?? $0.text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .sorted { $0.start < $1.start }
+        guard let here = ordered.firstIndex(where: { $0.id == seed.id }) else { return [seed.id] }
+        func belongs(_ line: CaptionLine) -> Bool {
+            let mine: String = Self.patchKey(line.scriptText ?? line.text)
+            return line.status == .missing && !mine.isEmpty && key.contains(mine)
+        }
+        var first: Int = here
+        while first > 0, belongs(ordered[first - 1]) { first -= 1 }
+        var last: Int = here
+        while last < ordered.count - 1, belongs(ordered[last + 1]) { last += 1 }
+        return ordered[first...last].map(\.id)
+    }
+
+    /// 補錄畫面上寫的前一句、後一句（講了的句子，不是漏講的）。
+    func patchNeighbours(for lineIDs: [UUID]) -> (before: String?, after: String?) {
+        let ids = Set(lineIDs)
+        let chosen: [CaptionLine] = lines.filter { ids.contains($0.id) }
+        guard let start = chosen.map(\.start).min(), let end = chosen.map(\.end).max() else { return (nil, nil) }
+        let spoken: [CaptionLine] = lines
+            .filter { !ids.contains($0.id) && $0.status != .missing
+                && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .sorted { $0.start < $1.start }
+        let before: CaptionLine? = spoken.last { $0.start < start }
+        let after: CaptionLine? = spoken.first { $0.start >= start && $0.start >= end - 0.05 }
+            ?? spoken.first { $0.start >= start }
+        return (before?.text, after?.text)
+    }
+
+    /// 這一處漏講補過了沒：補錄講的那句和檢查小卡寫的對得上。
+    func patch(for script: String) -> CaptionPatch? {
+        let key: String = Self.patchKey(script)
+        guard !key.isEmpty else { return nil }
+        return patches.first { patch in
+            let mine: String = Self.patchKey(patch.script)
+            return !mine.isEmpty && (mine.contains(key) || key.contains(mine))
+        }
+    }
+
+    /// 檢查小卡記的是「哪一段影片檔的第幾秒」，換成整支影片的第幾秒。offsets 是每一段在整支影片裡從哪裡開始。
+    /// 對不到（例如專案是拿接好的整支建的）回 nil。
+    func wholeTime(file: String, fileTime: Double, offsets: [Double]) -> Double? {
+        guard fileTime.isFinite else { return nil }
+        let count: Int = min(clips.count, offsets.count)
+        for index in 0..<count where clips[index].file == file {
+            let start: Double = clips[index].start ?? 0
+            let end: Double = clips[index].end ?? .infinity
+            guard fileTime >= start - 0.5, fileTime <= end + 0.5 else { continue }
+            return offsets[index] + max(0, fileTime - start)
+        }
+        return nil
+    }
+
+    // MARK: - 插進去、復原
+
+    /// 補錄好的一段插進專案：連著漏掉的幾句先併成一句，插在前後兩句中間，後面的句子、剪法、補錄紀錄往後挪，
+    /// 記一筆 CaptionPatch。完成頁和剪一剪頁都走這裡。回來的快照拿來復原；插不進去回 nil，專案不動。
+    @discardableResult
+    mutating func applyPatch(file: String, length: Double, for lineIDs: [UUID],
+                             offsets: [Double], durations: [Double]) -> PatchSnapshot? {
+        guard length.isFinite, length > 0.05, !lineIDs.isEmpty else { return nil }
+        var next: CaptionProject = self
+        guard let lineID = next.mergeMissing(lineIDs),
+              let line = next.lines.first(where: { $0.id == lineID }) else { return nil }
+        let said: String = line.scriptText ?? line.text
+        let time: Double = next.patchTime(for: line)
+        guard next.insertPatch(file: file, length: length, at: time, for: lineID,
+                               offsets: offsets, durations: durations) else { return nil }
+        let record = CaptionPatch(lineID: lineID, file: file, time: time, length: length, script: said)
+        next.patches.append(record)
+        next.patches.sort { $0.time < $1.time }
+        let snapshot = PatchSnapshot(projectID: id, patch: record, clips: clips, originClips: originClips,
+                                     lines: lines, cuts: cuts, patches: patches, duration: duration,
+                                     burnedFile: burnedFile, isBurnStale: isBurnStale)
+        self = next
+        return snapshot
+    }
+
+    /// 復原一次補錄：片段、句子、剪法、長度都回到補錄前。之後又燒過字幕的，那份算舊的。
+    mutating func undoPatch(_ snapshot: PatchSnapshot) {
+        clips = snapshot.clips
+        originClips = snapshot.originClips
+        lines = snapshot.lines
+        cuts = snapshot.cuts
+        patches = snapshot.patches
+        duration = snapshot.duration
+        if burnedFile == snapshot.burnedFile {
+            isBurnStale = snapshot.isBurnStale
+        } else if burnedFile != nil {
+            isBurnStale = true
+        }
+        updatedAt = Date()
+    }
+
+    /// 在 time 插進 length 秒之後，剪法要怎麼挪：後面的往後挪，跨過插入點的只剪到插入點（不剪到補錄的那段）。
+    static func shiftedCuts(_ cuts: [CaptionCut], at time: Double, by length: Double) -> [CaptionCut] {
+        let slack: Double = 0.001
+        var moved: [CaptionCut] = []
+        for var cut in cuts {
+            if cut.start >= time - slack {
+                cut.start += length
+                cut.end += length
+            } else if cut.end > time {
+                cut.end = time
+            }
+            if cut.end - cut.start > 0.01 { moved.append(cut) }
+        }
+        return moved
+    }
+
+    /// 連著漏掉的幾句併成第一句（字接起來、時間拉長），其他的拿掉。回併好的那句；一句都找不到回 nil。
+    mutating func mergeMissing(_ lineIDs: [UUID]) -> UUID? {
+        let ids = Set(lineIDs)
+        let chosen: [CaptionLine] = lines.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }
+        guard var first = chosen.first else { return nil }
+        guard chosen.count > 1 else { return first.id }
+        let joined: String = chosen.map { $0.scriptText ?? $0.text }.joined()
+        first.scriptText = joined
+        first.text = joined
+        first.end = max(first.end, chosen.map(\.end).max() ?? first.end)
+        first.words = chosen.flatMap(\.words)
+        let drop: Set<UUID> = Set(chosen.dropFirst().map(\.id))
+        lines.removeAll { drop.contains($0.id) }
+        if let index = lines.firstIndex(where: { $0.id == first.id }) { lines[index] = first }
+        return first.id
+    }
+
     /// 把補錄的那段插進去。offsets、durations 是現在每一段在整支影片裡從哪裡開始、多長（CaptionBridge.timeline）。
-    /// 插的地方落在某一段中間就把那段切成兩段。後面的句子和剪法往後挪；漏講那句變成講了的。
+    /// 插的地方落在某一段中間就把那段切成兩段。後面的句子、剪法、補錄紀錄往後挪；漏講那句變成講了的。
     /// 找不到那句回 false，專案不動。
     @discardableResult
     mutating func insertPatch(file: String, length: Double, at time: Double, for lineID: UUID,
@@ -75,18 +272,10 @@ extension CaptionProject {
         line.end = max(line.start + 0.3, time + length - min(0.1, length / 4))
         lines[lineIndex] = line
 
-        var moved: [CaptionCut] = []
-        for var cut in cuts {
-            if cut.start >= time - slack {
-                cut.start += length
-                cut.end += length
-            } else if cut.end > time {
-                // 跨過插入點的剪法只剪到插入點，不剪到補錄的那段。
-                cut.end = time
-            }
-            if cut.end - cut.start > 0.01 { moved.append(cut) }
+        cuts = Self.shiftedCuts(cuts, at: time, by: length)
+        for index in patches.indices where patches[index].time >= time - slack {
+            patches[index].time += length
         }
-        cuts = moved
         duration += length
         if burnedFile != nil { isBurnStale = true }
         updatedAt = Date()

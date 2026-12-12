@@ -50,6 +50,13 @@ struct FinishPreview: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.3))
                     Capsule().fill(.white).frame(width: geo.size.width * fraction)
+                    // 補錄插進去的那幾段用藕荷色標出來。
+                    ForEach(Array(model.patchMarks.enumerated()), id: \.offset) { _, mark in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Theme.accent)
+                            .frame(width: max(3, geo.size.width * (mark.upperBound - mark.lowerBound)), height: 8)
+                            .offset(x: geo.size.width * mark.lowerBound)
+                    }
                 }
                 .frame(height: 4)
                 .frame(maxHeight: .infinity)

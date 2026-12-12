@@ -7,6 +7,7 @@ import Foundation
 /// - 字幕：要了字幕（wantsCaptions）、有燒得出來的句子、沒有還沒確認的，才燒。
 ///   整句被剪掉的句子（cutLineIDs）不擋、也不燒。
 /// - 聲音：sound.isOn。
+/// - 補錄：片段清單和原片不一樣（isPatched），成品要用專案的片段接。
 /// 都沒有的話，匯出出來就是原片，完成頁直接存原片、不重壓。
 enum ExportPlan {
     /// 要燒的句子：燒得出來的、照時間排，整句被剪掉的拿掉。時間是原時間，交給 CaptionExporter 自己換成成品時間。
@@ -37,9 +38,15 @@ enum ExportPlan {
         return summary.count > 0 && !summary.isTooShort
     }
 
+    /// 補錄過：片段清單和原片不一樣，預覽、剪輯、聲音、字幕、匯出一律用專案的片段。
+    static func hasPatch(_ project: CaptionProject) -> Bool {
+        project.isPatched
+    }
+
     /// 有沒有任何加工。captions：這次要不要燒字幕（被問過「不加字幕匯出」的是 false）。
+    /// 補錄過也算：原片裡沒有補錄的那段，不能直接存原片。
     static func hasWork(_ project: CaptionProject?, captions: Bool) -> Bool {
         guard let project else { return false }
-        return hasCuts(project) || project.sound.isOn || (captions && burnsCaptions(project))
+        return hasCuts(project) || hasPatch(project) || project.sound.isOn || (captions && burnsCaptions(project))
     }
 }

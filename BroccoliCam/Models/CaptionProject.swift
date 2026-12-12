@@ -91,8 +91,9 @@ struct CaptionLine: Codable, Equatable, Identifiable {
         doubtTime = nil
     }
 
-    /// 還擋著燒錄：要看過的句子，沒確認也沒隱藏。漏講的預設隱藏，但仍要看過一次。
-    var blocksBurning: Bool { status.needsReview && !isConfirmed }
+    /// 還擋著燒錄：要看過的句子，沒確認、也沒設成不燒。不燒的句子燒不上去，不用確認；
+    /// 漏講的預設不燒，所以也不擋（校對頁把不燒的收起來時，才不會卡著一句看不到的）。
+    var blocksBurning: Bool { status.needsReview && !isConfirmed && !isHidden }
     /// 燒了看得到：沒藏起來、真的有字、有時間。平移到片外的會剩零長度，燒了也沒有。
     var isBurnable: Bool {
         !isHidden && end > start && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -400,6 +401,8 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     /// 補錄之前的片段。補錄會把一段切開、插進新錄的一段，完成頁還是要用原本的片段認出這個專案。
     /// 沒補錄過是 nil。
     var originClips: [CaptionClip]?
+    /// 補錄插進去的每一段，照時間排。完成頁的檢查小卡寫「補好了」、進度條標出補錄那段用。沒補錄過是空的。
+    var patches: [CaptionPatch] = []
 
     /// 認專案用的片段：補錄過用補錄前的。
     var matchClips: [CaptionClip] { originClips ?? clips }
@@ -415,7 +418,7 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, updatedAt, isLandscape, duration, clips, lines, style, recognition
         case burnedFile, burnedResolution, isBurnStale, cuts
-        case sound, wantsCaptions, originClips
+        case sound, wantsCaptions, originClips, patches
     }
 }
 
@@ -425,6 +428,7 @@ extension CaptionProject {
     /// 第十四輪以前的欄位照原本的讀法（少了就整份讀不進來，CaptionStore 會改從備份救）。
     /// cuts 是後來加的：舊的 project.json 沒有這一欄就是空的，裡面壞掉的那幾條跳過，不連累整個專案。
     /// 寫檔用系統合成的，所有欄位都會寫。放在 extension 裡，原本逐欄位的 init 才留得住。
+    /// patches 是 12 月第二輪加的（完成頁補錄）：沒有或讀不懂就是空的，補好的片段照樣在 clips 裡。
     /// sound、wantsCaptions 是第十四輪第 4 片加的：sound 沒有或讀不懂就是預設（原音）；
     /// wantsCaptions 沒有的話，有句子就算要字幕（那時只有「加字幕」會對字幕）。
     init(from decoder: Decoder) throws {
@@ -448,7 +452,8 @@ extension CaptionProject {
             cuts: CaptionCut.readList(from: box, forKey: .cuts),
             sound: sound,
             wantsCaptions: wants,
-            originClips: (try? box.decodeIfPresent([CaptionClip].self, forKey: .originClips)) ?? nil
+            originClips: (try? box.decodeIfPresent([CaptionClip].self, forKey: .originClips)) ?? nil,
+            patches: (try? box.decodeIfPresent([CaptionPatch].self, forKey: .patches)) ?? []
         )
     }
 }

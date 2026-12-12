@@ -94,6 +94,8 @@ struct VideoReviewView: View {
     @State private var againAfterExport = false
     /// 要了字幕但還有句子沒確認，按匯出時先問。
     @State private var askBlockedCaptions = false
+    /// 正在補錄的那句（補錄畫面）。
+    @State private var patchTarget: PatchTarget?
 
     /// 存到「檔案」。和存到照片分開算：存到檔案不算「已儲存」，各段照樣留著。
     private enum ExportState: Equatable {
@@ -147,6 +149,11 @@ struct VideoReviewView: View {
             }
             .fullScreenCover(item: $cutTicket, onDismiss: captionClosed) { ticket in
                 CutEditorView(projectID: ticket.id)
+            }
+            .fullScreenCover(item: $patchTarget, onDismiss: { finish.patchClosed() }) { target in
+                PatchRecorderView(target: target) { recorded in
+                    finish.usePatch(recorded, for: target)
+                }
             }
             .fullScreenCover(item: $exportTicket, onDismiss: exportPageClosed) { ticket in
                 ExportView(ticket: ticket,
@@ -282,9 +289,11 @@ struct VideoReviewView: View {
 
     /// 事實數字一行：「1:44・稿子 420 字」，剪過是「1:26・原本 1:44」。
     private var factsText: String {
-        if let project = finish.project, ExportPlan.hasCuts(project) {
+        if let project = finish.project, ExportPlan.hasCuts(project) || ExportPlan.hasPatch(project) {
             let summary = project.cutSummary
-            return "\(CutTime.length(summary.result))・原本 \(CutTime.length(summary.original))"
+            // 補錄過的話專案比原片長，「原本」寫原片的長度。
+            let original: Double = finish.originalLength > 0 ? finish.originalLength : summary.original
+            return "\(CutTime.length(summary.result))・原本 \(CutTime.length(original))"
         }
         guard finish.originalLength > 0 else { return " " }
         let length = CutTime.length(finish.originalLength)
@@ -335,12 +344,42 @@ struct VideoReviewView: View {
         let unscripted: Int = video.isStitched ? max(0, video.takes.count - entries.count) : 0
         if !entries.isEmpty {
             TakeCheckCard(entries: entries, sendsAudioOut: checker.sendsAudioOut,
-                          unscripted: unscripted) { entry, time in
-                guard playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
-                      !isMakingProject, !finish.isTidying else { return }
-                finish.pause()
-                playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues, time: time)
-            }
+                          unscripted: unscripted,
+                          onOpen: { entry, time in
+                              guard playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
+                                    patchTarget == nil, !isMakingProject, !finish.isTidying,
+                                    !finish.isPatching else { return }
+                              finish.pause()
+                              playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues,
+                                                      time: time)
+                          },
+                          onPatch: startPatch,
+                          patched: { issue in finish.patchInfo(for: issue.script) },
+                          onUndoPatch: { finish.undoPatch() },
+                          patchLocked: isListLocked || exportTicket != nil)
+        }
+    }
+
+    /// 補錄：找到那句漏講（沒有專案就照「字幕」「剪輯」的方式建；沒字幕先對），打開補錄畫面。
+    /// 用這段之後插在前後兩句中間，回到這一頁，預覽、剪輯、聲音、字幕、匯出都用插好的版本。
+    private func startPatch(_ row: TakeCheckSummary.Row) {
+        guard patchTarget == nil, playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
+              !isListLocked else { return }
+        let sources = self.sources
+        let camera = self.camera
+        let checker = self.checker
+        let look = PatchFlow.Look(mirrored: settings.mirrorOutput, look: settings.look,
+                                  lookEnabled: settings.lookEnabled, stabilization: settings.stabilization)
+        let file: String = row.entry.url.lastPathComponent
+        Task { @MainActor in
+            let target = await finish.preparePatch(
+                script: row.issue.script, file: file, fileTime: row.issue.time, look: look,
+                sources: sources.parts, whole: sources.whole, style: settings.captionStyle,
+                limits: FinishModel.Limits(portrait: Int(settings.captionCharsPortrait),
+                                           landscape: Int(settings.captionCharsLandscape)),
+                hold: { held in checker.hold(.captions, held) },
+                log: { [weak camera] message in camera?.log(message) })
+            if let target { patchTarget = target }
         }
     }
 
@@ -379,7 +418,7 @@ struct VideoReviewView: View {
 
     /// 正在建專案、整理、存設定、對字幕檔的時候，清單先不給按。
     private var isListLocked: Bool {
-        isMakingProject || finish.isBusy || finish.isTidying || subtitleState == .working
+        isMakingProject || finish.isBusy || finish.isTidying || finish.isPatching || subtitleState == .working
     }
 
     private var processList: some View {
@@ -468,8 +507,8 @@ struct VideoReviewView: View {
     }
 
     private func openProject(forCut: Bool) {
-        guard !isMakingProject, captionTicket == nil, cutTicket == nil, exportTicket == nil,
-              !finish.isTidying else { return }
+        guard !isMakingProject, captionTicket == nil, cutTicket == nil, exportTicket == nil, patchTarget == nil,
+              !finish.isTidying, !finish.isPatching else { return }
         isMakingProject = true
         isMakingCut = forCut
         captionProblem = nil
@@ -532,7 +571,7 @@ struct VideoReviewView: View {
 
     private var primaryButton: some View {
         CaptionWideButton(title: "匯出到照片", icon: "photo", prominent: true, action: startExport)
-            .disabled(isMakingProject || finish.isBusy || finish.isTidying || saveState == .saving)
+            .disabled(isMakingProject || finish.isBusy || finish.isTidying || finish.isPatching || saveState == .saving)
     }
 
     private var blockedTitle: String {
@@ -541,7 +580,7 @@ struct VideoReviewView: View {
     }
 
     private func startExport() {
-        guard exportTicket == nil, !isMakingProject, !finish.isTidying, !finish.isBusy else { return }
+        guard exportTicket == nil, !isMakingProject, !finish.isTidying, !finish.isBusy, !finish.isPatching else { return }
         if let project = finish.project, ExportPlan.captionsBlocked(project) {
             askBlockedCaptions = true
             return
@@ -654,7 +693,7 @@ struct VideoReviewView: View {
         }
         .buttonStyle(.plain)
         // 正在複製到照片、或正在連進字幕專案、整理，這時候丟掉會兩頭空。
-        .disabled(saveState == .saving || isMakingProject || finish.isTidying || finish.isBusy)
+        .disabled(saveState == .saving || isMakingProject || finish.isTidying || finish.isBusy || finish.isPatching)
     }
 
     private func appeared() {
