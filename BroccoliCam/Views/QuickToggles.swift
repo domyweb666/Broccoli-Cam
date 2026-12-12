@@ -15,8 +15,12 @@ struct QuickToggles: View {
     /// 跟讀鈕的樣子（在跟、跟丟、沒權限、關著）。
     let voice: VoiceState
     let angle: Double
-    /// 每一顆圓鈕的邊長，至少 44。
+    /// 每一顆圓鈕的邊長，至少 44（compact 的頂排是 36，點擊範圍外擴到 44）。
     let side: CGFloat
+    /// 直放新版面（12 月改版）：排成一橫排、不寫短字，放在膠囊列旁邊或預覽下緣。
+    var compact: Bool = false
+    /// compact 時關著的圓鈕底色，跟旁邊的膠囊同一個底。
+    var chipFill: Color = .clear
     let onVoice: () -> Void
     let onLook: () -> Void
 
@@ -48,25 +52,38 @@ struct QuickToggles: View {
     }
 
     private var kit: ToggleKit {
-        ToggleKit(settings: settings, camera: camera, isBusy: isBusy, angle: angle, side: side)
+        ToggleKit(settings: settings, camera: camera, isBusy: isBusy, angle: angle, side: side,
+                  captions: !compact, offFill: compact ? chipFill : .clear)
     }
 
     var body: some View {
-        VStack(spacing: 4) {
-            if showsVoice {
-                kit.voice(voice, action: onVoice)
+        if compact {
+            // 一橫排、各自有底，不另外墊一整條底色（設計稿第一列 B、A）。
+            HStack(spacing: 8) {
+                buttons
             }
-            kit.look(onLook)
-            if kit.showsGuide {
-                kit.guide
+        } else {
+            VStack(spacing: 4) {
+                buttons
             }
-            if kit.showsStabilization {
-                kit.stabilization
-            }
+            .padding(3)
+            .background(.black.opacity(isBusy ? 0.18 : 0.35),
+                        in: RoundedRectangle(cornerRadius: side / 2 + 3, style: .continuous))
         }
-        .padding(3)
-        .background(.black.opacity(isBusy ? 0.18 : 0.35),
-                    in: RoundedRectangle(cornerRadius: side / 2 + 3, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        if showsVoice {
+            kit.voice(voice, action: onVoice)
+        }
+        kit.look(onLook)
+        if kit.showsGuide {
+            kit.guide
+        }
+        if kit.showsStabilization {
+            kit.stabilization
+        }
     }
 }
 
@@ -156,6 +173,10 @@ private struct ToggleKit {
     let isBusy: Bool
     let angle: Double
     let side: CGFloat
+    /// 圓鈕底下寫不寫短字。直放新版面的那一排不寫，旁白照樣念。
+    var captions: Bool = true
+    /// 關著時的圓鈕底色（直放新版面跟旁邊膠囊同底）。
+    var offFill: Color = .clear
 
     var showsGuide: Bool {
         settings.showAllQuickToggles
@@ -171,7 +192,7 @@ private struct ToggleKit {
                     label: state.accessibilityLabel, value: "",
                     angle: angle, side: side, dim: isBusy && state != .lost ? 0.6 : 1,
                     tone: state == .lost ? .lost : (state == .noPermission ? .noPermission : .plain),
-                    captionWidth: captionWidth, action: action)
+                    captionWidth: captionWidth, showsCaption: captions, offFill: offFill, action: action)
     }
 
     /// 排法 B 的字：在跟、關著「跟讀」，跟丟「點我重跟」，沒權限「跟讀・沒權限」（30-prototype-spec A4）。
@@ -187,7 +208,8 @@ private struct ToggleKit {
     func look(_ action: @escaping () -> Void) -> some View {
         QuickButton(systemImage: "wand.and.stars", isOn: settings.lookEnabled, caption: "優化",
                     label: "一鍵優化", value: settings.lookEnabled ? "開" : "關",
-                    angle: angle, side: side, dim: isBusy ? 0.25 : 1, action: action)
+                    angle: angle, side: side, dim: isBusy ? 0.25 : 1,
+                    showsCaption: captions, offFill: offFill, action: action)
             .disabled(isBusy)
     }
 
@@ -195,7 +217,8 @@ private struct ToggleKit {
         let settings = self.settings
         return QuickButton(systemImage: guideImage, isOn: settings.guideStyle != .off, caption: "構圖",
                            label: "構圖線", value: settings.guideStyle.label,
-                           angle: angle, side: side, dim: isBusy ? 0.25 : 1) {
+                           angle: angle, side: side, dim: isBusy ? 0.25 : 1,
+                           showsCaption: captions, offFill: offFill) {
             settings.guideStyle = settings.guideStyle.next
         }
         .disabled(isBusy)
@@ -208,7 +231,8 @@ private struct ToggleKit {
         return QuickButton(systemImage: "figure.walk.motion", isOn: current != .off, caption: "防抖",
                            label: "防抖", value: current.label,
                            angle: angle, side: side,
-                           badge: current == .strong ? "強" : nil, dim: isBusy ? 0.25 : 1) {
+                           badge: current == .strong ? "強" : nil, dim: isBusy ? 0.25 : 1,
+                           showsCaption: captions, offFill: offFill) {
             guard !list.isEmpty else { return }
             let index = list.firstIndex(of: current) ?? 0
             settings.stabilization = list[(index + 1) % list.count]
@@ -248,16 +272,26 @@ private struct QuickButton: View {
     var tone: QuickTone = .plain
     /// 短字那一行要比圓鈕寬時給（排法 B 一格有 70 多寬）。
     var captionWidth: CGFloat?
+    /// 直放新版面的那一排只放圓鈕，不寫短字。
+    var showsCaption: Bool = true
+    /// 關著時的圓鈕底色。
+    var offFill: Color = .clear
     let action: () -> Void
 
-    /// 直放時的大小：圓鈕在上、短字在下。
+    /// 直放時的大小：圓鈕在上、短字在下；不寫短字就只有圓鈕。
     private var uprightSize: CGSize {
-        CGSize(width: max(side, captionWidth ?? side), height: side + QuickToggles.captionHeight)
+        guard showsCaption else { return CGSize(width: side, height: side) }
+        return CGSize(width: max(side, captionWidth ?? side), height: side + QuickToggles.captionHeight)
+    }
+
+    /// 圓鈕小於 44 時，點擊範圍往外擴到 44。
+    private var touchInset: CGFloat {
+        min(0, (side - 44) / 2)
     }
 
     private var iconFill: Color {
         switch tone {
-        case .plain: return isOn ? Theme.accent : Color.clear
+        case .plain: return isOn ? Theme.accent : offFill
         case .lost: return Color.black.opacity(0.4)
         case .noPermission: return Color(red: 58 / 255, green: 58 / 255, blue: 60 / 255)
         }
@@ -283,32 +317,45 @@ private struct QuickButton: View {
                        height: sideways ? uprightSize.width : uprightSize.height)
                 .animation(.easeInOut(duration: 0.25), value: angle)
                 .opacity(dim)
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: touchInset))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityValue(value)
     }
 
+    @ViewBuilder
     private var unit: some View {
-        VStack(spacing: QuickToggles.captionGap) {
-            icon
-                .background(iconFill, in: Circle())
-                .overlay {
-                    if tone == .lost {
-                        Circle().strokeBorder(Theme.accent, lineWidth: 2)
-                    }
-                }
-            Text(caption)
-                .font(.caption2.weight(.semibold))
-                // 和圖示一樣設上限，字級放到很大時不會撐破這一條。
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                .foregroundStyle(tone == .lost ? Theme.accent : Color.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(width: uprightSize.width, height: QuickToggles.captionTextHeight)
-                .accessibilityHidden(true)
+        if showsCaption {
+            VStack(spacing: QuickToggles.captionGap) {
+                filledIcon
+                captionText
+            }
+        } else {
+            filledIcon
         }
+    }
+
+    private var filledIcon: some View {
+        icon
+            .background(iconFill, in: Circle())
+            .overlay {
+                if tone == .lost {
+                    Circle().strokeBorder(Theme.accent, lineWidth: 2)
+                }
+            }
+    }
+
+    private var captionText: some View {
+        Text(caption)
+            .font(.caption2.weight(.semibold))
+            // 和圖示一樣設上限，字級放到很大時不會撐破這一條。
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .foregroundStyle(tone == .lost ? Theme.accent : Color.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: uprightSize.width, height: QuickToggles.captionTextHeight)
+            .accessibilityHidden(true)
     }
 
     private var icon: some View {

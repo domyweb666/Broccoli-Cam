@@ -105,6 +105,12 @@ struct SettingsView: View {
     /// 主畫面排法 A／B 兩種都做，多米在真機上切著比。提詞框的位置在主畫面的「調整字框」裡拖。
     private var homeSection: some View {
         Section {
+            // 12 月改版的兩種直放版面，多米真機切著比，預設「畫面和按鈕分開」。橫放不受影響。
+            Picker("相機版面", selection: $settings.cameraLayout) {
+                ForEach(CameraLayout.allCases) { layout in
+                    Text(layout.label).tag(layout)
+                }
+            }
             Picker("主畫面排法", selection: $settings.homeLayout) {
                 ForEach(HomeLayout.allCases) { layout in
                     Text(layout.label).tag(layout)

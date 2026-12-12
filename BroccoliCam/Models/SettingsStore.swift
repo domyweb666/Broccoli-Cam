@@ -176,6 +176,23 @@ enum HomeLayout: String, CaseIterable, Identifiable {
     }
 }
 
+/// 直放時相機主畫面怎麼擺（12 月改版，兩版都做加開關，多米真機比；橫放不受影響）。
+enum CameraLayout: String, CaseIterable, Identifiable {
+    /// B：頂端一排膠囊，中間是預覽卡片，底下實心黑底工具列，預覽上面不疊控制（預設）
+    case separated
+    /// A：預覽貼頂，膠囊列和優化鈕疊在預覽下緣、底下墊一層漸層，工具列在預覽下方
+    case overlay
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .separated: return "畫面和按鈕分開"
+        case .overlay: return "按鈕疊在畫面下緣"
+        }
+    }
+}
+
 /// 分段錄完一段，按「看這段」時怎麼播（研究 21 改善 1 的 A／B，兩版都做加開關）。
 enum SegmentPlayback: String, CaseIterable, Identifiable {
     /// A：決定區上面一張小卡原地播（預設）
@@ -359,6 +376,10 @@ final class SettingsStore: ObservableObject {
 
     /// 主畫面排法，預設 A（工具在字下面）
     @Published var homeLayout: HomeLayout { didSet { defaults.set(homeLayout.rawValue, forKey: "homeLayout") } }
+    /// 直放時的相機版面，預設 B（畫面和按鈕分開）。
+    @Published var cameraLayout: CameraLayout {
+        didSet { defaults.set(cameraLayout.rawValue, forKey: "cameraLayout") }
+    }
     /// 分段「看這段」的樣子，預設 A（原地播）。
     @Published var segmentPlayback: SegmentPlayback {
         didSet { defaults.set(segmentPlayback.rawValue, forKey: "segmentPlayback") }
@@ -453,6 +474,7 @@ final class SettingsStore: ObservableObject {
         remoteBindings = d.data(forKey: "remoteBindings")
             .flatMap { try? JSONDecoder().decode(RemoteBindings.self, from: $0) } ?? .standard
         homeLayout = HomeLayout(rawValue: d.string(forKey: "homeLayout") ?? "") ?? .underPrompt
+        cameraLayout = CameraLayout(rawValue: d.string(forKey: "cameraLayout") ?? "") ?? .separated
         segmentPlayback = SegmentPlayback(rawValue: d.string(forKey: "segmentPlayback") ?? "") ?? .inline
         modeChipStyle = ModeChipStyle(rawValue: d.string(forKey: "modeChipStyle") ?? "") ?? .states
         brandCorners = (d.object(forKey: "brandCorners") as? Bool) ?? false

@@ -19,6 +19,8 @@ struct FramingGuideView: View {
     var corners: Bool = false
     /// 偵測到臉、但頭不在框裡：框變紅，畫面四周也描一圈紅邊提醒。沒偵測到臉照舊不警告。
     var alertsRed: Bool = false
+    /// 除錯層開著時給：橫放時把臉框和頭像框的座標記進除錯 log，真機上查正負號和大小對不對。
+    var onLog: ((String) -> Void)?
 
     /// App 圖示取景框角的奶油色 #F8EAD2（30-prototype-spec 1.5 brandCorner）。
     static let cream = Color(red: 248 / 255, green: 234 / 255, blue: 210 / 255)
@@ -27,6 +29,8 @@ struct FramingGuideView: View {
 
     /// 目前頭像框的寬（佔短邊的比例）。看不到臉時維持上一次的大小。
     @State private var fraction: CGFloat = 0.46
+    /// 上次寫除錯 log 的時間（systemUptime），兩秒寫一次就好。
+    @State private var lastLog: Double = 0
 
     private static let minFraction: CGFloat = 0.26
     private static let maxFraction: CGFloat = 0.68
@@ -35,14 +39,20 @@ struct FramingGuideView: View {
     /// 為了避開聆聽者往下讓，頭的中心最低到這裡；再低構圖就不對了，改成縮小頭像框。
     private static let lowestCenterY: CGFloat = 0.56
 
+    /// 頭像框最寬能畫多寬。橫式畫面的高度短，頭最高只到畫面高度的 62%；
+    /// 頭頂在 topReserve 之下、中心不低於 lowestCenterY，兩個都要成立時頭最高只能這麼高。
+    /// 畫框和跟著臉縮放（follow）都用這個上限，框畫多大、比對就用多大。
+    static func widthLimit(in size: CGSize, topReserve: CGFloat) -> CGFloat {
+        let aspect = FaceDetectionService.headAspect
+        let tallest = max(0, size.height * (lowestCenterY - topReserve) * 2)
+        return min(size.height * 0.62, tallest) / aspect
+    }
+
     /// 頭部輪廓在預覽座標中的位置。臉部比對也用同一個矩形。
     static func headRect(in size: CGSize, fraction: CGFloat, scale: CGFloat, topReserve: CGFloat) -> CGRect {
         let aspect = FaceDetectionService.headAspect
-        // 橫式畫面的高度短，再夾一次才不會超出去。
-        let wanted = min(min(size.width, size.height) * fraction * scale, size.height * 0.62 / aspect)
-        // 頭頂在 topReserve 之下、中心不低於 lowestCenterY，兩個都要成立時頭最高只能這麼高。
-        let tallest = max(0, size.height * (lowestCenterY - topReserve) * 2)
-        let width = min(wanted, tallest / aspect)
+        let wanted = min(size.width, size.height) * fraction * scale
+        let width = min(wanted, widthLimit(in: size, topReserve: topReserve))
         let height = width * aspect
         let midY = max(size.height * centerY, size.height * topReserve + height / 2)
         return CGRect(x: (size.width - width) / 2, y: midY - height / 2, width: width, height: height)
@@ -128,18 +138,47 @@ struct FramingGuideView: View {
     }
 
     /// 把頭像框縮放到現在這顆頭的大小。差不到 6% 就不動，免得一直抖。
+    /// 上限跟畫框用同一個（widthLimit）：橫式畫面畫不下那麼大的框，存的比例也不超過，
+    /// 存的、畫的、拿來比對的才會是同一個框。
     private func follow(in size: CGSize) {
         guard let face = turnedFace(in: size) else { return }
         let side = min(size.width, size.height)
         guard side > 0 else { return }
         let wanted = FaceDetectionService.head(from: face).width / side
-        let next = min(Self.maxFraction, max(Self.minFraction, wanted))
-        if abs(next - fraction) / fraction > 0.06 {
+        let reach: CGFloat = Self.widthLimit(in: size, topReserve: topReserve) / max(side * scale, 1)
+        let upper: CGFloat = min(Self.maxFraction, reach)
+        let lower: CGFloat = min(Self.minFraction, upper)
+        let next = min(upper, max(lower, wanted))
+        if fraction <= 0 || abs(next - fraction) / fraction > 0.06 {
             fraction = next
         }
+        logSideways(face: face, in: size)
+    }
+
+    /// 橫放時兩秒記一次：手機回報的臉（直放座標）、換算後的臉、頭像框、判斷結果。
+    /// 臉框和頭像框如果剛好上下或左右顛倒，就是 turnedFace 的正負號和 rotationEffect 對不上。
+    private func logSideways(face: CGRect, in size: CGSize) {
+        guard angle != 0, let onLog else { return }
+        let now: Double = ProcessInfo.processInfo.systemUptime
+        guard now - lastLog >= 2 else { return }
+        lastLog = now
+        let head = Self.headRect(in: size, fraction: fraction, scale: scale, topReserve: topReserve)
+        let status: FramingStatus = FaceDetectionService.status(face: face, guide: head)
+        let raw: String = faces.faceRect.map { Self.describe($0) } ?? "無"
+        let verdict: String = status == .good ? "對準" : "沒對準"
+        onLog("橫放 \(Int(angle)) 度：原始臉框 \(raw)，換算後 \(Self.describe(face))，"
+              + "頭 \(Self.describe(FaceDetectionService.head(from: face)))，"
+              + "頭像框 \(Self.describe(head))，畫面 \(Int(size.width))×\(Int(size.height))，\(verdict)")
+    }
+
+    private static func describe(_ rect: CGRect) -> String {
+        "(\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))×\(Int(rect.height)))"
     }
 
     /// 臉的位置是用「直放的螢幕」座標回報的。橫放時這個 view 被轉了 90 度，要換算成 view 自己的座標才能比。
+    /// 對過正負號：rotationEffect(+90) 是順時針，view 裡的點 (u, v) 轉完落在外框的 (H - v, u)（H 是外框寬 = size.height），
+    /// 反推 u = y、v = H - x；-90 是逆時針，落在 (v, W - u)（W = size.width），反推 u = W - y、v = x。下面兩條就是這樣來的。
+    /// 真機若還是對不上，打開除錯層看 logSideways 記的座標。
     private func turnedFace(in size: CGSize) -> CGRect? {
         // 模擬器測試用的假臉要用直放的螢幕大小算，跟「不看自己」那邊同一個座標。
         let upright: CGSize = angle == 0 ? size : CGSize(width: size.height, height: size.width)
