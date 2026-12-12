@@ -311,6 +311,10 @@ final class SettingsStore: ObservableObject {
     @Published var bluetoothMic: Bool { didSet { defaults.set(bluetoothMic, forKey: "bluetoothMic") } }
     /// 外接麥是雙聲道時：合成單聲道或錄成立體聲
     @Published var micChannelMode: MicChannelMode { didSet { defaults.set(micChannelMode.rawValue, forKey: "micChannelMode") } }
+    /// 手機麥克風用正面那支、心形指向
+    @Published var frontMic: Bool { didSet { defaults.set(frontMic, forKey: "frontMic") } }
+    /// 消除風聲（iOS 18 以上才有作用）
+    @Published var windNoiseRemoval: Bool { didSet { defaults.set(windNoiseRemoval, forKey: "windNoiseRemoval") } }
     /// 錄完一段自動檢查漏講和講錯的數字
     @Published var takeCheck: Bool { didSet { defaults.set(takeCheck, forKey: "takeCheck") } }
     /// 手機橫放時錄橫式 16:9
@@ -419,6 +423,8 @@ final class SettingsStore: ObservableObject {
         micChoice = d.string(forKey: "micChoice") ?? "auto"
         bluetoothMic = (d.object(forKey: "bluetoothMic") as? Bool) ?? false
         micChannelMode = MicChannelMode(rawValue: d.string(forKey: "micChannelMode") ?? "") ?? .mono
+        frontMic = (d.object(forKey: "frontMic") as? Bool) ?? true
+        windNoiseRemoval = (d.object(forKey: "windNoiseRemoval") as? Bool) ?? true
         takeCheck = (d.object(forKey: "takeCheck") as? Bool) ?? true
         autoLandscape = (d.object(forKey: "autoLandscape") as? Bool) ?? true
         landscapeHintDone = d.bool(forKey: "landscapeHintDone")
@@ -452,7 +458,8 @@ final class SettingsStore: ObservableObject {
     /// 給相機的收音設定。
     var micPreferences: AudioRouter.Preferences {
         AudioRouter.Preferences(choice: MicChoice(storage: micChoice), allowsBluetooth: bluetoothMic,
-                                channelMode: micChannelMode, bluetoothHQ: airPodsMic)
+                                channelMode: micChannelMode, bluetoothHQ: airPodsMic,
+                                frontMic: frontMic, windNoiseRemoval: windNoiseRemoval)
     }
 
     private static func hasText(_ text: String) -> Bool {

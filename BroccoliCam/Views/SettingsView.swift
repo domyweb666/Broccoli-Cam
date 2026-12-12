@@ -253,6 +253,15 @@ struct SettingsView: View {
             if CameraService.supportsBluetoothHQ {
                 Toggle("AirPods 高品質收音", isOn: $settings.airPodsMic)
             }
+            Toggle("手機麥克風收前方", isOn: $settings.frontMic)
+            if #available(iOS 18.0, *) {
+                Toggle("消除風聲", isOn: $settings.windNoiseRemoval)
+            }
+            Button {
+                camera.showMicrophoneModes()
+            } label: {
+                LabeledContent("麥克風模式", value: camera.micRoute.micMode)
+            }
         } header: {
             Text("收音")
         } footer: {
@@ -297,6 +306,17 @@ struct SettingsView: View {
         if settings.micChannelMode == .stereo {
             lines.append("立體聲：兩支發射器各錄在左、右聲道。只有一支發射器時請選合成單聲道，不然只有一邊耳朵有聲音。")
         }
+        if settings.frontMic {
+            lines.append("手機麥克風收前方：用手機正面那支麥克風，收你講話這一側，背後的聲音會小一點。外接麥不受影響。")
+        }
+        if #available(iOS 18.0, *) {
+            if route.windNoise == .unavailable && route.kind != .none {
+                lines.append("消除風聲：現在這支麥克風不支援。")
+            } else if settings.windNoiseRemoval {
+                lines.append("消除風聲：錄的時候就處理掉，錄完拿不回原本的風聲。")
+            }
+        }
+        lines.append("麥克風模式由系統管，按一下會打開系統選單，選了只對花椰菜相機有效。要 iOS 26 以上，有些手機選不了。")
         return lines.joined(separator: "\n")
     }
 
