@@ -9,7 +9,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重做一份新的，舊的示範專案刪掉，測試每次都從「還沒剪」開始。
 enum DemoProject {
-    /// 啟動參數寫的情境。現在只有 cut。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -284,17 +284,26 @@ enum DemoProject {
 
 /// 示範專案的入口畫面：做好就直接顯示剪一剪頁。
 /// finish 顯示完成頁（剛錄完那支），從那裡一鍵整理、匯出；匯出的截圖另外加 -debugPhotoResult ok／denied。
+/// 畫面截圖用的另外三種：home 直接開相機主畫面（不等相機權限，模擬器沒有鏡頭、預覽是黑的），
+/// materials 先做一支示範專案和一支另存的成品再開素材頁，achievements 先記幾次錄影、剪一剪再開成就頁。
 struct DemoProjectView: View {
     let mode: String
     @State private var projectID: UUID?
     @State private var recorded: RecordedVideo?
     @State private var problem: String?
+    @State private var screenReady = false
     @StateObject private var checker = TakeChecker()
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let recorded {
+            if mode == "home" {
+                RecordingView()
+            } else if screenReady, mode == "materials" {
+                NavigationStack { MaterialsView(onCaptionEditing: { _ in }) }
+            } else if screenReady, mode == "achievements" {
+                NavigationStack { AchievementsView() }
+            } else if let recorded {
                 VideoReviewView(video: recorded, checker: checker)
             } else if let projectID {
                 CutEditorView(projectID: projectID)
@@ -309,9 +318,22 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard projectID == nil, recorded == nil, problem == nil else { return }
+            guard mode != "home", !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
             do {
-                if mode == "finish" {
+                if mode == "materials" {
+                    let made = try await DemoProject.makeFinish()
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        MaterialsFolder.keep(made.url) { _ in continuation.resume() }
+                    }
+                    screenReady = true
+                } else if mode == "achievements" {
+                    let store = AchievementStore.shared
+                    for _ in 0..<3 { store.record(.recording) }
+                    store.record(.cut)
+                    store.record(.caption)
+                    store.clearBanner()
+                    screenReady = true
+                } else if mode == "finish" {
                     recorded = try await DemoProject.makeFinish()
                 } else {
                     projectID = try await DemoProject.make()
