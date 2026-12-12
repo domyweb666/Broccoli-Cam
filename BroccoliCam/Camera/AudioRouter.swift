@@ -98,6 +98,22 @@ struct MicPort: Identifiable, Hashable {
     let kind: MicKind
 }
 
+/// 消除風聲（iOS 18 起的 AVCaptureDeviceInput.isWindNoiseRemovalEnabled）現在怎樣。
+enum WindNoiseState: Equatable {
+    case on
+    case off
+    /// 系統太舊，或這支麥克風不支援。
+    case unavailable
+
+    var label: String {
+        switch self {
+        case .on: return "開"
+        case .off: return "關"
+        case .unavailable: return "不支援"
+        }
+    }
+}
+
 /// 現在實際的收音狀況，給主畫面、設定頁、除錯層看。
 struct MicRoute: Equatable {
     var name = "—"
@@ -113,6 +129,12 @@ struct MicRoute: Equatable {
     var bluetoothHQ = false
     /// 錄影中才接上、等這段錄完才換過去的那支。
     var waitingFor: String?
+    /// 手機麥克風用的是哪一支、什麼指向，例如「正面・心形指向」。外接麥或讀不到時是 nil。
+    var builtInSource: String?
+    /// 消除風聲現在的狀態。
+    var windNoise: WindNoiseState = .unavailable
+    /// 系統的麥克風模式（使用者在控制中心選的）。
+    var micMode = "—"
 
     /// 藍牙走電話用的通道（HFP），音質只有電話等級。
     var isPhoneQuality: Bool { kind == .bluetooth && !bluetoothHQ }
@@ -129,6 +151,7 @@ struct MicRoute: Equatable {
         guard kind != .none else { return "沒有麥克風" }
         let rate = sampleRate > 0 ? String(format: "%.0f kHz", sampleRate / 1000) : "—"
         var text = "\(name)（\(kind.label)，\(inputChannels) 聲道，\(rate)）"
+        if let builtInSource { text += "，\(builtInSource)" }
         if recordsStereo { text += "，錄成立體聲" }
         return text
     }
@@ -145,6 +168,10 @@ final class AudioRouter {
         var channelMode: MicChannelMode = .mono
         /// iOS 26 的 AirPods 高品質收音。
         var bluetoothHQ = false
+        /// 用手機麥克風時，指定正面那支、心形指向（自拍時收講話的人這一側）。關掉就交還系統挑。
+        var frontMic = true
+        /// 消除風聲。這個開關在 CameraService 套到麥克風輸入上，AVAudioSession 管不到。
+        var windNoiseRemoval = true
     }
 
     var preferences = Preferences()
@@ -225,7 +252,82 @@ final class AudioRouter {
             }
         }
         applyChannels()
+        applyBuiltInSource()
         return nil
+    }
+
+    /// 手機麥克風：照設定指定正面那支、心形指向，或交還系統挑。外接麥不動。
+    /// 心形指向對正前方最靈敏、正後方幾乎收不到。手機不支援心形就只指定正面那支。
+    private func applyBuiltInSource() {
+        guard session.currentRoute.inputs.first?.portType == .builtInMic,
+              let builtIn = (session.availableInputs ?? []).first(where: { $0.portType == .builtInMic }) else { return }
+        guard preferences.frontMic else {
+            if builtIn.preferredDataSource != nil {
+                do {
+                    try builtIn.setPreferredDataSource(nil)
+                    onLog?("手機麥克風交還系統挑")
+                } catch {
+                    onLog?("手機麥克風交還系統挑失敗：\(error.localizedDescription)")
+                }
+            }
+            return
+        }
+        guard let front = builtIn.dataSources?.first(where: { $0.orientation == .front }) else {
+            onLog?("找不到正面的手機麥克風：\(Self.describeSources(builtIn))")
+            return
+        }
+        let wantsCardioid = front.supportedPolarPatterns?.contains(.cardioid) ?? false
+        let alreadySet = builtIn.selectedDataSource?.dataSourceID == front.dataSourceID
+            && (!wantsCardioid || front.selectedPolarPattern == .cardioid)
+        guard !alreadySet else { return }
+        do {
+            if wantsCardioid {
+                try front.setPreferredPolarPattern(.cardioid)
+            }
+            try builtIn.setPreferredDataSource(front)
+            onLog?("手機麥克風改用正面\(wantsCardioid ? "、心形指向" : "（不支援心形指向）")")
+        } catch {
+            onLog?("指定正面麥克風失敗：\(error.localizedDescription)")
+        }
+    }
+
+    /// 除錯用：這支手機麥克風有哪幾個方向、各支援哪些指向。
+    private static func describeSources(_ port: AVAudioSessionPortDescription) -> String {
+        let list = (port.dataSources ?? []).map { source -> String in
+            let patterns = (source.supportedPolarPatterns ?? []).map(patternLabel).joined(separator: "／")
+            return "\(orientationLabel(source.orientation))[\(patterns)]"
+        }
+        return list.isEmpty ? "沒有可選的方向" : list.joined(separator: " ")
+    }
+
+    private static func orientationLabel(_ orientation: AVAudioSession.Orientation?) -> String {
+        switch orientation {
+        case .front?: return "正面"
+        case .back?: return "背面"
+        case .top?: return "頂部"
+        case .bottom?: return "底部"
+        case .left?: return "左側"
+        case .right?: return "右側"
+        default: return "未標方向"
+        }
+    }
+
+    private static func patternLabel(_ pattern: AVAudioSession.PolarPattern?) -> String {
+        switch pattern {
+        case .cardioid?: return "心形指向"
+        case .omnidirectional?: return "全指向"
+        case .subcardioid?: return "次心形指向"
+        case .stereo?: return "立體聲"
+        case nil: return "系統預設指向"
+        default: return pattern?.rawValue ?? "未知"
+        }
+    }
+
+    /// 手機麥克風現在實際用的方向與指向。
+    private var builtInSourceText: String? {
+        guard let current = session.currentRoute.inputs.first, current.portType == .builtInMic else { return nil }
+        guard let source = current.selectedDataSource else { return "系統挑的麥克風" }
+        return "\(Self.orientationLabel(source.orientation))・\(Self.patternLabel(source.selectedPolarPattern))"
     }
 
     /// USB、有線麥能給兩聲道就要兩聲道：立體聲要錄左右，合成單聲道也要兩邊都收到才混得起來。
@@ -283,6 +385,7 @@ final class AudioRouter {
         }
         route.bluetoothHQ = bluetoothHQActive
         route.waitingFor = waitingFor
+        route.builtInSource = builtInSourceText
         return route
     }
 }

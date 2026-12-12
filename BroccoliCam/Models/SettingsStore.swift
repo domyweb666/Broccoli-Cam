@@ -159,6 +159,57 @@ enum JumpMode: String, CaseIterable, Identifiable {
     var label: String { self == .paragraph ? "逐段" : "逐行" }
 }
 
+/// 主畫面的工具擺哪裡。兩種都做，多米在真機上切著比；兩種共用同一套狀態和動作，只換擺放。
+enum HomeLayout: String, CaseIterable, Identifiable {
+    /// 排法 A：回開頭、上下一行、試捲、跟讀、字大小、調整字框排成一條，掛在提詞框正下方
+    case underPrompt
+    /// 排法 B：提詞框上面只有把手，工具收成快門上方一排有字的小圓鈕
+    case bottom
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .underPrompt: return "工具在字下面"
+        case .bottom: return "工具在底部"
+        }
+    }
+}
+
+/// 分段錄完一段，按「看這段」時怎麼播（研究 21 改善 1 的 A／B，兩版都做加開關）。
+enum SegmentPlayback: String, CaseIterable, Identifiable {
+    /// A：決定區上面一張小卡原地播（預設）
+    case inline
+    /// B：拉起半頁播，看完收回
+    case sheet
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .inline: return "原地播"
+        case .sheet: return "拉起半頁播"
+        }
+    }
+}
+
+/// 主畫面模式膠囊怎麼寫狀態（研究 21 改善 10 的 A／B，兩版都做加開關，預設 A）。
+enum ModeChipStyle: String, CaseIterable, Identifiable {
+    /// A：一顆膠囊寫兩三個狀態「全稿・有人聽 ⌄」，我的畫面關掉時加一個眼睛劃線
+    case states
+    /// B：膠囊只寫看稿方式「全稿 ⌄」，旁邊一排小圖示表示有人聽、我的畫面關掉、構圖線開著
+    case icons
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .states: return "膠囊寫出狀態"
+        case .icons: return "看稿方式加小圖示"
+        }
+    }
+}
+
 /// 使用者偏好。全部存在 UserDefaults，改了就寫入。
 final class SettingsStore: ObservableObject {
     private let defaults = UserDefaults.standard
@@ -200,6 +251,9 @@ final class SettingsStore: ObservableObject {
     @Published var guideOpacity: Double { didSet { defaults.set(guideOpacity, forKey: "guideOpacity") } }
     /// 頭像框大小倍率 0.7–1.4
     @Published var guideScale: Double { didSet { defaults.set(guideScale, forKey: "guideScale") } }
+    /// 提詞開始後構圖線還留著（濃淡減半），不看自己、畫面暗掉時也留著。
+    /// 關掉就是舊的樣子：頭像框在提詞開始後淡出、不看自己時構圖線跟著畫面一起淡掉。
+    @Published var guideWhileRolling: Bool { didSet { defaults.set(guideWhileRolling, forKey: "guideWhileRolling") } }
 
     /// 錄影倒數秒數：0／3／5／10
     @Published var countdown: Int { didSet { defaults.set(countdown, forKey: "countdown") } }
@@ -240,8 +294,15 @@ final class SettingsStore: ObservableObject {
     @Published var companionPerson: CompanionPerson { didSet { defaults.set(companionPerson.rawValue, forKey: "companionPerson") } }
     /// 聆聽者跟著講話的停頓和音量反應。關掉就是隨機點頭
     @Published var instantReaction: Bool { didSet { defaults.set(instantReaction, forKey: "instantReaction") } }
-    /// 開錄後看不到自己，跑出框才淡回來
+    /// 開錄後看不到自己，跑出框才淡回來。
+    /// 畫面上的開關叫「顯示我的畫面」，意思跟這個值相反（40-decisions #12），用 showSelf 綁。
+    /// 存的值和鍵名照舊，舊使用者的設定不用轉換，也不會顛倒。
     @Published var hideSelf: Bool { didSet { defaults.set(hideSelf, forKey: "hideSelf") } }
+    /// 「顯示我的畫面」開關：開＝錄影中看得到自己＝hideSelf 關。
+    var showSelf: Bool {
+        get { !hideSelf }
+        set { hideSelf = !newValue }
+    }
     /// 用 AirPods 高品質收音（iOS 26 以上才有作用）
     @Published var airPodsMic: Bool { didSet { defaults.set(airPodsMic, forKey: "airPodsMic") } }
     /// 用哪支麥克風：auto（有外接就用外接）、builtin，或指定某一支。格式見 MicChoice。
@@ -250,16 +311,26 @@ final class SettingsStore: ObservableObject {
     @Published var bluetoothMic: Bool { didSet { defaults.set(bluetoothMic, forKey: "bluetoothMic") } }
     /// 外接麥是雙聲道時：合成單聲道或錄成立體聲
     @Published var micChannelMode: MicChannelMode { didSet { defaults.set(micChannelMode.rawValue, forKey: "micChannelMode") } }
+    /// 手機麥克風用正面那支、心形指向
+    @Published var frontMic: Bool { didSet { defaults.set(frontMic, forKey: "frontMic") } }
+    /// 消除風聲（iOS 18 以上才有作用）
+    @Published var windNoiseRemoval: Bool { didSet { defaults.set(windNoiseRemoval, forKey: "windNoiseRemoval") } }
     /// 錄完一段自動檢查漏講和講錯的數字
     @Published var takeCheck: Bool { didSet { defaults.set(takeCheck, forKey: "takeCheck") } }
     /// 手機橫放時錄橫式 16:9
     @Published var autoLandscape: Bool { didSet { defaults.set(autoLandscape, forKey: "autoLandscape") } }
+    /// 字幕照實際講的字（以語音為主），稿子只拿來對時間和校正錯字。關掉就照以前用稿子的字
+    @Published var captionsFollowSpeech: Bool { didSet { defaults.set(captionsFollowSpeech, forKey: "captionsFollowSpeech") } }
+    /// 頭沒在頭像框裡時，頭像框和畫面四周變紅
+    @Published var redFrameAlert: Bool { didSet { defaults.set(redFrameAlert, forKey: "redFrameAlert") } }
+    /// 匯出的成品另外存一份到 iCloud Drive 的「花椰菜相機」資料夾
+    @Published var iCloudMaterials: Bool { didSet { defaults.set(iCloudMaterials, forKey: "iCloudMaterials") } }
     /// 使用者已經知道可以橫著拍（橫過來過一次，或點過比例小標）。之前比例小標會多寫一句提示
     @Published var landscapeHintDone: Bool { didSet { defaults.set(landscapeHintDone, forKey: "landscapeHintDone") } }
 
     /// 稿件編輯頁的字級倍率 0.8–1.8
     @Published var scriptTextScale: Double { didSet { defaults.set(scriptTextScale, forKey: "scriptTextScale") } }
-    /// 用空行分段錄。關掉就整篇一鏡到底
+    /// 照使用者插的分段線（`---`）分段錄。關掉就整篇一鏡到底，分段線只當閱讀的分隔（預設關：素材一支，後續剪輯比較方便）
     @Published var segmentedRecording: Bool { didSet { defaults.set(segmentedRecording, forKey: "segmentedRecording") } }
     /// 跳轉一次跳一段或一行
     @Published var jumpMode: JumpMode { didSet { defaults.set(jumpMode.rawValue, forKey: "jumpMode") } }
@@ -286,6 +357,32 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// 主畫面排法，預設 A（工具在字下面）
+    @Published var homeLayout: HomeLayout { didSet { defaults.set(homeLayout.rawValue, forKey: "homeLayout") } }
+    /// 分段「看這段」的樣子，預設 A（原地播）。
+    @Published var segmentPlayback: SegmentPlayback {
+        didSet { defaults.set(segmentPlayback.rawValue, forKey: "segmentPlayback") }
+    }
+    /// 模式膠囊寫法，預設 A（一顆寫狀態）。
+    @Published var modeChipStyle: ModeChipStyle {
+        didSet { defaults.set(modeChipStyle.rawValue, forKey: "modeChipStyle") }
+    }
+    /// 品牌開關：頭像框的虛線橢圓改成 App 圖示那種四角括號（40-decisions #13，預設關）。
+    @Published var brandCorners: Bool { didSet { defaults.set(brandCorners, forKey: "brandCorners") } }
+    /// 直放時提詞框的位置和大小，用預覽區的比例存（0–1），換手機、換尺寸都套得上。nil 是預設位置。
+    /// 橫放不套這個，提詞照舊是貼著鏡頭的一直欄。
+    @Published var promptFrame: CGRect? {
+        didSet {
+            if let promptFrame {
+                let values: [Double] = [promptFrame.minX, promptFrame.minY, promptFrame.width, promptFrame.height]
+                    .map { Double($0) }
+                defaults.set(values, forKey: "promptFrame")
+            } else {
+                defaults.removeObject(forKey: "promptFrame")
+            }
+        }
+    }
+
     @Published var showDebug: Bool { didSet { defaults.set(showDebug, forKey: "showDebug") } }
 
     init() {
@@ -309,6 +406,7 @@ final class SettingsStore: ObservableObject {
         }
         guideOpacity = (d.object(forKey: "guideOpacity") as? Double) ?? 0.85
         guideScale = (d.object(forKey: "guideScale") as? Double) ?? 1.0
+        guideWhileRolling = (d.object(forKey: "guideWhileRolling") as? Bool) ?? true
         countdown = (d.object(forKey: "countdown") as? Int) ?? 3
         speechRate = (d.object(forKey: "speechRate") as? Double) ?? 220
         waitOnPause = (d.object(forKey: "waitOnPause") as? Bool) ?? true
@@ -331,11 +429,21 @@ final class SettingsStore: ObservableObject {
         micChoice = d.string(forKey: "micChoice") ?? "auto"
         bluetoothMic = (d.object(forKey: "bluetoothMic") as? Bool) ?? false
         micChannelMode = MicChannelMode(rawValue: d.string(forKey: "micChannelMode") ?? "") ?? .mono
+        frontMic = (d.object(forKey: "frontMic") as? Bool) ?? true
+        windNoiseRemoval = (d.object(forKey: "windNoiseRemoval") as? Bool) ?? true
         takeCheck = (d.object(forKey: "takeCheck") as? Bool) ?? true
-        autoLandscape = (d.object(forKey: "autoLandscape") as? Bool) ?? true
+        // 12 月改版：專注直式。橫放偵測頭不準，預設一律錄直的；改版前存過的值也收回一次，之後使用者再打開就照他的。
+        if !d.bool(forKey: "portraitFocus1212") {
+            d.set(true, forKey: "portraitFocus1212")
+            d.set(false, forKey: "autoLandscape")
+        }
+        autoLandscape = (d.object(forKey: "autoLandscape") as? Bool) ?? false
+        captionsFollowSpeech = (d.object(forKey: "captionsFollowSpeech") as? Bool) ?? true
+        redFrameAlert = (d.object(forKey: "redFrameAlert") as? Bool) ?? true
+        iCloudMaterials = (d.object(forKey: "iCloudMaterials") as? Bool) ?? true
         landscapeHintDone = d.bool(forKey: "landscapeHintDone")
         scriptTextScale = (d.object(forKey: "scriptTextScale") as? Double) ?? 1.0
-        segmentedRecording = (d.object(forKey: "segmentedRecording") as? Bool) ?? true
+        segmentedRecording = (d.object(forKey: "segmentedRecording") as? Bool) ?? false
         jumpMode = JumpMode(rawValue: d.string(forKey: "jumpMode") ?? "") ?? .paragraph
         stabilization = StabilizationLevel(rawValue: d.string(forKey: "stabilization") ?? "") ?? .off
         look = d.data(forKey: "look").flatMap { try? JSONDecoder().decode(LookParams.self, from: $0) } ?? .neutral
@@ -344,13 +452,28 @@ final class SettingsStore: ObservableObject {
         showAllQuickToggles = (d.object(forKey: "showAllQuickToggles") as? Bool) ?? false
         remoteBindings = d.data(forKey: "remoteBindings")
             .flatMap { try? JSONDecoder().decode(RemoteBindings.self, from: $0) } ?? .standard
+        homeLayout = HomeLayout(rawValue: d.string(forKey: "homeLayout") ?? "") ?? .underPrompt
+        segmentPlayback = SegmentPlayback(rawValue: d.string(forKey: "segmentPlayback") ?? "") ?? .inline
+        modeChipStyle = ModeChipStyle(rawValue: d.string(forKey: "modeChipStyle") ?? "") ?? .states
+        brandCorners = (d.object(forKey: "brandCorners") as? Bool) ?? false
+        promptFrame = SettingsStore.savedFrame(d.array(forKey: "promptFrame"))
         showDebug = (d.object(forKey: "showDebug") as? Bool) ?? false
+    }
+
+    /// 存下來的四個數字（x、y、寬、高）。缺了、或不是 0–1 之間的比例就當沒有，回到預設位置。
+    private static func savedFrame(_ raw: [Any]?) -> CGRect? {
+        guard let values = raw?.compactMap({ ($0 as? NSNumber)?.doubleValue }), values.count == 4 else { return nil }
+        let rect = CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard rect.width > 0, rect.height > 0, unit.insetBy(dx: -0.01, dy: -0.01).contains(rect) else { return nil }
+        return rect
     }
 
     /// 給相機的收音設定。
     var micPreferences: AudioRouter.Preferences {
         AudioRouter.Preferences(choice: MicChoice(storage: micChoice), allowsBluetooth: bluetoothMic,
-                                channelMode: micChannelMode, bluetoothHQ: airPodsMic)
+                                channelMode: micChannelMode, bluetoothHQ: airPodsMic,
+                                frontMic: frontMic, windNoiseRemoval: windNoiseRemoval)
     }
 
     private static func hasText(_ text: String) -> Bool {

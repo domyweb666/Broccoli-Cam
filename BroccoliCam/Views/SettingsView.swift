@@ -9,9 +9,11 @@ struct SettingsView: View {
     var hasTakes = false
     /// 字幕校對頁打開／關掉。
     var onCaptionEditing: (Bool) -> Void = { _ in }
+    /// 要打開「上次沒存的影片」清單（設定頁先收起來，主畫面再打開）。nil 就不列這一項。
+    var onUnsaved: (() -> Void)?
 
     @State private var speechDenied = false
-    /// 想改成的分段設定，等使用者確認要丟掉已錄的段落。
+    /// 想關掉分段錄影，等使用者確認已錄的段落先收起來。
     @State private var wantedSegmented: Bool?
 
     private var fpsOptions: [Int] {
@@ -24,17 +26,24 @@ struct SettingsView: View {
                 .onChange(of: settings.voiceFollow) { _, on in
                     askSpeech(on)
                 }
+                // 研究 21 改善 6：不寫設定路徑，直接給一顆「前往設定」。
                 .alert("沒有語音辨識的權限", isPresented: $speechDenied) {
-                    Button("好") {}
-                } message: {
-                    Text("請到「設定 → 花椰菜相機」打開「語音辨識」，再回來打開這個開關。")
+                    Button("前往設定") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    Button("好", role: .cancel) {}
                 }
-                .alert("已經錄好的段落會刪掉", isPresented: confirmSegmentedShown,
+                // 關掉分段不刪已錄的段落，只是先收起來（RecordingViewModel.applyMode），所以不用紅色按鈕。
+                .alert("已錄的段落先收起來", isPresented: confirmSegmentedShown,
                        presenting: wantedSegmented) { wanted in
-                    Button("刪掉並切換", role: .destructive) {
+                    Button("改成一鏡到底") {
                         settings.segmentedRecording = wanted
                     }
                     Button("取消", role: .cancel) {}
+                } message: { _ in
+                    Text("錄好的段落不會刪掉。再打開分段錄影，就可以接著錄。")
                 }
         }
     }
@@ -57,8 +66,10 @@ struct SettingsView: View {
 
     // 每一區各自一個屬性，整張表寫在一起編譯器會算不完。
     private var form: some View {
-        // 看多少字、有人聽、不看自己、即時反應只放在主畫面的「看多少字」選單，這裡不再重複（QC-0012，回報 #94）。
+        // 看多少字、有人聽、顯示我的畫面、即時反應只放在主畫面的「拍攝模式」選單，這裡不再重複（QC-0012，回報 #94）。
         Form {
+            librarySection
+            homeSection
             guideSection
             promptSection
             voiceSection
@@ -67,6 +78,51 @@ struct SettingsView: View {
             micSection
             subtitleSection
             advancedSection
+        }
+    }
+
+    /// 素材、成就、iCloud：放在最上面，錄好的東西都從這裡找。
+    private var librarySection: some View {
+        Section {
+            NavigationLink {
+                MaterialsView(onCaptionEditing: onCaptionEditing)
+            } label: {
+                Label("素材", systemImage: "square.stack.3d.up")
+            }
+            NavigationLink {
+                AchievementsView()
+            } label: {
+                Label("成就", systemImage: "trophy")
+            }
+            Toggle("成品另存一份", isOn: $settings.iCloudMaterials)
+        } header: {
+            Text("素材與成就")
+        } footer: {
+            Text("匯出到照片的成品，會另外存一份到「檔案」App 的「花椰菜相機」資料夾；iCloud Drive 開通之後改存那裡。")
+        }
+    }
+
+    /// 主畫面排法 A／B 兩種都做，多米在真機上切著比。提詞框的位置在主畫面的「調整字框」裡拖。
+    private var homeSection: some View {
+        Section {
+            Picker("主畫面排法", selection: $settings.homeLayout) {
+                ForEach(HomeLayout.allCases) { layout in
+                    Text(layout.label).tag(layout)
+                }
+            }
+            // 研究 21 改善 10 的 A／B：膠囊寫兩三個狀態，或只寫看稿方式加小圖示。兩版都留，真機切著比。
+            Picker("模式膠囊", selection: $settings.modeChipStyle) {
+                ForEach(ModeChipStyle.allCases) { style in
+                    Text(style.label).tag(style)
+                }
+            }
+            if settings.promptFrame != nil {
+                Button("提詞框回到預設位置") {
+                    settings.promptFrame = nil
+                }
+            }
+        } header: {
+            Text("主畫面")
         }
     }
 
@@ -81,6 +137,14 @@ struct SettingsView: View {
             if settings.guideStyle == .head {
                 LabeledSlider(title: "頭像框大小", value: $settings.guideScale, range: 0.7...1.4, step: 0.05,
                               display: Self.percent(settings.guideScale))
+                // 品牌外觀二選一（40-decisions #13）：虛線橢圓或 App 圖示那種四角括號，多米真機切著比。
+                Toggle("頭像框角括號", isOn: $settings.brandCorners)
+                // 偵測到臉、但頭不在框裡：框和畫面四周變紅。沒偵測到臉照舊不警告。
+                Toggle("頭不在框裡時變紅", isOn: $settings.redFrameAlert)
+            }
+            // 主畫面的模式選單也有同一個開關，兩邊綁同一個值。
+            if settings.guideStyle != .off {
+                Toggle("錄影中保留構圖線", isOn: $settings.guideWhileRolling)
             }
             // 主畫面預設只放語音跟隨和一鍵優化，要的人自己打開（回報 #87）。
             Toggle("主畫面也放構圖和防抖鍵", isOn: $settings.showAllQuickToggles)
@@ -91,6 +155,7 @@ struct SettingsView: View {
 
     private var promptSection: some View {
         Section {
+            // 主畫面的提詞框調整面板、排法 A 的「大小」鍵也調這個值。
             LabeledSlider(title: "文字大小", value: $settings.fontSize, range: 16...48, step: 1,
                           display: "\(Int(settings.fontSize))")
             LabeledSlider(title: "速度", value: $settings.speed, range: 8...120, step: 2,
@@ -101,7 +166,16 @@ struct SettingsView: View {
                           display: "\(Int(settings.speechRate)) 字／分")
             Toggle("開始錄影時自動開始提詞", isOn: $settings.autoStartPrompter)
             Toggle("停頓時提詞等我", isOn: $settings.waitOnPause)
+            // 照稿子裡的分段線一段一段錄；關著是一鏡到底（預設）。字太長會折成兩行，只寫四個字。
             Toggle("分段錄影", isOn: segmentedBinding)
+            if settings.segmentedRecording {
+                // 研究 21 改善 1 的 A／B：剛錄完的一段在決定區原地播，或拉起半頁播。兩版都留，真機切著比。
+                Picker("看這段的樣子", selection: $settings.segmentPlayback) {
+                    ForEach(SegmentPlayback.allCases) { style in
+                        Text(style.label).tag(style)
+                    }
+                }
+            }
             NavigationLink("藍牙控制") {
                 RemoteSettingsView()
             }
@@ -164,6 +238,23 @@ struct SettingsView: View {
             Toggle("接片時裁掉每段頭尾的空白", isOn: $settings.trimSilence)
             Toggle("手機橫放時錄橫式影片", isOn: $settings.autoLandscape)
             Toggle("錄完檢查", isOn: $settings.takeCheck)
+            if let onUnsaved {
+                // 沒存的影片、收著的段落、最近丟掉（留 30 天）都在這張清單裡。主畫面只有還有沒存的影片時才有提示條。
+                Button {
+                    onUnsaved()
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text("上次沒存的影片")
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
         } header: {
             Text("錄影")
         }
@@ -185,6 +276,15 @@ struct SettingsView: View {
             }
             if CameraService.supportsBluetoothHQ {
                 Toggle("AirPods 高品質收音", isOn: $settings.airPodsMic)
+            }
+            Toggle("手機麥克風收前方", isOn: $settings.frontMic)
+            if #available(iOS 18.0, *) {
+                Toggle("消除風聲", isOn: $settings.windNoiseRemoval)
+            }
+            Button {
+                camera.showMicrophoneModes()
+            } label: {
+                LabeledContent("麥克風模式", value: camera.micRoute.micMode)
             }
         } header: {
             Text("收音")
@@ -230,6 +330,17 @@ struct SettingsView: View {
         if settings.micChannelMode == .stereo {
             lines.append("立體聲：兩支發射器各錄在左、右聲道。只有一支發射器時請選合成單聲道，不然只有一邊耳朵有聲音。")
         }
+        if settings.frontMic {
+            lines.append("手機麥克風收前方：用手機正面那支麥克風，收你講話這一側，背後的聲音會小一點。外接麥不受影響。")
+        }
+        if #available(iOS 18.0, *) {
+            if route.windNoise == .unavailable && route.kind != .none {
+                lines.append("消除風聲：現在這支麥克風不支援。")
+            } else if settings.windNoiseRemoval {
+                lines.append("消除風聲：錄的時候就處理掉，錄完拿不回原本的風聲。")
+            }
+        }
+        lines.append("麥克風模式由系統管，按一下會打開系統選單，選了只對花椰菜相機有效。要 iOS 26 以上，有些手機選不了。")
         return lines.joined(separator: "\n")
     }
 
@@ -238,6 +349,8 @@ struct SettingsView: View {
             NavigationLink("字幕專案") {
                 CaptionListView(onEditing: onCaptionEditing)
             }
+            // 以語音為主：字照實際講的字，稿子只拿來對時間、校正錯字。多半的句子就不用再一句句確認。
+            Toggle("字幕照我實際講的字", isOn: $settings.captionsFollowSpeech)
             CaptionStylePicker(style: $settings.captionStyle)
                 .padding(.vertical, 8)
             LabeledSlider(title: "直式一行字數", value: $settings.captionCharsPortrait, range: 6...16, step: 1,
@@ -259,12 +372,13 @@ struct SettingsView: View {
         }
     }
 
-    /// 已經錄了幾段的時候，改分段會讓它們全部作廢，先問一次。
+    /// 已經錄了幾段的時候關掉分段，先講一聲它們會收起來，畫面上的分段列才不會像是不見了。
+    /// 打開分段不用問：沒有已錄的段落（一鏡到底時都收著），收著的會自己放回來。
     private var segmentedBinding: Binding<Bool> {
         Binding<Bool>(
             get: { settings.segmentedRecording },
             set: { wanted in
-                if hasTakes {
+                if hasTakes && !wanted {
                     wantedSegmented = wanted
                 } else {
                     settings.segmentedRecording = wanted
@@ -292,13 +406,14 @@ struct SettingsView: View {
         }
     }
 
-    private static func percent(_ value: Double) -> String {
+    /// 模式選單的構圖區也用這個顯示百分比。
+    static func percent(_ value: Double) -> String {
         "\(Int((value * 100).rounded()))%"
     }
 }
 
-/// 構圖線三選一：關、頭像框、九宮格。
-private struct GuidePicker: View {
+/// 構圖線三選一：關、頭像框、九宮格。設定頁和主畫面的模式選單共用。
+struct GuidePicker: View {
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
@@ -384,7 +499,8 @@ private struct GuideThumb: View {
     }
 }
 
-private struct LabeledSlider: View {
+/// 標題、目前的值、滑桿。設定頁和主畫面的模式選單共用。
+struct LabeledSlider: View {
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>

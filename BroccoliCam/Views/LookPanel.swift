@@ -21,6 +21,8 @@ struct LookPanel: View {
     @State private var draft: LookParams?
     /// 正在被手指按住的滑桿（兩隻手指各拉一條也算得清楚）。全部放開才寫回 settings。
     @State private var editingItems: Set<LookItem> = []
+    /// 「已歸零 10 項・復原」「已套用一鍵優化・復原」（研究 21 改善 4）。
+    @State private var undo: UndoNote?
 
     var body: some View {
         VStack(spacing: 8) {
@@ -39,6 +41,7 @@ struct LookPanel: View {
         .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background { panelBackground }
+        .undoToast($undo)
         .contentShape(Rectangle())
         .onDisappear {
             // 拖到一半面板被關掉，收不到放開的事件，拖到的值在這裡存回去。
@@ -120,10 +123,12 @@ struct LookPanel: View {
                 camera.setLookBypassed(on)
             }
 
+            // 回 0 叫「歸零」，回上一步叫「復原」（40-decisions #12）。跟「按住比對」拉開距離，不再貼著 8pt。
             Button(action: reset) {
-                PanelPill(title: "還原", isOn: false)
+                PanelPill(title: "歸零", isOn: false)
             }
             .buttonStyle(.plain)
+            .padding(.leading, 12)
         }
     }
 
@@ -218,12 +223,20 @@ struct LookPanel: View {
             }
             // 拖到一半的值作廢，滑桿改顯示新的結果。
             let dropped: Bool = draft != nil
+            let before: LookParams = shown
+            let wasEnabled: Bool = store.lookEnabled
             draft = nil
             store.look = params
             store.lookEnabled = true
             // 存著的值剛好沒變時 RecordingView 不會再套一次，相機會停在 draft，自己補套。
             if dropped { service.setLook(params, enabled: true) }
             note = Self.noteText(result)
+            // 蓋掉了手調的數值才出復原條；本來全是 0 就沒有東西要找回來。
+            if Self.changedCount(before) > 0, before != params {
+                undo = UndoNote("已套用一鍵優化") {
+                    putBack(before, enabled: wasEnabled)
+                }
+            }
         }
         // 分析到一半相機被打斷的話，不要一直轉圈。
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
@@ -233,21 +246,47 @@ struct LookPanel: View {
         }
     }
 
+    /// 歸零：不先問，直接做，面板裡出「已歸零 N 項・復原」。
     private func reset() {
-        // 分析到一半按還原，那次的結果不要再套上來。
+        // 分析到一半按歸零，那次的結果不要再套上來。
         attempt += 1
         analyzing = false
         camera.cancelOptimize()
-        // 還原不做過場，進行中的也停掉。
+        // 歸零不做過場，進行中的也停掉。
         camera.cancelLookTransition()
-        // 拖到一半的值作廢，滑桿改顯示還原後的值。
+        // 拖到一半的值作廢，滑桿改顯示歸零後的值。
         let dropped: Bool = draft != nil
+        let before: LookParams = draft ?? settings.look
+        let wasEnabled: Bool = settings.lookEnabled
         draft = nil
         settings.look = .neutral
         settings.lookEnabled = false
         // 同上：存著的值沒變的話相機會停在 draft。
         if dropped { camera.setLook(.neutral, enabled: false) }
         note = nil
+        let count: Int = Self.changedCount(before)
+        guard count > 0 || wasEnabled else { return }
+        undo = UndoNote(count > 0 ? "已歸零 \(count) 項" : "已歸零") {
+            putBack(before, enabled: wasEnabled)
+        }
+    }
+
+    /// 復原：放回按之前的數值和開關。
+    private func putBack(_ look: LookParams, enabled: Bool) {
+        attempt += 1
+        analyzing = false
+        camera.cancelOptimize()
+        camera.cancelLookTransition()
+        draft = nil
+        settings.look = look
+        settings.lookEnabled = enabled
+        camera.setLook(look, enabled: enabled)
+        note = nil
+    }
+
+    /// 有幾項不是 0。
+    private static func changedCount(_ look: LookParams) -> Int {
+        LookItem.allCases.filter { look[keyPath: $0.keyPath] != 0 }.count
     }
 
     private static func noteText(_ result: LookResult) -> String? {

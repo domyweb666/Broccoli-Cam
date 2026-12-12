@@ -74,6 +74,18 @@ enum CaptionBridge {
         )
     }
 
+    /// 套了剪法的那一支，「看成品」和匯出用。時間軸是剪完的；字幕照樣給專案裡的（原時間），它自己會換。
+    /// 原時間和成品時間的換算在 prepare 之後從 video.timeline 拿。專案沒有啟用的剪法時，和 makeVideo 做出來的一樣。
+    static func makeEditedVideo(_ project: CaptionProject) -> CaptionVideo {
+        CaptionVideo(
+            clips: project.clips.map { clip in
+                (CaptionStore.shared.url(clip.file, in: project.id), clip.start, clip.end)
+            },
+            isLandscape: project.isLandscape,
+            cuts: project.cuts
+        )
+    }
+
     static func srt(_ project: CaptionProject) -> String {
         SubtitleLines.srt(project.burnLines)
     }

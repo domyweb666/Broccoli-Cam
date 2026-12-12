@@ -16,6 +16,16 @@ enum PhotoSaveError: LocalizedError {
 enum PhotoSaver {
     /// 只要求「加入照片」權限。completion 在主執行緒回呼。
     static func save(videoAt url: URL, completion: @escaping (Result<Void, Error>) -> Void) {
+        #if targetEnvironment(simulator)
+        // 測試用（只在模擬器版）：debugPhotoResult 設 ok 就當存好了、denied 就當沒權限，不碰照片圖庫、不跳權限視窗。
+        // CI 的畫面截圖測試用（匯出好了、存不進照片）。
+        if let fake = UserDefaults.standard.string(forKey: "debugPhotoResult"), fake == "ok" || fake == "denied" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                completion(fake == "ok" ? .success(()) : .failure(PhotoSaveError.denied))
+            }
+            return
+        }
+        #endif
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
                 DispatchQueue.main.async { completion(.failure(PhotoSaveError.denied)) }

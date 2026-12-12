@@ -31,6 +31,8 @@ final class CaptionVideo: @unchecked Sendable {
         let offsets: [Double]
         let durations: [Double]
         let placements: [CaptionFrameMaker.Placement]
+        /// 原時間（還沒剪的整支，字幕句子用的那個）和這條時間軸的時間怎麼換。沒有剪法時 isIdentity。
+        let timeline: EditTimeline
         /// 轉正之後的大小。
         let size: CGSize
         let is4K: Bool
@@ -49,6 +51,10 @@ final class CaptionVideo: @unchecked Sendable {
 
     let isLandscape: Bool
     private let clips: [VideoStitcher.Clip]
+    /// 要套的剪法（只留有啟用的）。空的就是原本那條不剪的路。
+    private let cuts: [CaptionCut]
+    /// 有剪法時，外面給的字幕是原時間，要換成成品時間才能畫。還沒 prepare 不知道怎麼換，先記在這裡。
+    private var rawCaptions: (lines: [CaptionLine], style: CaptionStyle)?
     /// 預覽用的字幕。燒錄用自己的一份，燒到一半改字不會混在一起。
     private let overlay = CaptionOverlay()
     private let lock = NSLock()
@@ -59,9 +65,13 @@ final class CaptionVideo: @unchecked Sendable {
     private var refreshBaseline: CaptionOverlay.State?
     @MainActor private weak var currentItem: AVPlayerItem?
 
-    init(clips: [(url: URL, start: Double?, end: Double?)], isLandscape: Bool) {
+    /// cuts：要剪掉的範圍，時間是接好之後整支影片的秒數。不給就是不剪，和以前一樣。
+    /// 給了之後這個物件的時間軸就是成品的時間軸：duration、播放器的時間都是剪完的；
+    /// update 和燒錄照樣給原時間的字幕，這裡會自己換。
+    init(clips: [(url: URL, start: Double?, end: Double?)], isLandscape: Bool, cuts: [CaptionCut] = []) {
         self.clips = clips.map { VideoStitcher.Clip(url: $0.url, start: $0.start, end: $0.end) }
         self.isLandscape = isLandscape
+        self.cuts = cuts.filter(\.isEnabled)
     }
 
     // MARK: - 準備
@@ -84,6 +94,22 @@ final class CaptionVideo: @unchecked Sendable {
     /// 每一段都是 4K 才算，才給選 4K 輸出。
     var is4K: Bool { current?.is4K ?? false }
 
+    /// 這支有沒有帶剪法。
+    var isEdited: Bool { !cuts.isEmpty }
+    /// 原時間和成品時間的換算、剪掉與留下的範圍。還沒 prepare 是 nil；沒有剪法時 isIdentity。
+    /// 剪完太短被擋下來的話 isTooShort 是 true，這時候整支沒剪。
+    var timeline: EditTimeline? { current?.timeline }
+
+    /// 原時間（字幕句子的時間）→ 這支影片播放器上的時間。還沒 prepare 原樣回傳。
+    func outputTime(for source: Double) -> Double {
+        current?.timeline.outputTime(for: source) ?? source
+    }
+
+    /// 這支影片播放器上的時間 → 原時間。還沒 prepare 原樣回傳。
+    func sourceTime(for output: Double) -> Double {
+        current?.timeline.sourceTime(for: output) ?? output
+    }
+
     /// 輸出的大小。不放大；寬高一律偶數。
     func pixelSize(_ resolution: CaptionResolution) throws -> CGSize {
         let media: Media = try self.media()
@@ -103,7 +129,8 @@ final class CaptionVideo: @unchecked Sendable {
 
     func prepare() async throws {
         if current != nil { return }
-        let built = try await VideoStitcher.composition(clips)
+        // 沒有剪法時，這裡拿到的就是原本 VideoStitcher.composition(clips) 那一份。
+        let built = try await VideoStitcher.composition(clips, cuts: cuts)
         guard let track = try await built.composition.loadTracks(withMediaType: .video).first else {
             throw CaptionVideoError.noVideo
         }
@@ -127,7 +154,14 @@ final class CaptionVideo: @unchecked Sendable {
                 throw CaptionVideoError.noVideo
             }
             let natural: CGSize = try await video.load(.naturalSize)
-            let transform: CGAffineTransform = try await video.load(.preferredTransform)
+            var transform: CGAffineTransform = try await video.load(.preferredTransform)
+            #if targetEnvironment(simulator)
+            // 測試用：模擬器的相機只錄得出橫的，設 debugCaptionPortrait 就把影片當成直拿錄的（和真機直式影片同一種轉法），
+            // 才測得到直式字幕的位置。要重開字幕專案才生效。
+            if UserDefaults.standard.bool(forKey: "debugCaptionPortrait"), transform.isIdentity, natural.width > natural.height {
+                transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: natural.height, ty: 0)
+            }
+            #endif
             let range: CMTimeRange = try await video.load(.timeRange)
             let frameRate: Float = try await video.load(.nominalFrameRate)
             let dataRate: Float = try await video.load(.estimatedDataRate)
@@ -160,16 +194,31 @@ final class CaptionVideo: @unchecked Sendable {
             let same: Bool = Set(rates).count == 1 && (rates[0] == 44100 || rates[0] == 48000)
             audio = Audio(sampleRate: same ? rates[0] : 48000,
                           channels: min(2, max(1, channels)),
-                          canPassThrough: clips.count == 1 && !isTrimmed && isAAC)
+                          // 中間剪過的，壓縮過的聲音在接點切不準，一樣要解開重壓。
+                          canPassThrough: clips.count == 1 && !isTrimmed && isAAC && built.timeline.isIdentity)
         }
         let rounded: Int = fps > 0 ? Int(fps.rounded()) : 30
         let media = Media(composition: built.composition, trackID: track.trackID, duration: duration,
                           offsets: built.offsets, durations: built.durations, placements: placements,
-                          size: size, is4K: is4K, fps: min(120, max(1, rounded)),
+                          timeline: built.timeline, size: size, is4K: is4K, fps: min(120, max(1, rounded)),
                           sourceBitRate: bitRate, audio: audio)
-        lock.withLock {
+        let waiting: (lines: [CaptionLine], style: CaptionStyle)? = lock.withLock {
             // 同時準備兩次的話，留先好的那一份。
             if loaded == nil { loaded = media }
+            return rawCaptions
+        }
+        // prepare 之前就給過字幕的，現在才知道怎麼換時間。
+        if isEdited, let waiting {
+            overlay.set(lines: media.timeline.lines(waiting.lines), style: waiting.style)
+        }
+    }
+
+    /// 要畫的字幕。沒有剪法就是原本那一份；有剪法換成成品時間，還沒 prepare 先不畫。
+    private func placed(_ lines: [CaptionLine], style: CaptionStyle) -> [CaptionLine] {
+        guard isEdited else { return lines }
+        return lock.withLock {
+            rawCaptions = (lines, style)
+            return loaded?.timeline.lines(lines) ?? []
         }
     }
 
@@ -184,6 +233,54 @@ final class CaptionVideo: @unchecked Sendable {
         item.videoComposition = makeVideoComposition(media)
         currentItem = item
         return item
+    }
+
+    /// 聲音面板的預覽：多放一條處理好的聲音軌，用兩組 audio mix 切換聽哪一條（按住聽原音）。
+    struct SoundMix {
+        /// 只聽處理好的那條。
+        let polished: AVAudioMix
+        /// 只聽原音。
+        let original: AVAudioMix
+    }
+
+    /// 跟 playerItem() 一樣，但多一條 sound 檔的聲音軌（從 0 秒開始、長度等於這條時間軸）。
+    /// 時間軸複製一份再加，不動燒錄用的那一份。預設聽處理好的那條。
+    @MainActor
+    func playerItem(sound file: URL) async throws -> (item: AVPlayerItem, mix: SoundMix) {
+        try await prepare()
+        let media: Media = try self.media()
+        guard let copy = media.composition.mutableCopy() as? AVMutableComposition else {
+            throw CaptionVideoError.notPrepared
+        }
+        let originals: [AVAssetTrack] = try await copy.loadTracks(withMediaType: .audio)
+        let source = AVURLAsset(url: file)
+        guard let sound = try await source.loadTracks(withMediaType: .audio).first,
+              let added = copy.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw CaptionVideoError.notPrepared
+        }
+        let range: CMTimeRange = try await sound.load(.timeRange)
+        let length: CMTime = CMTimeMinimum(range.duration, media.duration)
+        try added.insertTimeRange(CMTimeRange(start: range.start, duration: length), of: sound, at: .zero)
+
+        func mix(polished: Float) -> AVAudioMix {
+            let made = AVMutableAudioMix()
+            var parameters: [AVAudioMixInputParameters] = originals.map { track in
+                let one = AVMutableAudioMixInputParameters(track: track)
+                one.setVolume(1 - polished, at: .zero)
+                return one
+            }
+            let mine = AVMutableAudioMixInputParameters(track: added)
+            mine.setVolume(polished, at: .zero)
+            parameters.append(mine)
+            made.inputParameters = parameters
+            return made
+        }
+        let mixes = SoundMix(polished: mix(polished: 1), original: mix(polished: 0))
+        let item = AVPlayerItem(asset: copy)
+        item.videoComposition = makeVideoComposition(media)
+        item.audioMix = mixes.polished
+        currentItem = item
+        return (item, mixes)
     }
 
     private func makeVideoComposition(_ media: Media) -> AVVideoComposition {
@@ -206,8 +303,9 @@ final class CaptionVideo: @unchecked Sendable {
     }
 
     /// 換字幕或樣式。播放中下一格就生效；暫停中停手 0.2 秒後，停著的那一格附近真的變了才重畫。
+    /// lines 一律給原時間的（專案裡存的那樣），有剪法時這裡會換成成品時間。
     func update(lines: [CaptionLine], style: CaptionStyle) {
-        guard let previous = overlay.replace(lines: lines, style: style) else { return }
+        guard let previous = overlay.replace(lines: placed(lines, style: style), style: style) else { return }
         let ticket: Int = lock.withLock {
             if refreshBaseline == nil { refreshBaseline = previous }
             refreshTicket += 1
@@ -225,6 +323,14 @@ final class CaptionVideo: @unchecked Sendable {
             guard due.isLatest else { return }
             self.refresh(since: due.baseline)
         }
+    }
+
+    /// 樣式頁拖字幕時，字幕改由畫面上的一層顯示（才跟得上手指），影片裡先不畫，免得同一句出現兩次。
+    /// 只影響預覽；燒錄用自己的一份字幕，不受影響。
+    @MainActor
+    func setCaptionsHidden(_ hidden: Bool) {
+        guard overlay.setHidden(hidden) else { return }
+        refresh()
     }
 
     /// 停著的時候播放器不會再要新的一格，要換一份新的 videoComposition 才會重畫。
@@ -266,6 +372,17 @@ final class CaptionOverlay: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Entry] = []
     private var style = CaptionStyle()
+    /// 先不畫字幕。句子和樣式照樣更新，打開就是最新的。
+    private var isHidden = false
+
+    /// 有變才回 true。
+    func setHidden(_ hidden: Bool) -> Bool {
+        lock.withLock {
+            guard isHidden != hidden else { return false }
+            isHidden = hidden
+            return true
+        }
+    }
 
     /// 隱藏的、空的不會畫。沒有變化回 false。
     @discardableResult
@@ -306,6 +423,7 @@ final class CaptionOverlay: @unchecked Sendable {
         // 影格時間和句子時間各自四捨五入過，差不到一毫秒算同一刻。
         let time = seconds + 0.0008
         return lock.withLock {
+            guard !isHidden else { return nil }
             guard let entry = entries.last(where: { $0.start <= time && time < $0.end }) else { return nil }
             return (entry.text, style)
         }

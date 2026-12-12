@@ -18,6 +18,8 @@ final class PromptLayout {
         let center: CGFloat
         /// 空行，不拿來當跳轉的目的地。
         let isBlank: Bool
+        /// 這一行是分段線（ScriptSegments.dividerMark）時，線中間要寫的字，例如「第 2 段」。
+        var dividerLabel: String? = nil
     }
 
     /// 每一行的基線都放在同樣的高度。不管的話，整行都是中文的會比夾了英文數字的低 3pt，行距看起來忽大忽小。
@@ -107,11 +109,15 @@ final class PromptLayout {
         let source = text as NSString
         var found: [Line] = []
         var bottom: CGFloat = 0
+        // 一鏡到底時整份稿是一段，第一條分段線之前是第 1 段。
+        var dividers = 0
         let glyphs = NSRange(location: 0, length: manager.numberOfGlyphs)
         manager.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, glyphRange, _ in
             let characters = manager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
-            let content = source.substring(with: characters)
+            let content = source.substring(with: characters).trimmingCharacters(in: .whitespacesAndNewlines)
             let baseline = manager.location(forGlyphAt: glyphRange.location).y
+            let isDivider: Bool = content == ScriptSegments.dividerMark
+            if isDivider { dividers += 1 }
             found.append(Line(
                 start: characters.location,
                 end: characters.location + characters.length,
@@ -120,7 +126,9 @@ final class PromptLayout {
                 height: rect.height,
                 // 中文字大約從基線上方 0.88 到下方 0.12 個字高。
                 center: rect.minY + baseline - fontSize * 0.38,
-                isBlank: content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                // 分段線也不當跳轉的目的地，跳過去會停在一條線上。
+                isBlank: content.isEmpty || isDivider,
+                dividerLabel: isDivider ? "第 \(dividers + 1) 段" : nil
             ))
             bottom = max(bottom, rect.maxY)
         }
@@ -158,6 +166,10 @@ final class PromptLayout {
 
     /// 畫一行，唸過的部分用另一個顏色。origin 是整篇左上角在目前畫布上的位置。
     func draw(_ line: Line, spoken: Int, at origin: CGPoint, in context: CGContext, bounds: CGRect) {
+        if let label = line.dividerLabel {
+            drawDivider(line, label: label, passed: spoken > line.start, at: origin, in: context)
+            return
+        }
         if spoken <= line.start {
             plain.manager.drawGlyphs(forGlyphRange: line.glyphs, at: origin)
             return
@@ -178,6 +190,37 @@ final class PromptLayout {
         context.clip(to: CGRect(x: cut, y: bounds.minY, width: bounds.maxX - cut, height: bounds.height))
         plain.manager.drawGlyphs(forGlyphRange: line.glyphs, at: origin)
         context.restoreGState()
+    }
+
+    /// 分段線：不畫那幾個破折號，改畫一條細橫線，中間一個小膠囊寫「第 N 段」，念到哪一段一眼看得出來。
+    /// 唸過了（語音跟隨變色）線就跟著變綠。
+    private func drawDivider(_ line: Line, label: String, passed: Bool, at origin: CGPoint, in context: CGContext) {
+        UIGraphicsPushContext(context)
+        defer { UIGraphicsPopContext() }
+        let midY: CGFloat = origin.y + line.center
+        let labelFont = UIFont.systemFont(ofSize: max(12, fontSize * 0.5), weight: .semibold)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: labelFont,
+            .foregroundColor: UIColor.white.withAlphaComponent(0.9)
+        ]
+        let size = (label as NSString).size(withAttributes: attributes)
+        let pill = CGRect(x: origin.x + (width - size.width) / 2 - 10, y: midY - size.height / 2 - 3,
+                          width: size.width + 20, height: size.height + 6)
+        let ruleColor: UIColor = passed ? spokenColor : UIColor.white.withAlphaComponent(0.5)
+        ruleColor.setStroke()
+        let rule = UIBezierPath()
+        let inset: CGFloat = 6
+        if pill.minX - 6 > origin.x + inset {
+            rule.move(to: CGPoint(x: origin.x + inset, y: midY))
+            rule.addLine(to: CGPoint(x: pill.minX - 6, y: midY))
+            rule.move(to: CGPoint(x: pill.maxX + 6, y: midY))
+            rule.addLine(to: CGPoint(x: origin.x + width - inset, y: midY))
+        }
+        rule.lineWidth = 1
+        rule.stroke()
+        UIColor.white.withAlphaComponent(0.18).setFill()
+        UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2).fill()
+        (label as NSString).draw(at: CGPoint(x: pill.minX + 10, y: pill.minY + 3), withAttributes: attributes)
     }
 }
 
@@ -438,7 +481,9 @@ final class TeleprompterModel: ObservableObject {
         var lines: [(start: Int, isBlank: Bool)] = []
         var position = 0
         for line in text.components(separatedBy: "\n") {
-            let isBlank = line.trimmingCharacters(in: .whitespaces).isEmpty
+            // 一鏡到底時夾在中間的分段線當成空行：逐段跳轉跳到線後面那一段的字，不會停在線上。
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let isBlank = trimmed.isEmpty || trimmed == ScriptSegments.dividerMark
             lines.append((start: position, isBlank: isBlank))
             position += line.utf16.count + 1
         }

@@ -50,6 +50,10 @@ private struct ScriptEditorContent: View {
     @State private var sync: ScriptEditorSync
     @State private var statsCache = ScriptStatsCache()
     @State private var confirmClear = false
+    /// 「已取代內文・復原」（研究 21 改善 4）。
+    @State private var undo: UndoNote?
+    /// 閱讀狀態：分段線畫成橫線加「第 N 段」。打字時 TextEditor 沒辦法把那一行換成別的樣子，只露出 `---`。
+    @State private var reading = false
 
     @ScaledMetric(relativeTo: .title2) private var baseSize: CGFloat = 22
 
@@ -127,6 +131,17 @@ private struct ScriptEditorContent: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     toolbarButtons
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    if focus == .body {
+                        Spacer()
+                        Button {
+                            insertDivider()
+                        } label: {
+                            Label("插入分段", systemImage: "rectangle.split.1x2")
+                                .labelStyle(.titleAndIcon)
+                        }
+                    }
+                }
             }
             .alert("清空內文？", isPresented: $confirmClear) {
                 Button("清空", role: .destructive) {
@@ -149,7 +164,18 @@ private struct ScriptEditorContent: View {
             Divider()
                 .padding(.horizontal, textInset)
             ScriptSegmentChips(durations: stats.durations, inset: textInset)
-            bodyEditor
+            Group {
+                if reading {
+                    ScriptReadingView(text: text, fontSize: fontSize, inset: textInset) {
+                        // 點一下回到打字。
+                        reading = false
+                        focus = .body
+                    }
+                } else {
+                    bodyEditor
+                }
+            }
+            .undoToast($undo)
             bottomBar
         }
     }
@@ -181,7 +207,7 @@ private struct ScriptEditorContent: View {
     }
 
     private var placeholder: some View {
-        Text("把整篇稿子貼在這裡。\n段落之間空一行，就能一段一段錄，講錯只要重錄那一段。")
+        Text("把整篇稿子貼在這裡。\n想分段，在要切開的地方按鍵盤上方的「插入分段」。空行只是排版，不會切段。")
             .font(.system(size: fontSize))
             .lineSpacing(fontSize * 0.35)
             .foregroundStyle(.secondary)
@@ -195,6 +221,13 @@ private struct ScriptEditorContent: View {
 
     @ViewBuilder
     private var toolbarButtons: some View {
+        Button {
+            focus = nil
+            reading.toggle()
+        } label: {
+            Image(systemName: reading ? "pencil" : "eye")
+        }
+        .accessibilityLabel(reading ? "回到編輯" : "預覽分段")
         if focus != nil {
             Button {
                 focus = nil
@@ -217,8 +250,16 @@ private struct ScriptEditorContent: View {
     @ViewBuilder
     private var menuButtons: some View {
         Button {
+            // 不先問，直接取代，底部出「已取代內文・復原」。
+            // 系統問要不要允許貼上時按了不允許，拿到的是 nil，什麼都不動、也不出提示。
             if let pasted = UIPasteboard.general.string {
+                let old: String = text
                 text = pasted
+                if old != pasted {
+                    undo = UndoNote("已取代內文") {
+                        text = old
+                    }
+                }
             }
         } label: {
             Label("貼上並取代", systemImage: "doc.on.clipboard")
@@ -318,6 +359,22 @@ private struct ScriptEditorContent: View {
     private func changeScale(by delta: Double) {
         let next: Double = ((settings.scriptTextScale + delta) * 10).rounded() / 10
         settings.scriptTextScale = min(max(next, 0.8), 1.8)
+    }
+
+    /// 在游標處插一條分段線。前面不是行首就先換行，後面一定換行，分段線自己佔一整行。
+    /// TextEditor 在 iOS 17 拿不到游標位置，找到背後的 UITextView 直接插；找不到就加在最後面。
+    private func insertDivider() {
+        guard let view = FirstResponder.current() as? UITextView else {
+            let lead: String = text.isEmpty || text.hasSuffix("\n") ? "" : "\n"
+            text += lead + ScriptSegments.dividerText + "\n"
+            return
+        }
+        let source = view.text as NSString
+        let location: Int = min(view.selectedRange.location, source.length)
+        let before: String = location > 0 ? source.substring(with: NSRange(location: location - 1, length: 1)) : "\n"
+        let lead: String = before == "\n" ? "" : "\n"
+        // 走 insertText 才會經過輸入系統，TextEditor 綁的字、復原都會跟上。
+        view.insertText(lead + ScriptSegments.dividerText + "\n")
     }
 
     private func stage() {
@@ -456,5 +513,80 @@ private struct ScriptSegmentChips: View {
             }
             .padding(.vertical, 6)
         }
+    }
+}
+
+/// 閱讀狀態的稿子：各段照原樣（空行、換行都留著），分段線畫成一條橫線，中間一個小膠囊寫「第 N 段」。
+private struct ScriptReadingView: View {
+    let text: String
+    let fontSize: CGFloat
+    let inset: CGFloat
+    let onTap: () -> Void
+
+    var body: some View {
+        let parts: [String] = ScriptSegments.split(text)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                    if parts.count > 1 {
+                        ScriptDividerRow(number: index + 1)
+                    }
+                    Text(part)
+                        .font(.system(size: fontSize))
+                        .lineSpacing(fontSize * 0.35)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, inset)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 一條細橫線，中間一個小膠囊寫「第 N 段」。
+private struct ScriptDividerRow: View {
+    let number: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            line
+            Text("第 \(number) 段")
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.secondary.opacity(0.15), in: Capsule())
+                .fixedSize()
+            line
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var line: some View {
+        Rectangle()
+            .fill(Color.secondary.opacity(0.4))
+            .frame(height: 1)
+    }
+}
+
+/// 找出現在正在打字的那個輸入框。對整個 App 送一個沒有目標的動作，第一個接到的就是它。
+private enum FirstResponder {
+    fileprivate static weak var found: UIResponder?
+
+    static func current() -> UIResponder? {
+        found = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.broccoliCaptureFirstResponder(_:)),
+                                        to: nil, from: nil, for: nil)
+        return found
+    }
+}
+
+private extension UIResponder {
+    @objc func broccoliCaptureFirstResponder(_ sender: Any?) {
+        FirstResponder.found = self
     }
 }

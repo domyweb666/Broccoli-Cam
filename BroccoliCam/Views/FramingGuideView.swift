@@ -13,6 +13,17 @@ struct FramingGuideView: View {
     var topReserve: CGFloat = 0.06
     /// 線的濃淡 0.2–1。
     var strength: Double = 0.85
+    /// 自己的畫面被藏起來了（不看自己）。這時在框裡另外標出臉在哪，黑畫面上才看得出偏哪邊。
+    var marksFace: Bool = false
+    /// 品牌開關：虛線橢圓改成 App 圖示取景框那種四角括號（奶油色）。肩線照畫，對準時一樣變綠。
+    var corners: Bool = false
+    /// 偵測到臉、但頭不在框裡：框變紅，畫面四周也描一圈紅邊提醒。沒偵測到臉照舊不警告。
+    var alertsRed: Bool = false
+
+    /// App 圖示取景框角的奶油色 #F8EAD2（30-prototype-spec 1.5 brandCorner）。
+    static let cream = Color(red: 248 / 255, green: 234 / 255, blue: 210 / 255)
+    /// 頭跑出框的提醒紅。
+    static let alertRed = Color(red: 1, green: 0.27, blue: 0.23)
 
     /// 目前頭像框的寬（佔短邊的比例）。看不到臉時維持上一次的大小。
     @State private var fraction: CGFloat = 0.46
@@ -50,24 +61,70 @@ struct FramingGuideView: View {
 
     private func outline(in size: CGSize) -> some View {
         let head = Self.headRect(in: size, fraction: fraction, scale: scale, topReserve: topReserve)
-        let isGood = FaceDetectionService.status(face: turnedFace(in: size), guide: head) == .good
+        let status: FramingStatus = FaceDetectionService.status(face: turnedFace(in: size), guide: head)
+        let isGood = status == .good
+        let isOff = alertsRed && status == .adjust
         // 變綠是回饋，比平常的線再清楚一點；預設濃淡 0.85 時綠線就是原本的不透明。
-        let color: Color = isGood ? Theme.good.opacity(min(1, strength + 0.15)) : Color.white.opacity(strength)
+        let base: Color = corners ? Self.cream : Color.white
+        let color: Color
+        if isGood {
+            color = Theme.good.opacity(min(1, strength + 0.15))
+        } else if isOff {
+            color = Self.alertRed.opacity(min(1, strength + 0.15))
+        } else {
+            color = base.opacity(strength)
+        }
         // 視訊通話的小窗也會畫頭像框，線要跟著變細。
         let line: CGFloat = max(0.5, min(1, min(size.width, size.height) / 300))
         let stroke = StrokeStyle(lineWidth: max(1, 2 * line), dash: [8 * line, 7 * line])
+        // 看得到自己就不用標，臉就在畫面上。
+        let marked: CGRect? = marksFace ? turnedFace(in: size) : nil
 
         return ZStack {
-            Ellipse()
-                .stroke(color, style: stroke)
-                .frame(width: head.width, height: head.height)
-                .position(x: head.midX, y: head.midY)
+            // 四周的紅邊：頭跑出框才出現，貼著預覽邊緣。
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Self.alertRed.opacity(isOff ? 0.9 : 0), lineWidth: 5)
+                .frame(width: size.width, height: size.height)
+                .position(x: size.width / 2, y: size.height / 2)
+
+            if let marked {
+                faceMark(marked, isGood: isGood, line: line)
+            }
+
+            if corners {
+                CornerShape(arm: head.width * 0.16)
+                    .stroke(color, style: StrokeStyle(lineWidth: max(1.5, 3 * line), lineCap: .round, lineJoin: .round))
+                    .frame(width: head.width, height: head.height)
+                    .position(x: head.midX, y: head.midY)
+            } else {
+                Ellipse()
+                    .stroke(color, style: stroke)
+                    .frame(width: head.width, height: head.height)
+                    .position(x: head.midX, y: head.midY)
+            }
 
             ShoulderShape(headMidX: head.midX, headMaxY: head.maxY, headWidth: head.width)
-                .stroke(color.opacity(0.7), style: stroke)
+                .stroke((corners && !isGood ? Color.white.opacity(strength) : color).opacity(0.7), style: stroke)
         }
+        // 自己藏起來時，框底下可能是聆聽者的畫面（視訊通話的小窗），淺色衣服上綠線看不清楚，墊一圈淡黑邊。
+        .shadow(color: Color.black.opacity(marksFace ? 0.6 : 0), radius: 1.5)
         .animation(.easeInOut(duration: 0.25), value: isGood)
+        .animation(.easeInOut(duration: 0.25), value: isOff)
         .animation(.easeOut(duration: 0.35), value: fraction)
+        .animation(.easeInOut(duration: 0.3), value: marked == nil)
+    }
+
+    /// 臉的位置：淡淡一個實心橢圓加細邊，比虛線框小、在框裡面，不會跟框搶。
+    /// 對準時跟著框一起變綠。臉的回報一秒約三次，中間用動畫滑過去，不會一跳一跳的。
+    private func faceMark(_ face: CGRect, isGood: Bool, line: CGFloat) -> some View {
+        let tint: Color = isGood ? Theme.good : Color.white
+        return Ellipse()
+            .fill(tint.opacity(0.18))
+            .overlay(Ellipse().stroke(tint.opacity(0.55), lineWidth: max(0.5, line)))
+            .frame(width: face.width, height: face.height)
+            .position(x: face.midX, y: face.midY)
+            .animation(.easeOut(duration: 0.3), value: face)
+            .transition(.opacity)
     }
 
     /// 把頭像框縮放到現在這顆頭的大小。差不到 6% 就不動，免得一直抖。
@@ -84,7 +141,9 @@ struct FramingGuideView: View {
 
     /// 臉的位置是用「直放的螢幕」座標回報的。橫放時這個 view 被轉了 90 度，要換算成 view 自己的座標才能比。
     private func turnedFace(in size: CGSize) -> CGRect? {
-        guard let face = faces.faceRect else { return nil }
+        // 模擬器測試用的假臉要用直放的螢幕大小算，跟「不看自己」那邊同一個座標。
+        let upright: CGSize = angle == 0 ? size : CGSize(width: size.height, height: size.width)
+        guard let face = FaceDetectionService.debugFace(faces.faceRect, frame: upright) else { return nil }
         if angle > 0 {
             // 螢幕寬 = size.height
             return CGRect(x: face.minY, y: size.height - face.maxX, width: face.height, height: face.width)
@@ -94,6 +153,29 @@ struct FramingGuideView: View {
             return CGRect(x: size.width - face.maxY, y: face.minX, width: face.height, height: face.width)
         }
         return face
+    }
+}
+
+/// 頭像框的四個角括號，畫在頭的外接矩形四角（30-prototype-spec 1.5：每邊長約頭寬的 16%）。
+private struct CornerShape: Shape {
+    let arm: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let a = min(arm, rect.width / 2, rect.height / 2)
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + a))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX + a, y: rect.minY))
+        path.move(to: CGPoint(x: rect.maxX - a, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + a))
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY - a))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + a, y: rect.maxY))
+        path.move(to: CGPoint(x: rect.maxX - a, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - a))
+        return path
     }
 }
 

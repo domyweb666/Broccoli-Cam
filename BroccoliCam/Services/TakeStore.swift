@@ -110,14 +110,46 @@ struct SavedVideo: Codable, Equatable {
     var takes: [String]?
     /// 一鏡到底那支錄完檢查時聽到的字。
     var hearing: TakeHearing?
+    /// 一鏡到底那支錄影當下量到第一次、最後一次有聲音的時間（秒）。只記著給一鍵剪用，這支本身不裁。
+    /// 接好的、救回來的、舊的清單是 nil。
+    var firstSound: Double?
+    var lastSound: Double?
+}
+
+/// 「最近丟掉」裡的一筆：丟掉的一支影片，或一組收著／作廢的段落。
+/// 檔案照留，清單照樣提到它；過了 TakeStore.keepDays 天，下次開 App 才真的刪（40-decisions #3）。
+struct TrashedItem: Codable, Equatable, Identifiable {
+    var id: String
+    /// 什麼時候丟的。
+    var date: Date
+    var video: SavedVideo?
+    var session: SavedSession?
+
+    init(video: SavedVideo? = nil, session: SavedSession? = nil, date: Date = Date()) {
+        id = UUID().uuidString
+        self.date = date
+        self.video = video
+        self.session = session
+    }
+
+    /// 這一筆留著的檔案。接好的影片只算它自己，接成它的各段另外算。
+    var files: [String] {
+        (video.map { [$0.file] } ?? []) + (session?.files ?? [])
+    }
+
+    var isEmpty: Bool {
+        video == nil && (session?.count ?? 0) == 0
+    }
 }
 
 struct TakeManifest: Codable, Equatable {
     var session: SavedSession?
-    /// 切到「不看」時收著的進度。
+    /// 收著的進度：切到「不看」、關掉分段錄影，或在全稿和提綱之間換時收起來的。
     var shelf: SavedSession?
     var recordings: [SavedRecording] = []
     var videos: [SavedVideo] = []
+    /// 最近丟掉。舊版清單沒有這一項，所以是 optional（缺了不能讓整份清單讀不出來）。
+    var trash: [TrashedItem]?
 
     /// 不含聽到的字，小很多，提到的檔案一樣。聽到的字可以再聽一次，檔案清單不行。
     var withoutHearings: TakeManifest {
@@ -125,6 +157,12 @@ struct TakeManifest: Codable, Equatable {
         result.session = session?.withoutHearings
         result.shelf = shelf?.withoutHearings
         for index in result.videos.indices { result.videos[index].hearing = nil }
+        result.trash = trash?.map { item in
+            var light = item
+            light.video?.hearing = nil
+            light.session = item.session?.withoutHearings
+            return light
+        }
         return result
     }
 
@@ -135,6 +173,7 @@ struct TakeManifest: Codable, Equatable {
         result.formUnion(shelf?.files ?? [])
         result.formUnion(recordings.map(\.file))
         result.formUnion(videos.map(\.file))
+        for item in trash ?? [] { result.formUnion(item.files) }
         return result
     }
 }
@@ -169,6 +208,8 @@ final class TakeStore: @unchecked Sendable {
     private static let shortest: Double = 0.5
     /// 看不出好壞的檔案最多看幾次。
     private static let maxAttempts = 3
+    /// 「最近丟掉」留幾天。跟照片 App 的「最近刪除」一樣（40-decisions #3）。
+    static let keepDays = 30
 
     // 以下只在 queue 上讀寫
     private var lastWritten: TakeManifest?
@@ -342,10 +383,18 @@ final class TakeStore: @unchecked Sendable {
         let interrupted = manifest.recordings
         manifest.recordings = []
         dropMissing(&manifest, existing: Set(snapshot.files.keys), notes: &notes)
+        // 最近丟掉裡超過留存天數的才真的刪：從清單拿掉，下面算沒人提到的檔時就會清掉。其他的一律不動。
+        if let trash = manifest.trash {
+            let limit: Date = Date().addingTimeInterval(-Double(Self.keepDays) * 24 * 60 * 60)
+            let kept: [TrashedItem] = trash.filter { $0.date > limit }
+            if kept.count != trash.count { notes.append("最近丟掉有 \(trash.count - kept.count) 筆超過 \(Self.keepDays) 天，刪掉") }
+            manifest.trash = kept.isEmpty ? nil : kept
+        }
         // 各段對不上了，就當成單支：存完不准動到現在這幾段。
         for index in manifest.videos.indices where manifest.videos[index].isStitched {
-            let owner = manifest.session ?? manifest.shelf
-            if owner?.matches(manifest.videos[index].takes) != true {
+            let takes: [String]? = manifest.videos[index].takes
+            let owned: Bool = manifest.session?.matches(takes) == true || manifest.shelf?.matches(takes) == true
+            if !owned {
                 manifest.videos[index].isStitched = false
                 manifest.videos[index].takes = nil
             }
@@ -438,6 +487,13 @@ final class TakeStore: @unchecked Sendable {
         manifest.session = manifest.session.map { Self.trimmed($0, existing: existing) }
         manifest.shelf = manifest.shelf.map { Self.trimmed($0, existing: existing) }
         manifest.videos.removeAll { !existing.contains($0.file) }
+        manifest.trash = manifest.trash?.compactMap { item -> TrashedItem? in
+            var result = item
+            if let video = item.video, !existing.contains(video.file) { result.video = nil }
+            result.session = item.session.map { Self.trimmed($0, existing: existing) }
+            if result.session?.count == 0 { result.session = nil }
+            return result.isEmpty ? nil : result
+        }
     }
 
     private static func trimmed(_ session: SavedSession, existing: Set<String>) -> SavedSession {
