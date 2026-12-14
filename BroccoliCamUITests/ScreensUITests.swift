@@ -1,7 +1,8 @@
 import XCTest
 
 /// 12 月改版的幾個畫面只截圖、看版面有沒有破（文字被切、元件重疊），不按流程。
-/// 用示範模式直接打開：home 相機主畫面（模擬器沒有鏡頭，預覽是黑的）、materials 素材頁、achievements 成就頁。
+/// 用示範模式直接打開：home 相機主畫面（模擬器沒有鏡頭，預覽是黑的）、materials 素材頁、achievements 成就頁、
+/// settings 設定頁（最上面是成就卡，往下捲兩次截到底）。素材頁另外截一張字放大（XXL）的。
 /// 截圖檔名 screen- 開頭。
 final class ScreensUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -77,5 +78,25 @@ final class ScreensUITests: XCTestCase {
                                           "UICTContentSizeCategoryAccessibilityL"])
         sleep(4)
         shot(app, "screen-06-achievements-large")
+    }
+
+    func testSettings() throws {
+        let app = launch("settings")
+        XCTAssertTrue(text(app, "所有成就").waitForExistence(timeout: 30), "設定頁沒打開")
+        sleep(1)
+        shot(app, "screen-07-settings")
+        app.swipeUp()
+        sleep(1)
+        shot(app, "screen-08-settings-scrolled")
+        app.swipeUp()
+        sleep(1)
+        shot(app, "screen-09-settings-bottom")
+    }
+
+    func testMaterialsLargeText() throws {
+        let app = launch("materials", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
+        XCTAssertTrue(app.buttons["成就"].firstMatch.waitForExistence(timeout: 180), "素材頁沒打開")
+        sleep(3)
+        shot(app, "screen-10-materials-large")
     }
 }

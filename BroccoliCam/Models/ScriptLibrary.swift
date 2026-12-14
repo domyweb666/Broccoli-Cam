@@ -293,6 +293,7 @@ final class ScriptLibrary: ObservableObject {
             // 兩邊不一樣時以檔案為準。
             syncScript()
             if !added.isEmpty { save() }
+            seedGuide()
         } catch {
             quarantineBrokenFile()
             if items.isEmpty { migrate() } else { finishStructuralChange() }
@@ -332,9 +333,39 @@ final class ScriptLibrary: ObservableObject {
     /// 沒有稿子就先不寫檔：系統可能在設定還讀不到的時候就先把 App 叫起來，
     /// 那時寫了空列表，下次就不會再搬，舊稿子會被空列表蓋掉。
     private func migrate() {
-        guard settings.hasScript else { return }
-        items = [ScriptItem(body: settings.script)]
+        if settings.hasScript {
+            items = [ScriptItem(body: settings.script)]
+            finishStructuralChange()
+        }
+        seedGuide()
+    }
+
+    /// 放一篇「怎麼用」的示範稿（GuideScript）。每一版只放一次，使用者刪掉就不會再回來。
+    /// 列表是空的：它就是第一篇，直接是使用中，主畫面的提詞框一打開就有字可以照著唸。
+    /// 已經有腳本的人更新上來：放在最下面，不換掉他正在用的那篇。
+    private func seedGuide() {
+        let key: String = "guideScriptSeeded.v\(GuideScript.version)"
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: key), !writingBlocked else { return }
+        // 手機重開機後還沒解鎖過，設定讀出來是空的、檔案也寫不進去。這時候放了，之後會把舊版留在設定裡的稿子蓋掉，
+        // 所以先確定寫得進去才放；寫不進去就等下次打開。
+        guard Self.canWrite(in: fileURL.deletingLastPathComponent()) else { return }
+        items.append(ScriptItem(title: GuideScript.title, body: GuideScript.body))
+        defaults.set(true, forKey: key)
         finishStructuralChange()
+    }
+
+    /// 這個資料夾現在寫不寫得進去：寫一個小檔再刪掉。
+    private static func canWrite(in folder: URL) -> Bool {
+        let probe: URL = folder.appendingPathComponent("probe-\(UUID().uuidString)")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data([1]).write(to: probe)
+            try FileManager.default.removeItem(at: probe)
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// 壞檔改名留底，不直接蓋掉。

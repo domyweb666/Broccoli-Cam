@@ -2,7 +2,8 @@ import AVKit
 import SwiftUI
 
 /// 素材頁：做到一半的字幕專案、另存的成品，排成三欄直式縮圖，依日期分區。
-/// 頂端：左「完成」、中間標題和總數、右邊同步狀態（按下去可以開關「成品另存一份」）；獎盃鈕打開成就頁。
+/// 頂端只放按鈕：左「完成」，右邊獎盃鈕（打開成就頁）和同步狀態（按下去可以開關「成品另存一份」）。
+/// 標題和支數放在捲動內容最上面：置中擺在頂端的話，字級調大會跟兩邊的按鈕疊在一起。
 struct MaterialsView: View {
     /// 校對頁打開／關掉，主畫面要知道（打開時不可以把相機叫起來）。
     var onCaptionEditing: (Bool) -> Void = { _ in }
@@ -56,9 +57,12 @@ struct MaterialsView: View {
             topBar
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    titleBlock
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
                     storageRow
                         .padding(.horizontal, 16)
-                        .padding(.top, 8)
+                        .padding(.top, 12)
                     filterRow
                         .padding(.horizontal, 16)
                         .padding(.top, 16)
@@ -85,46 +89,49 @@ struct MaterialsView: View {
     // MARK: - 頂端
 
     private var topBar: some View {
-        ZStack {
-            VStack(spacing: 1) {
-                Text("素材")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Text(summaryText)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: 140)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 8) {
-                Button("完成") { dismiss() }
+        HStack(spacing: 8) {
+            Button("完成") { dismiss() }
+                .font(.body)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(Color.white.opacity(0.12), in: Capsule())
+                .buttonStyle(.plain)
+                .fixedSize()
+            Spacer(minLength: 8)
+            NavigationLink {
+                AchievementsView()
+            } label: {
+                Image(systemName: "trophy")
                     .font(.body)
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
-                    .background(Color.white.opacity(0.12), in: Capsule())
-                    .buttonStyle(.plain)
-                NavigationLink {
-                    AchievementsView()
-                } label: {
-                    Image(systemName: "trophy")
-                        .font(.body)
-                        .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .background(Color.white.opacity(0.12), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("成就")
-                Spacer(minLength: 8)
-                syncMenu
+                    .frame(width: 36, height: 36)
+                    .background(Color.white.opacity(0.12), in: Circle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("成就")
+            syncMenu
         }
+        // 輔助使用的大字會把這一列撐破，字級最大到 xxxLarge。
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 4)
+    }
+
+    /// 大標題跟著內容捲走，頂端那一列才放得下三顆鈕。
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("素材")
+                .font(.largeTitle.bold())
+                .foregroundStyle(.white)
+            Text(summaryText)
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.6))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var syncState: MaterialsSyncState {
@@ -143,6 +150,7 @@ struct MaterialsView: View {
                     .foregroundStyle(Theme.accent)
                 Text(syncState.title)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .font(.footnote)
             .foregroundStyle(.white)
@@ -162,9 +170,10 @@ struct MaterialsView: View {
         return "這支手機現在用不到 iCloud，先存在「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」。"
     }
 
+    /// 只寫支數：容量在正下方儲存空間那一列已經有。
     private var summaryText: String {
         guard let tiles = library.tiles else { return "讀取中" }
-        return "\(tiles.count) 支影片 · \(MaterialsShelf.sizeText(library.totalBytes))"
+        return "\(tiles.count) 支影片"
     }
 
     // MARK: - 儲存空間、篩選
@@ -184,6 +193,9 @@ struct MaterialsView: View {
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.white.opacity(0.6))
+            // 大字級寧可縮小也不折行。
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule()
@@ -199,44 +211,96 @@ struct MaterialsView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// 一列排不下就換排法：先把排序選單縮成一顆圖示，再不夠才折成兩列。篩選的字不可以被擠成「…」。
     private var filterRow: some View {
+        ViewThatFits(in: .horizontal) {
+            filterLine(showsSortTitle: true)
+            filterLine(showsSortTitle: false)
+            filterTwoLines
+        }
+        // 篩選的字不截斷，字級再大三顆會超出右邊，所以最大到 accessibility1。
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private func filterLine(showsSortTitle: Bool) -> some View {
+        HStack(spacing: 6) {
+            filterChips
+            Spacer(minLength: 4)
+            sortMenu(showsTitle: showsSortTitle)
+            favoritesButton
+        }
+    }
+
+    private var filterTwoLines: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            filterChips
+            HStack(spacing: 6) {
+                Spacer(minLength: 0)
+                sortMenu(showsTitle: true)
+                favoritesButton
+            }
+        }
+    }
+
+    private var filterChips: some View {
         HStack(spacing: 6) {
             ForEach(MaterialsFilter.allCases, id: \.self) { item in
                 filterChip(item)
             }
-            Spacer(minLength: 4)
-            Menu {
-                Picker("排序", selection: $sort) {
-                    ForEach(MaterialsSort.allCases, id: \.self) { item in
-                        Text(item.title).tag(item)
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(sort.title)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                }
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 10)
-                .frame(height: 32)
-                .background(Color.white.opacity(0.12), in: Capsule())
-            }
-            .accessibilityLabel("排序：\(sort.title)")
-            Button {
-                favoritesOnly.toggle()
-            } label: {
-                Image(systemName: favoritesOnly ? "heart.fill" : "heart")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(favoritesOnly ? Theme.accent : .white)
-                    .frame(width: 32, height: 32)
-                    .background(favoritesOnly ? Theme.accent.opacity(0.22) : Color.white.opacity(0.12), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("只看收藏")
-            .accessibilityAddTraits(favoritesOnly ? .isSelected : [])
         }
+    }
+
+    /// showsTitle 關掉時只剩一顆圖示鈕，旁白唸的字一樣。
+    private func sortMenu(showsTitle: Bool) -> some View {
+        Menu {
+            Picker("排序", selection: $sort) {
+                ForEach(MaterialsSort.allCases, id: \.self) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+        } label: {
+            sortLabel(showsTitle: showsTitle)
+        }
+        .accessibilityLabel("排序：\(sort.title)")
+    }
+
+    @ViewBuilder
+    private func sortLabel(showsTitle: Bool) -> some View {
+        if showsTitle {
+            HStack(spacing: 4) {
+                Text(sort.title)
+                    .lineLimit(1)
+                    .fixedSize()
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .font(.footnote)
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(Color.white.opacity(0.12), in: Capsule())
+        } else {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(Color.white.opacity(0.12), in: Circle())
+        }
+    }
+
+    private var favoritesButton: some View {
+        Button {
+            favoritesOnly.toggle()
+        } label: {
+            Image(systemName: favoritesOnly ? "heart.fill" : "heart")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(favoritesOnly ? Theme.accent : .white)
+                .frame(width: 32, height: 32)
+                .background(favoritesOnly ? Theme.accent.opacity(0.22) : Color.white.opacity(0.12), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("只看收藏")
+        .accessibilityAddTraits(favoritesOnly ? .isSelected : [])
     }
 
     private func filterChip(_ item: MaterialsFilter) -> some View {
@@ -247,6 +311,8 @@ struct MaterialsView: View {
             Text(item.title)
                 .font(.subheadline.weight(selected ? .semibold : .regular))
                 .foregroundStyle(selected ? Theme.accent : .white.opacity(0.75))
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 12)
                 .frame(height: 32)
                 .background(selected ? Theme.accent.opacity(0.22) : Color.clear, in: Capsule())
@@ -396,7 +462,7 @@ struct MaterialsView: View {
     }
 }
 
-/// 一格：直式縮圖，左上規格、右上「編輯中」、左下愛心（可點）、右下時長。長按：分享、收藏、刪除。
+/// 一格：直式縮圖，左上規格、規格下面一排「編輯中」、左下愛心（可點）、右下時長。長按：分享、收藏、刪除。
 private struct MaterialsTileView: View {
     let tile: MaterialsTile
     let spec: String?
@@ -428,7 +494,7 @@ private struct MaterialsTileView: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .overlay(alignment: .top) { topBadges }
+                .overlay(alignment: .topLeading) { topBadges }
                 .overlay(alignment: .bottomTrailing) { durationBadge }
                 .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
@@ -453,13 +519,13 @@ private struct MaterialsTileView: View {
         }
     }
 
-    /// 左上規格、右上「編輯中」排在同一排：格子窄時規格字先縮小、再不夠才截斷，不會被「編輯中」蓋住。
+    /// 左上直的疊：規格自己一排、「編輯中」在它下面。排同一排時格子太窄，規格字會被「編輯中」擠小、截斷。
     private var topBadges: some View {
-        HStack(alignment: .top, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             specBadge
-            Spacer(minLength: 0)
             editingBadge
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(5)
         .accessibilityHidden(true)
     }
@@ -470,7 +536,7 @@ private struct MaterialsTileView: View {
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.75)
                 .truncationMode(.tail)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 1)
@@ -488,7 +554,6 @@ private struct MaterialsTileView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Theme.accent, in: Capsule())
-                .layoutPriority(1)
         }
     }
 

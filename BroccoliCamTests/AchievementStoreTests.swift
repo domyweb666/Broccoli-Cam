@@ -1,7 +1,7 @@
 import XCTest
 @testable import BroccoliCam
 
-/// 成就：清單、進度環、拿到的時機、累計天數、舊資料、整個關掉、一鏡到底、拿到那一條的字。
+/// 成就：清單、進度環、拿到的時機、累計天數、舊資料、舊版的開關不再有用、最近拿到的順序、一鏡到底、拿到那一條的字、短日期。
 final class AchievementStoreTests: XCTestCase {
     private let suite = "AchievementStoreTests"
     private var defaults: UserDefaults!
@@ -154,19 +154,33 @@ final class AchievementStoreTests: XCTestCase {
         XCTAssertEqual(store.banner.map(\.id), ["days7"])
     }
 
-    // MARK: - 關掉
+    // MARK: - 舊版的開關
 
-    func testDisabledDoesNotCountOrAnnounce() {
+    func testOldOffSwitchIsIgnored() {
+        // 舊版在設定頁關過成就的人：更新後照樣數、照樣拿，存的那個值清掉。
+        defaults.set(false, forKey: "achievementsEnabled")
         let store = AchievementStore(defaults: defaults)
-        store.isEnabled = false
         store.record(.recording)
-        store.recordTake(seconds: 90)
-        XCTAssertEqual(store.count(.recording), 0)
-        XCTAssertTrue(store.banner.isEmpty)
-        XCTAssertEqual(store.unlockedCount, 0)
+        XCTAssertEqual(store.count(.recording), 1)
+        XCTAssertTrue(store.isUnlocked(achievement("firstRecording")))
+        XCTAssertNil(defaults.object(forKey: "achievementsEnabled"))
+    }
 
-        let reopened = AchievementStore(defaults: defaults)
-        XCTAssertFalse(reopened.isEnabled)
+    // MARK: - 最近拿到的
+
+    func testRecentIsNewestFirstAndTiesFollowList() {
+        let store = AchievementStore(defaults: defaults)
+        XCTAssertTrue(store.recent.isEmpty)
+        store.record(.cut, on: day(2026, 12, 10))
+        store.record(.recording, on: day(2026, 12, 12))
+        store.record(.caption, on: day(2026, 12, 11))
+        XCTAssertEqual(store.recent.map(\.id), ["firstRecording", "firstCaption", "firstCut"])
+
+        // 同一個時間拿到的照清單順序（補錄排在一鍵整理前面），跟先記哪一個無關。
+        store.record(.tidy, on: day(2026, 12, 13))
+        store.record(.patch, on: day(2026, 12, 13))
+        XCTAssertEqual(store.recent.map(\.id),
+                       ["firstPatch", "firstTidy", "firstRecording", "firstCaption", "firstCut"])
     }
 
     // MARK: - 一鏡到底
@@ -193,6 +207,11 @@ final class AchievementStoreTests: XCTestCase {
         XCTAssertEqual(AchievementText.count(6, of: 20), "6／20")
         XCTAssertEqual(AchievementText.count(30, of: 20), "20／20")
         XCTAssertEqual(AchievementText.day(day(2026, 12, 13), calendar: Calendar.current), "2026/12/13")
+    }
+
+    func testShortDayHasNoLeadingZeros() {
+        XCTAssertEqual(AchievementText.shortDay(day(2026, 12, 13), calendar: Calendar.current), "12/13")
+        XCTAssertEqual(AchievementText.shortDay(day(2026, 2, 5), calendar: Calendar.current), "2/5")
     }
 
     func testDayKeyAndAdding() {

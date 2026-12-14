@@ -151,6 +151,7 @@ enum AchievementRules {
 }
 
 /// 成就：次數、有錄影的日子、拿到的時間、還沒看過的，都存在 UserDefaults。只在主執行緒用。
+/// 永遠開著，沒有開關：數成就、拿貼紙不該讓人選要不要。
 final class AchievementStore: ObservableObject {
     static let shared = AchievementStore()
 
@@ -163,17 +164,12 @@ final class AchievementStore: ObservableObject {
     @Published private(set) var fresh: Set<String>
     /// 上面要滑下來的那一條；空的就是沒有。
     @Published private(set) var banner: [Achievement] = []
-    /// 整個成就開著。關掉時不數、不跳提示（設定頁的開關）。
-    @Published var isEnabled: Bool {
-        didSet { defaults.set(isEnabled, forKey: Self.enabledKey) }
-    }
 
     private let defaults: UserDefaults
     private static let countsKey = "achievementCounts"
     private static let daysKey = "achievementDays"
     private static let unlockedKey = "achievementUnlocked"
     private static let freshKey = "achievementFresh"
-    private static let enabledKey = "achievementsEnabled"
 
     init(defaults: UserDefaults = .standard, now: Date = Date()) {
         self.defaults = defaults
@@ -181,9 +177,10 @@ final class AchievementStore: ObservableObject {
         days = defaults.stringArray(forKey: Self.daysKey) ?? []
         unlocked = (defaults.dictionary(forKey: Self.unlockedKey) as? [String: Double]) ?? [:]
         fresh = Set(defaults.stringArray(forKey: Self.freshKey) ?? [])
-        isEnabled = (defaults.object(forKey: Self.enabledKey) as? Bool) ?? true
+        // 舊版設定頁有「數成就、拿貼紙」的開關。存過的值清掉，以前關過的人更新後自動恢復。
+        defaults.removeObject(forKey: "achievementsEnabled")
         // 新加的成就（例如累計 7 天）用舊資料就夠了的，打開就給。
-        if isEnabled { check(on: now) }
+        check(on: now)
     }
 
     // MARK: - 讀
@@ -216,10 +213,24 @@ final class AchievementStore: ObservableObject {
     /// 拿到幾張（只算現在清單上的）。
     var unlockedCount: Int { Achievement.all.filter { isUnlocked($0) }.count }
 
+    /// 拿到的貼紙，新到舊（只算現在清單上的）。同一個時間拿到的照清單順序。設定頁最上面那一排用。
+    var recent: [Achievement] {
+        var got: [(order: Int, time: Double, achievement: Achievement)] = []
+        for (order, achievement) in Achievement.all.enumerated() {
+            if let time = unlocked[achievement.id] {
+                got.append((order: order, time: time, achievement: achievement))
+            }
+        }
+        got.sort { first, second in
+            if first.time != second.time { return first.time > second.time }
+            return first.order < second.order
+        }
+        return got.map { $0.achievement }
+    }
+
     // MARK: - 記
 
     func record(_ event: AchievementEvent, on date: Date = Date()) {
-        guard isEnabled else { return }
         counts[event.rawValue, default: 0] += 1
         defaults.set(counts, forKey: Self.countsKey)
         if event == .recording {
@@ -234,7 +245,6 @@ final class AchievementStore: ObservableObject {
 
     /// 錄完一段：記一次錄影；這段超過 60 秒再記一次「一鏡到底」（長度要讀檔，晚一點才記）。
     func recordTake(_ url: URL) {
-        guard isEnabled else { return }
         record(.recording)
         Task { @MainActor [weak self] in
             let asset = AVURLAsset(url: url)
@@ -245,7 +255,6 @@ final class AchievementStore: ObservableObject {
 
     /// 已經知道長度時用。countRecording 是 false 時只看要不要記「一鏡到底」。
     func recordTake(seconds: Double, countRecording: Bool = true) {
-        guard isEnabled else { return }
         if countRecording { record(.recording) }
         if seconds.isFinite, seconds > AchievementRules.longTakeSeconds {
             record(.longTake)

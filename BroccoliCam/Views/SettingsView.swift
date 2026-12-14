@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// 簡單設定。只列出此裝置實際支援的畫質與幀率。不放說明文字，選項要大、好按（QC-0005）。
+/// 最上面是成就卡。主畫面、模式選單、素材頁、校對頁已經有的項目，這裡不再放一份。
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
     @ObservedObject private var achievements = AchievementStore.shared
@@ -8,14 +9,13 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     /// 主畫面有錄好、還沒接起來的段落。
     var hasTakes = false
-    /// 字幕校對頁打開／關掉。
-    var onCaptionEditing: (Bool) -> Void = { _ in }
     /// 要打開「上次沒存的影片」清單（設定頁先收起來，主畫面再打開）。nil 就不列這一項。
     var onUnsaved: (() -> Void)?
 
-    @State private var speechDenied = false
     /// 想關掉分段錄影，等使用者確認已錄的段落先收起來。
     @State private var wantedSegmented: Bool?
+    /// 成就卡上點的那張貼紙，蓋上來看詳情。
+    @State private var stickerDetail: Achievement?
 
     private var fpsOptions: [Int] {
         camera.availableFPS[settings.resolution] ?? [30]
@@ -24,17 +24,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             styledForm
-                .onChange(of: settings.voiceFollow) { _, on in
-                    askSpeech(on)
-                }
-                // 研究 21 改善 6：不寫設定路徑，直接給一顆「前往設定」。
-                .alert("沒有語音辨識的權限", isPresented: $speechDenied) {
-                    Button("前往設定") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                    }
-                    Button("好", role: .cancel) {}
+                .fullScreenCover(item: $stickerDetail) { achievement in
+                    AchievementDetailView(achievement: achievement)
                 }
                 // 關掉分段不刪已錄的段落，只是先收起來（RecordingViewModel.applyMode），所以不用紅色按鈕。
                 .alert("已錄的段落先收起來", isPresented: confirmSegmentedShown,
@@ -67,13 +58,15 @@ struct SettingsView: View {
 
     // 每一區各自一個屬性，整張表寫在一起編譯器會算不完。
     private var form: some View {
-        // 看多少字、有人聽、顯示我的畫面、即時反應只放在主畫面的「拍攝模式」選單，這裡不再重複（QC-0012，回報 #94）。
+        // 別處已經有的，這裡不再重複一份：
+        // 看多少字、有人聽、顯示我的畫面、即時反應（QC-0012，回報 #94）和構圖線，在主畫面的「拍攝模式」選單；
+        // 文字大小、提詞框位置、語音跟隨、畫面優化的開關，在主畫面；素材從主畫面的工具列進；
+        // 「成品另存一份」和字幕專案在素材頁；字幕樣式在校對頁。
         Form {
-            librarySection
+            achievementSection
             homeSection
             guideSection
             promptSection
-            voiceSection
             videoSection
             recordingSection
             micSection
@@ -82,29 +75,27 @@ struct SettingsView: View {
         }
     }
 
-    /// 素材、成就、iCloud：放在最上面，錄好的東西都從這裡找。
-    private var librarySection: some View {
+    /// 成就卡，放在最上面：一個 Section 兩列，系統畫成一張圓角卡。
+    /// 上面一列是拿到幾張和拿到的貼紙，點一張看詳情；下面一列進成就頁。成就永遠開著，不放開關。
+    private var achievementSection: some View {
         Section {
-            NavigationLink {
-                MaterialsView(onCaptionEditing: onCaptionEditing)
-            } label: {
-                Label("素材", systemImage: "square.stack.3d.up")
+            // 左右邊距拿掉，那排貼紙才能捲到卡片邊緣（字和小卡自己留 16）。
+            AchievementSummaryRow(store: achievements) { achievement in
+                stickerDetail = achievement
             }
+            .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 14, trailing: 0))
+            .listRowBackground(AchievementPalette.summaryTop)
             NavigationLink {
                 AchievementsView()
             } label: {
-                Label("成就", systemImage: "trophy")
+                Label(AchievementText.allTitle, systemImage: "seal")
+                    .foregroundStyle(AchievementPalette.cream)
             }
-            Toggle("數成就、拿貼紙", isOn: $achievements.isEnabled)
-            Toggle("成品另存一份", isOn: $settings.iCloudMaterials)
-        } header: {
-            Text("素材與成就")
-        } footer: {
-            Text("匯出到照片的成品，會另外存一份到「檔案」App 的「花椰菜相機」資料夾；iCloud Drive 開通之後改存那裡。")
+            .listRowBackground(AchievementPalette.summaryBottom)
         }
     }
 
-    /// 主畫面排法 A／B 兩種都做，多米在真機上切著比。提詞框的位置在主畫面的「調整字框」裡拖。
+    /// 主畫面排法 A／B 兩種都做，多米在真機上切著比。提詞框的位置在主畫面的「調整字框」裡拖，回預設位置也在那裡。
     private var homeSection: some View {
         Section {
             // 12 月改版的兩種直放版面，多米真機切著比，預設「畫面和按鈕分開」。橫放不受影響。
@@ -124,35 +115,19 @@ struct SettingsView: View {
                     Text(style.label).tag(style)
                 }
             }
-            if settings.promptFrame != nil {
-                Button("提詞框回到預設位置") {
-                    settings.promptFrame = nil
-                }
-            }
         } header: {
             Text("主畫面")
         }
     }
 
+    /// 構圖線選哪一種、濃淡、頭像框大小、錄影中留不留，都在主畫面的「拍攝模式」選單。這裡只留那邊沒有的。
     private var guideSection: some View {
         Section {
-            GuidePicker()
-                .padding(.vertical, 8)
-            if settings.guideStyle != .off {
-                LabeledSlider(title: "濃淡", value: $settings.guideOpacity, range: 0.2...1, step: 0.05,
-                              display: Self.percent(settings.guideOpacity))
-            }
             if settings.guideStyle == .head {
-                LabeledSlider(title: "頭像框大小", value: $settings.guideScale, range: 0.7...1.4, step: 0.05,
-                              display: Self.percent(settings.guideScale))
                 // 品牌外觀二選一（40-decisions #13）：虛線橢圓或 App 圖示那種四角括號，多米真機切著比。
                 Toggle("頭像框角括號", isOn: $settings.brandCorners)
                 // 偵測到臉、但頭不在框裡：框和畫面四周變紅。沒偵測到臉照舊不警告。
                 Toggle("頭不在框裡時變紅", isOn: $settings.redFrameAlert)
-            }
-            // 主畫面的模式選單也有同一個開關，兩邊綁同一個值。
-            if settings.guideStyle != .off {
-                Toggle("錄影中保留構圖線", isOn: $settings.guideWhileRolling)
             }
             // 主畫面預設只放語音跟隨和一鍵優化，要的人自己打開（回報 #87）。
             Toggle("主畫面也放構圖和防抖鍵", isOn: $settings.showAllQuickToggles)
@@ -161,11 +136,9 @@ struct SettingsView: View {
         }
     }
 
+    /// 文字大小在主畫面調（提詞框調整面板、排法 A 的「大小」鍵），這裡不放。
     private var promptSection: some View {
         Section {
-            // 主畫面的提詞框調整面板、排法 A 的「大小」鍵也調這個值。
-            LabeledSlider(title: "文字大小", value: $settings.fontSize, range: 16...48, step: 1,
-                          display: "\(Int(settings.fontSize))")
             LabeledSlider(title: "速度", value: $settings.speed, range: 8...120, step: 2,
                           display: "\(Int(settings.speed))")
             LabeledSlider(title: "底色深淺", value: $settings.promptBackground, range: 0...0.9, step: 0.05,
@@ -192,14 +165,6 @@ struct SettingsView: View {
         }
     }
 
-    private var voiceSection: some View {
-        Section {
-            Toggle("提詞跟著我的聲音走", isOn: $settings.voiceFollow)
-        } header: {
-            Text("語音跟隨")
-        }
-    }
-
     private var videoSection: some View {
         Section {
             Picker("畫質", selection: $settings.resolution) {
@@ -217,7 +182,7 @@ struct SettingsView: View {
                     Text(level.label).tag(level)
                 }
             }
-            Toggle("畫面優化", isOn: $settings.lookEnabled)
+            // 畫面優化的開關在主畫面優化鈕的面板，這裡只選套上去時的過場。
             Picker("優化過場", selection: $settings.lookTransition) {
                 ForEach(LookTransition.allCases) { Text($0.label).tag($0) }
             }
@@ -352,15 +317,11 @@ struct SettingsView: View {
         return lines.joined(separator: "\n")
     }
 
+    /// 字幕專案從素材頁進（同一批），樣式在校對頁的樣式面板調、可以存成預設。這裡只留字照誰的、一行幾個字。
     private var subtitleSection: some View {
         Section {
-            NavigationLink("字幕專案") {
-                CaptionListView(onEditing: onCaptionEditing)
-            }
             // 以語音為主：字照實際講的字，稿子只拿來對時間、校正錯字。多半的句子就不用再一句句確認。
             Toggle("字幕照我實際講的字", isOn: $settings.captionsFollowSpeech)
-            CaptionStylePicker(style: $settings.captionStyle)
-                .padding(.vertical, 8)
             LabeledSlider(title: "直式一行字數", value: $settings.captionCharsPortrait, range: 6...16, step: 1,
                           display: "\(Int(settings.captionCharsPortrait)) 字")
             LabeledSlider(title: "橫式一行字數", value: $settings.captionCharsLandscape, range: 8...24, step: 1,
@@ -404,23 +365,13 @@ struct SettingsView: View {
         )
     }
 
-    private func askSpeech(_ on: Bool) {
-        guard on, !SpeechFollower.isAuthorized else { return }
-        SpeechFollower.requestAuthorization { granted in
-            if !granted {
-                settings.voiceFollow = false
-                speechDenied = true
-            }
-        }
-    }
-
     /// 模式選單的構圖區也用這個顯示百分比。
     static func percent(_ value: Double) -> String {
         "\(Int((value * 100).rounded()))%"
     }
 }
 
-/// 構圖線三選一：關、頭像框、九宮格。設定頁和主畫面的模式選單共用。
+/// 構圖線三選一：關、頭像框、九宮格。主畫面的模式選單在用，設定頁不再放一份。
 struct GuidePicker: View {
     @EnvironmentObject private var settings: SettingsStore
 

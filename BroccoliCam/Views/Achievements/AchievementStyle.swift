@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 成就頁、詳情、拿到那一條的配色。照豆鍵的成就頁，換成花椰菜相機的：深灰黑底、藕荷點綴、偏暖白字。
+/// 成就頁、詳情、拿到那一條、設定頁成就卡的配色。照豆鍵的成就頁，換成花椰菜相機的：深灰黑底、藕荷點綴、偏暖白字。
 enum AchievementPalette {
     static let background = rgb(0x141214)
     /// 偏暖白字
@@ -21,6 +21,9 @@ enum AchievementPalette {
     static let ringTrack = Color.white.opacity(0.16)
     /// 拿到那一條
     static let banner = LinearGradient(colors: [rgb(0x2C2529), rgb(0x1B171A)], startPoint: .top, endPoint: .bottom)
+    /// 設定頁最上面的成就卡：深藕荷，跟一般的深灰列分得開。上面是貼紙那一列，下面是「所有成就」
+    static let summaryTop = rgb(0x3F2E37)
+    static let summaryBottom = rgb(0x33252D)
     /// 占位貼紙的深棕框
     static let stickerInk = rgb(0x3A1E1A)
 
@@ -70,7 +73,10 @@ enum AchievementText {
     static let hintLocked = "還沒拿到，也可以拿起來轉"
     static let bannerOneHint = "點一下拿起來看"
     static let bannerManyHint = "點一下去看"
-    static let offNote = "成就關著：現在不數次數，也不跳提示。設定裡可以打開。"
+    /// 設定頁成就卡底下那一列
+    static let allTitle = "所有成就"
+    /// 設定頁成就卡：一張都還沒拿到時寫的
+    static let firstHint = "錄完第一段，就會拿到第一張貼紙。"
 
     /// 「4／12 張」
     static func score(_ got: Int, of total: Int) -> String {
@@ -113,6 +119,12 @@ enum AchievementText {
     static func day(_ date: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d/%02d/%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// 「12/13」：月/日，不補零。設定頁成就卡的小卡放不下年份。
+    static func shortDay(_ date: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> String {
+        let parts: DateComponents = calendar.dateComponents([.month, .day], from: date)
+        return "\(parts.month ?? 0)/\(parts.day ?? 0)"
     }
 
     /// 「6／20」：沒拿到的累積型給原始數字。

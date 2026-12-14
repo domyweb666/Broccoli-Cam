@@ -46,13 +46,6 @@ struct AchievementsView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("拿到 \(store.unlockedCount) 張，共 \(Achievement.all.count) 張")
-            if !store.isEnabled {
-                Text(AchievementText.offNote)
-                    .font(.subheadline)
-                    .foregroundStyle(AchievementPalette.creamSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
-            }
         }
         .padding(.horizontal, 4)
     }

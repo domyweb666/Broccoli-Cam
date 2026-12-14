@@ -9,7 +9,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重做一份新的，舊的示範專案刪掉，測試每次都從「還沒剪」開始。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -284,8 +284,9 @@ enum DemoProject {
 
 /// 示範專案的入口畫面：做好就直接顯示剪一剪頁。
 /// finish 顯示完成頁（剛錄完那支），從那裡一鍵整理、匯出；匯出的截圖另外加 -debugPhotoResult ok／denied。
-/// 畫面截圖用的另外三種：home 直接開相機主畫面（不等相機權限，模擬器沒有鏡頭、預覽是黑的），
-/// materials 先做一支示範專案和一支另存的成品再開素材頁，achievements 先記幾次錄影、剪一剪再開成就頁。
+/// 畫面截圖用的另外四種：home 直接開相機主畫面（不等相機權限，模擬器沒有鏡頭、預覽是黑的），
+/// materials 先做一支示範專案和一支另存的成品再開素材頁，achievements 先記幾次錄影、剪一剪再開成就頁，
+/// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
 struct DemoProjectView: View {
     let mode: String
     @State private var projectID: UUID?
@@ -309,6 +310,9 @@ struct DemoProjectView: View {
                             ToolbarItem(placement: .confirmationAction) { Button("完成") {} }
                         }
                 }
+            } else if screenReady, mode == "settings" {
+                // 設定頁自己帶導覽列和「完成」。
+                SettingsView()
             } else if let recorded {
                 VideoReviewView(video: recorded, checker: checker)
             } else if let projectID {
@@ -332,7 +336,7 @@ struct DemoProjectView: View {
                         MaterialsFolder.keep(made.url) { _ in continuation.resume() }
                     }
                     screenReady = true
-                } else if mode == "achievements" {
+                } else if mode == "achievements" || mode == "settings" {
                     let store = AchievementStore.shared
                     for _ in 0..<3 { store.record(.recording) }
                     store.record(.cut)

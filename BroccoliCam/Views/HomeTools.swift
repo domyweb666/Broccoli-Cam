@@ -471,7 +471,7 @@ struct EmptyPromptView: View {
     }
 }
 
-/// 字級：A−、滑桿、A＋。和設定頁的「文字大小」綁同一個值（settings.fontSize）。
+/// 字級：A−、滑桿、A＋。調的是 settings.fontSize；設定頁那條「文字大小」拿掉了，只在主畫面調。
 struct FontSizeRow: View {
     @Binding var fontSize: Double
 

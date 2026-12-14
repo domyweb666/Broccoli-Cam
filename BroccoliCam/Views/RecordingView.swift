@@ -943,8 +943,7 @@ struct RecordingView: View {
             // 在設定頁按了「上次沒存的影片」。
             runAfterSheet()
         }) {
-            SettingsView(hasTakes: hasTakes, onCaptionEditing: { open in captionEditing(open) },
-                         onUnsaved: { afterSheet = .unsaved })
+            SettingsView(hasTakes: hasTakes, onUnsaved: { afterSheet = .unsaved })
         }
         .sheet(item: $libraryPage) { page in
             NavigationStack {
@@ -1138,7 +1137,7 @@ struct RecordingView: View {
         }
     }
 
-    /// 從設定打開或關掉字幕校對頁。校對頁自己會停相機，關掉再叫起來。
+    /// 從素材頁打開或關掉字幕校對頁。校對頁自己會停相機，關掉再叫起來。
     private func captionEditing(_ open: Bool) {
         viewModel.isCaptionEditing = open
         // 校對頁可能要辨識，檢查先讓開。
