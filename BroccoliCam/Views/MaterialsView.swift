@@ -2,7 +2,8 @@ import AVKit
 import SwiftUI
 
 /// 素材頁：做到一半的字幕專案、另存的成品，排成三欄直式縮圖，依日期分區。
-/// 頂端只放按鈕：左「完成」，右邊獎盃鈕（打開成就頁）和同步狀態（按下去可以開關「成品另存一份」）。
+/// 頂端只放按鈕：左「完成」，右邊獎盃鈕（打開成就頁）和另存鈕（按下去可以開關「成品另存一份」）。
+/// 另存鈕在 iCloud 開著時寫同步狀態；關著時（1.0）只是一顆資料夾圓鈕，不提 iCloud。
 /// 標題和支數放在捲動內容最上面：置中擺在頂端的話，字級調大會跟兩邊的按鈕疊在一起。
 struct MaterialsView: View {
     /// 校對頁打開／關掉，主畫面要知道（打開時不可以把相機叫起來）。
@@ -145,24 +146,45 @@ struct MaterialsView: View {
                 Text(whereText)
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: syncState.icon)
-                    .foregroundStyle(Theme.accent)
-                Text(syncState.title)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            if CloudSync.isEnabled {
+                syncLabel
+            } else {
+                // 跟獎盃鈕一樣大的圓鈕。開關和存在哪裡都在選單裡。
+                Image(systemName: "folder")
+                    .font(.body)
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Color.white.opacity(0.12), in: Circle())
             }
-            .font(.footnote)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(Color.white.opacity(0.12), in: Capsule())
         }
-        .accessibilityLabel("同步狀態：\(syncState.title)")
+        .accessibilityLabel(syncSpokenLabel)
+    }
+
+    private var syncLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: syncState.icon)
+                .foregroundStyle(Theme.accent)
+            Text(syncState.title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .font(.footnote)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(Color.white.opacity(0.12), in: Capsule())
+    }
+
+    private var syncSpokenLabel: String {
+        if CloudSync.isEnabled { return "同步狀態：\(syncState.title)" }
+        return settings.iCloudMaterials ? "成品另存一份：開" : "成品另存一份：關"
     }
 
     private var whereText: String {
         guard settings.iCloudMaterials else { return "關掉了：成品只存進照片。" }
+        guard CloudSync.isEnabled else {
+            return "在完成頁匯出的成品，另存一份在「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」。"
+        }
         guard let place = library.place else { return "正在確認存在哪裡。" }
         if place.isCloud {
             return "在完成頁匯出的成品，另存一份在 iCloud Drive 的「花椰菜相機」資料夾，換手機、在電腦上都找得到。"

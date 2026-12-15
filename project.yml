@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
@@ -18,6 +18,12 @@ targets:
     platform: iOS
     sources:
       - path: BroccoliCam
+        excludes:
+          - PrivacyInfo.xcprivacy
+      # 隱私清單（App Store 要的 PrivacyInfo.xcprivacy）：明寫成資源，複製到 App 的最外層，
+      # 不靠 XcodeGen 認副檔名。用到要寫理由的 API 有增減，記得改這個檔。
+      - path: BroccoliCam/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: BroccoliCam/Info.plist
       properties:
@@ -37,6 +43,8 @@ targets:
         NSSpeechRecognitionUsageDescription: 需要語音辨識，提詞才能跟著你唸到的地方走、錄完幫你檢查有沒有漏講或講錯，也才能用你的稿子幫影片對出字幕。
         NSPhotoLibraryAddUsageDescription: 需要權限才能把錄好的影片存到照片圖庫。
         # 素材頁：成品另存到 iCloud Drive 的「花椰菜相機」資料夾；沒有 iCloud 時存在「檔案」App 看得到的文件夾。
+        # 1.0 iCloud 關著（CloudSync.isEnabled = false、沒有權限檔），一律存手機。下面的 NSUbiquitousContainers 留著，
+        # 沒有權限檔時不起作用，build 30 帶著它照樣上傳成功；接回 iCloud 的步驟見 docs/1.0上架準備.md。
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSUbiquitousContainers:

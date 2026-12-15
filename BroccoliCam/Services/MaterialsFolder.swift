@@ -2,6 +2,7 @@ import Foundation
 
 /// 成品另存的地方：iCloud Drive 的「花椰菜相機」資料夾。這支手機沒登入 iCloud、或 App 拿不到 iCloud 時，
 /// 改存在 App 自己的文件夾（「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」看得到）。
+/// iCloud 總開關（CloudSync.isEnabled）關著時一律存手機裡，1.0 就是這樣。
 enum MaterialsFolder {
     static let containerID = "iCloud.org.domyweb.broccolicam"
     private static let queue = DispatchQueue(label: "org.domyweb.broccolicam.materials", qos: .utility)
@@ -32,7 +33,7 @@ enum MaterialsFolder {
     /// 第一次會跟 iCloud 要資料夾，可能卡一下，不要在主執行緒叫。
     static func place() -> Place {
         let files = FileManager.default
-        if let cloud = files.url(forUbiquityContainerIdentifier: containerID) {
+        if CloudSync.isEnabled, let cloud = files.url(forUbiquityContainerIdentifier: containerID) {
             let folder = cloud.appendingPathComponent("Documents", isDirectory: true)
             do {
                 try files.createDirectory(at: folder, withIntermediateDirectories: true)
