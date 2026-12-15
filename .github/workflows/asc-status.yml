@@ -1,0 +1,36 @@
+name: ASC 現況查詢（只讀）
+
+# 推到 asc-status 分支就跑：讀花椰菜相機在 App Store Connect 的現況（App 紀錄、版本、build、類別、
+# 年齡分級、價格、上架地區、各語系文案、截圖、審查資訊），最後印一張 1.0 送審前檢查表。只讀，什麼都不改。
+# 不用推 main。workflow_dispatch 要這個檔在預設分支（main）上才看得到，先留著給以後用。
+# repo 是公開的，紀錄任何人都看得到：腳本不印金鑰、JWT、審查聯絡人內容。
+# 推這個分支也會觸發 ios.yml，但它的 job 只在 main、手動執行、commit 訊息有 [testflight] 時才跑，這裡會整個略過。
+on:
+  push:
+    branches: [asc-status]
+  workflow_dispatch:
+
+concurrency:
+  group: asc-status
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝套件
+        run: pip install -q pyjwt cryptography requests
+      - name: 讀 App Store Connect 現況（只讀）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python -I .aso/asc_status.py
