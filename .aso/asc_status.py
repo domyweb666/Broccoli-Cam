@@ -219,8 +219,15 @@ def show_price(asc, app, label=""):
         print("  沒設定價格")
         return None
     base = rel_id(sched, "baseTerritory")
-    prices, inc = asc.get_all(f"/v1/appPriceSchedules/{sched['id']}/manualPrices"
-                              f"?include=appPricePoint,territory&limit=50")
+    try:
+        prices, inc = asc.get_all(f"/v1/appPriceSchedules/{sched['id']}/manualPrices"
+                                  f"?include=appPricePoint,territory&limit=50")
+    except ASCError as e:
+        if e.status != 404:
+            raise
+        # 沒設過價格的 app：價格表讀得到一個空殼，但裡面的價格是 404
+        print(f"  沒設定價格（基準地區 {base or '沒設'}，價格表是空的）")
+        return None
     points = {x["id"]: x["attributes"] for x in inc if x["type"] == "appPricePoints"}
     print(f"  基準地區：{base}")
     for p in prices:

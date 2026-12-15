@@ -112,6 +112,33 @@ SCREENSHOT_SIZES = {
 }
 
 
+def merged_argv(tokens=None):
+    """命令列參數，加上推分支觸發時 commit 訊息裡的旗標、手動執行時填的參數。
+    工作流程把 commit 訊息放進 HEAD_MSG、手動執行填的放進 DISPATCH_ARGS：
+      [asc-apply]          → --apply（真的寫入）
+      [asc: --build 31]    → 中括號裡的照原樣加進參數（用 shlex 切，不經過 shell）
+      tokens 另外對照的，例如 asc_release.py 的 [asc-submit-for-review] → --submit-for-review
+    commit 訊息是公開的：聯絡人、電話這類資料不要寫在這裡，放 repo secrets。"""
+    import shlex
+    tokens = {"[asc-apply]": "--apply", **(tokens or {})}
+    argv = list(sys.argv[1:])
+    msg = os.environ.get("HEAD_MSG") or ""
+    for token, flag in tokens.items():
+        if token in msg:
+            argv.append(flag)
+    for chunk in re.findall(r"\[asc:([^\]]*)\]", msg):
+        argv += shlex.split(chunk)
+    argv += shlex.split(os.environ.get("DISPATCH_ARGS") or "")
+    return argv
+
+
+def parse_known(parser, tokens=None):
+    args, unknown = parser.parse_known_args(merged_argv(tokens))
+    if unknown:
+        print(f"（這支用不到的參數，略過：{' '.join(unknown)}）")
+    return args
+
+
 class ASCError(Exception):
     def __init__(self, method, path, status, text):
         self.status = status

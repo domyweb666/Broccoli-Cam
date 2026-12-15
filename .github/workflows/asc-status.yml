@@ -34,3 +34,15 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: python -I .aso/asc_status.py
+      # 其他三支寫入腳本的只讀試跑：不帶 commit 訊息、不帶 --apply，ASC() 在唯讀模式擋掉 GET 以外的請求
+      - name: 試跑寫入腳本的只讀模式（不寫入）
+        continue-on-error: true
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python -I .aso/check_metadata.py || true
+          python -I .aso/asc_push.py --dry-run --price-free --territories-from org.domyweb.bigkeyboard --copyright-from org.domyweb.bigkeyboard || true
+          python -I .aso/asc_screenshots.py --dry-run || true
+          python -I .aso/asc_release.py --dry-run --contact-from org.domyweb.bigkeyboard

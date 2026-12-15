@@ -1,0 +1,49 @@
+name: 審查資訊、選 build、送審（花椰菜相機）
+
+# 推到 asc-release 分支就跑 .aso/asc_release.py：審查備註（.aso/審查備註.md）、審查聯絡人、審查附件（.aso/審查附件/）、選 build。
+# 預設只讀。commit 訊息旗標：
+#   [asc-apply]                    真的寫（審查資訊、附件；有 build 號就選上去）。不送審
+#   [asc: --build 31]              要用的 build 號
+#   [asc: --contact-from org.domyweb.bigkeyboard]   聯絡人照豆鍵（不印內容）；或設 repo secrets ASC_REVIEW_*
+#   [asc-submit-for-review]        真的送審：要同時有 [asc-apply] 和 build 號，送審前檢查全過才送。送出去收不回，只能撤回
+# 推這個分支也會觸發 ios.yml，但它的 job 會整個略過（沒有 [testflight]）。
+on:
+  push:
+    branches: [asc-release]
+  workflow_dispatch:
+    inputs:
+      args:
+        description: "額外參數（例如 --apply）。手動執行要這個檔在 main 上才看得到"
+        type: string
+        default: ""
+
+concurrency:
+  group: asc-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝套件
+        run: pip install -q pyjwt cryptography requests
+      - name: 審查資訊、附件、build（預設只讀）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_REVIEW_FIRST_NAME: ${{ secrets.ASC_REVIEW_FIRST_NAME }}
+          ASC_REVIEW_LAST_NAME: ${{ secrets.ASC_REVIEW_LAST_NAME }}
+          ASC_REVIEW_PHONE: ${{ secrets.ASC_REVIEW_PHONE }}
+          ASC_REVIEW_EMAIL: ${{ secrets.ASC_REVIEW_EMAIL }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          DISPATCH_ARGS: ${{ inputs.args }}
+        run: python -I .aso/asc_release.py
