@@ -10,7 +10,7 @@
 #   App 資訊的語系：名稱、副標、隱私權政策網址
 #   App 資訊：主要／次要類別、年齡分級問卷（答案在下面 AGE_RATING）
 #   版本：版權字樣（--copyright「…」、--copyright-from <bundle id> 照另一個 app，或 04-metadata.md 寫的「版權：…」），
-#         沒給就不動
+#         沒給就不動；發布方式（--release-type manual＝通過後手動發布、after-approval＝通過就上架），沒給就不動
 #   App：第三方內容宣告（--content-rights none|uses），沒給就不動
 #   價格（--price-free）：還沒設價格才設成免費（基準地區台灣）；已經設了就不動
 #   上架地區（--territories-from <bundle id>）：還沒設才照那個 app 的地區設；已經設了只比對、不動
@@ -56,6 +56,8 @@ FALSE_FIELDS = ("advertising", "ageAssurance", "datingAndRelationships", "gambli
                 "lootBox", "messagingAndChat", "parentalControls", "sharedLocation", "socialMedia",
                 "unrestrictedWebAccess", "userGeneratedContent")
 AGE_RATING = {**{k: "NONE" for k in NONE_FIELDS}, **{k: False for k in FALSE_FIELDS}}
+# 發布方式（appStoreVersions 的 releaseType；SCHEDULED 要另外給日期，這裡不做）
+RELEASE_TYPES = {"manual": "MANUAL", "after-approval": "AFTER_APPROVAL"}
 assert set(AGE_RATING) == set(AGE_RATING_QUESTIONS), "年齡分級題目跟 asc_api.py 對不上"
 
 
@@ -70,6 +72,8 @@ def parse_args():
     p.add_argument("--secondary-category")
     p.add_argument("--copyright", help="版權字樣，例如「2026 某某某」")
     p.add_argument("--copyright-from", metavar="BUNDLE_ID", help="照這個 app 最新版本的版權字樣（例如豆鍵）")
+    p.add_argument("--release-type", choices=tuple(RELEASE_TYPES),
+                   help="發布方式：manual＝審核通過後自己按發布；after-approval＝通過就自動上架")
     p.add_argument("--content-rights", choices=("none", "uses"),
                    help="App 有沒有用到第三方內容（none＝沒有、uses＝有且有授權）")
     p.add_argument("--skip-age-rating", action="store_true", help="不動年齡分級")
@@ -294,9 +298,13 @@ def main():
             print(f"\n  版權字樣照 {ref['attributes']['name']} 的：{cr}")
         else:
             print(f"\n  !! {ref['attributes']['name']} 沒有版權字樣可以照")
-    if settings.get("copyright"):
+    release_type = RELEASE_TYPES.get(args.release_type)
+    if settings.get("copyright") or release_type:
         print("\n── 版本設定")
+    if settings.get("copyright"):
         changes += diff_line("版權字樣", version["attributes"].get("copyright"), settings["copyright"])
+    if release_type:
+        changes += diff_line("發布方式", version["attributes"].get("releaseType"), release_type)
     if args.content_rights:
         want = "USES_THIRD_PARTY_CONTENT" if args.content_rights == "uses" else "DOES_NOT_USE_THIRD_PARTY_CONTENT"
         changes += diff_line("第三方內容宣告", app["attributes"].get("contentRightsDeclaration"), want)
@@ -382,10 +390,15 @@ def main():
         asc.call("PATCH", f"/v1/ageRatingDeclarations/{age['id']}",
                  {"data": {"type": "ageRatingDeclarations", "id": age["id"], "attributes": age_diff}})
         print(f"  年齡分級：改 {len(age_diff)} 題")
+    vattrs = {}
     if settings.get("copyright") and version["attributes"].get("copyright") != settings["copyright"]:
+        vattrs["copyright"] = settings["copyright"]
+    if release_type and version["attributes"].get("releaseType") != release_type:
+        vattrs["releaseType"] = release_type
+    if vattrs:
         asc.call("PATCH", f"/v1/appStoreVersions/{version['id']}", {"data": {
-            "type": "appStoreVersions", "id": version["id"], "attributes": {"copyright": settings["copyright"]}}})
-        print("  版權字樣：寫入")
+            "type": "appStoreVersions", "id": version["id"], "attributes": vattrs}})
+        print(f"  版本設定：改 {', '.join(vattrs)}")
     if args.content_rights:
         want = "USES_THIRD_PARTY_CONTENT" if args.content_rights == "uses" else "DOES_NOT_USE_THIRD_PARTY_CONTENT"
         if app["attributes"].get("contentRightsDeclaration") != want:
@@ -431,6 +444,12 @@ def main():
             ok = rel_id(info_now, rel) == settings[k]
             bad += not ok
             print(f"  {'OK ' if ok else '不符'} {rel} = {settings[k]}")
+    if vattrs:
+        now = asc.call("GET", f"/v1/appStoreVersions/{version['id']}")["data"]["attributes"]
+        for k, v in vattrs.items():
+            ok = now.get(k) == v
+            bad += not ok
+            print(f"  {'OK ' if ok else '不符'} 版本 {k} = {v}")
     if age_diff:
         now = asc.call("GET", f"/v1/appInfos/{info['id']}/ageRatingDeclaration")["data"]["attributes"]
         wrong = [k for k, v in AGE_RATING.items() if now.get(k) != v]

@@ -1,10 +1,12 @@
 name: 上架文案寫進 App Store Connect（花椰菜相機 1.0）
 
 # 推到 asc-metadata 分支就跑 .aso/asc_push.py：名稱、副標、描述、關鍵字、宣傳文字、網址（繁中＋英國英文）、
-# 類別、年齡分級；選用：版權字樣、第三方內容宣告、價格（免費）、上架地區（照別的 app）。
+# 類別、年齡分級；選用：發布方式、版權字樣、第三方內容宣告、價格（免費）、上架地區（照別的 app）。
 # 預設只讀：印出「後台現在 vs 定稿」。commit 訊息帶 [asc-apply] 才真的寫，寫完重讀逐欄比對。
 # 其他參數寫在 commit 訊息的 [asc: …] 裡，例如：
-#   [asc-apply] [asc: --content-rights none --copyright-from org.domyweb.bigkeyboard --price-free --territories-from org.domyweb.bigkeyboard]
+#   [asc-apply] [asc: --release-type manual --content-rights none --copyright-from org.domyweb.bigkeyboard
+#                     --price-free --territories-from org.domyweb.bigkeyboard]
+#   （--release-type manual＝審核通過後手動發布；--price-free＝免費、基準地區台灣；--territories-from＝上架地區照豆鍵）
 # 不動截圖、審查資訊、build，不送審。推這個分支也會觸發 ios.yml，但它的 job 會整個略過（沒有 [testflight]）。
 on:
   push:
