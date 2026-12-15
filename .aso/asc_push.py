@@ -79,6 +79,8 @@ def parse_args():
     p.add_argument("--skip-age-rating", action="store_true", help="不動年齡分級")
     p.add_argument("--price-free", action="store_true", help="還沒設價格的話，設成免費（基準地區台灣）")
     p.add_argument("--territories-from", metavar="BUNDLE_ID", help="還沒設上架地區的話，照這個 app 的地區設")
+    p.add_argument("--exclude-territories", metavar="CODES",
+                   help="搭配 --territories-from：照抄時拿掉這些地區（逗號分隔，例如 CHN，中國大陸要 ICP 備案）")
     a = parse_known(p)
     if a.apply and a.dry_run:
         p.error("--apply 跟 --dry-run 只能選一個")
@@ -336,6 +338,11 @@ def main():
             print(f"    多的：{' '.join(sorted(set(mine_yes) - set(ref_yes))) or '沒有'}")
             print(f"    少的：{' '.join(sorted(set(ref_yes) - set(mine_yes))) or '沒有'}")
         else:
+            drop = {t.strip().upper() for t in (args.exclude_territories or "").split(",") if t.strip()}
+            if drop:
+                ref_t = (ref_t[0], {t: (ok and t not in drop) for t, ok in ref_t[1].items()})
+                ref_yes = sorted(t for t, ok in ref_t[1].items() if ok)
+                print(f"  照 {ref['attributes']['name']}，但拿掉：{' '.join(sorted(drop))}")
             territory_plan = ref_t
             print(f"  [新增] 照 {ref['attributes']['name']}：可下載 {len(ref_yes)} 個、"
                   f"不上架 {len(ref_t[1]) - len(ref_yes)} 個、新地區自動上架 {ref_t[0]}")
