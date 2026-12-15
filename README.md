@@ -13,7 +13,7 @@
 ### 錄影：照著稿子唸，字跟著你走
 
 <p align="center">
-  <img src="docs/images/readme/home.jpg" width="30%" alt="主畫面：提詞框在鏡頭正下方，最下面一排是腳本、素材、錄影鍵、模式、設定">
+  <img src="docs/images/readme/home.jpg" width="30%" alt="主畫面錄影中：提詞框在鏡頭正下方，唸過的字變綠，最下面一排是腳本、素材、錄影鍵、模式、設定">
   <img src="docs/images/readme/script.jpg" width="30%" alt="腳本編輯頁：分段線畫成橫線，上方列出每一段大約要講多久">
   <img src="docs/images/readme/listener.jpg" width="30%" alt="有人聽：聆聽者占滿畫面，自己的畫面縮在右下角">
 </p>
