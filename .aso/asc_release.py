@@ -409,25 +409,32 @@ def main():
                 print(f"  {lc} 描述：{'改 ' + str(len(diff)) + ' 行' if diff else '已經一樣'}")
 
     # ── 審查備註 ──
-    if first:
-        head, notes = load_first_notes()
-        print(f"\n── 審查備註（.aso/審查備註.md〈{head}〉）")
-    else:
-        _, paragraph = load_update_text()
-        old = ((review_detail(asc, prev["id"]) or {}).get("attributes") or {}).get("notes") or ""
-        for dropped in DROP_NOTES_FROM:
-            para = blocks(f"{dropped}-送審稿.md")[2]
-            if old.startswith(para):
-                old = old[len(para):].lstrip()
-                print(f"  審查備註：拿掉 {dropped} 加的那段")
-        notes = old if old.startswith(paragraph) else (paragraph + "\n\n" + old).strip()
-        print("\n── 審查備註（這次的段落＋上一個上架版本的備註）")
-    size = len(notes.encode("utf-8"))
-    print(f"  {len(notes)} 字、{size} bytes（上限 {NOTES_MAX_BYTES} bytes）")
-    if not args.apply:
-        print("  " + notes.replace("\n", "\n  "))
-    if size > NOTES_MAX_BYTES:
-        sys.exit(f"審查備註超過 {NOTES_MAX_BYTES} bytes，多了 {size - NOTES_MAX_BYTES}。寫短再跑。")
+    notes = None
+    try:
+        if first:
+            head, notes = load_first_notes()
+            print(f"\n── 審查備註（.aso/審查備註.md〈{head}〉）")
+        else:
+            _, paragraph = load_update_text()
+            old = ((review_detail(asc, prev["id"]) or {}).get("attributes") or {}).get("notes") or ""
+            for dropped in DROP_NOTES_FROM:
+                para = blocks(f"{dropped}-送審稿.md")[2]
+                if old.startswith(para):
+                    old = old[len(para):].lstrip()
+                    print(f"  審查備註：拿掉 {dropped} 加的那段")
+            notes = old if old.startswith(paragraph) else (paragraph + "\n\n" + old).strip()
+            print("\n── 審查備註（這次的段落＋上一個上架版本的備註）")
+    except CopyMissing as e:
+        if args.apply:
+            sys.exit(f"{e}。審查資訊不寫。")
+        print(f"\n── 審查備註：{e}，先跳過")
+    if notes is not None:
+        size = len(notes.encode("utf-8"))
+        print(f"  {len(notes)} 字、{size} bytes（上限 {NOTES_MAX_BYTES} bytes）")
+        if not args.apply:
+            print("  " + notes.replace("\n", "\n  "))
+        if size > NOTES_MAX_BYTES:
+            sys.exit(f"審查備註超過 {NOTES_MAX_BYTES} bytes，多了 {size - NOTES_MAX_BYTES}。寫短再跑。")
 
     # ── 聯絡人（不印內容）──
     contact, where = contact_inputs(args), "參數或 repo secrets"
@@ -440,7 +447,7 @@ def main():
         contact = {**{k: a[k] for k in CONTACT_FIELDS if a.get(k)}, **contact}
         where = "上一版（缺的欄位）"
     print(f"\n── 審查聯絡人：{len(contact)}/{len(CONTACT_FIELDS)} 欄有值（來源：{where if contact else '沒有'}；內容不印）")
-    attrs = {"notes": notes, **contact}
+    attrs = {**({"notes": notes} if notes is not None else {}), **contact}
     if first:
         attrs["demoAccountRequired"] = False  # App 沒有登入，不用示範帳號
     detail_id = write_review(asc, version["id"], attrs, args.apply)
