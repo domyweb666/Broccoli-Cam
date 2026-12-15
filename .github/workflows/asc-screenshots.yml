@@ -1,0 +1,42 @@
+name: 上架截圖換進 App Store Connect（花椰菜相機 1.0）
+
+# 推到 asc-screenshots 分支就跑 .aso/asc_screenshots.py：.aso/截圖/out/6.9（1320×2868 → APP_IPHONE_67）、
+# 6.3（1206×2622 → APP_IPHONE_61，有才傳）換進 1.0 的繁中截圖組。
+# 預設只讀：檢查圖檔尺寸、印出會怎麼換。commit 訊息帶 [asc-apply] 才真的換（先清空那組、傳、等處理完、排順序、讀回比對）。
+# 不動文字、不選 build、不送審。推這個分支也會觸發 ios.yml，但它的 job 會整個略過（沒有 [testflight]）。
+on:
+  push:
+    branches: [asc-screenshots]
+  workflow_dispatch:
+    inputs:
+      args:
+        description: "額外參數（例如 --apply）。手動執行要這個檔在 main 上才看得到"
+        type: string
+        default: ""
+
+concurrency:
+  group: asc-screenshots
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝套件
+        run: pip install -q pyjwt cryptography requests
+      - name: 換截圖（預設只讀）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          DISPATCH_ARGS: ${{ inputs.args }}
+        run: python -I .aso/asc_screenshots.py

@@ -1,0 +1,44 @@
+name: 上架文案寫進 App Store Connect（花椰菜相機 1.0）
+
+# 推到 asc-metadata 分支就跑 .aso/asc_push.py：名稱、副標、描述、關鍵字、宣傳文字、網址（繁中＋英國英文）、
+# 類別、年齡分級；選用：版權字樣、第三方內容宣告、價格（免費）、上架地區（照別的 app）。
+# 預設只讀：印出「後台現在 vs 定稿」。commit 訊息帶 [asc-apply] 才真的寫，寫完重讀逐欄比對。
+# 其他參數寫在 commit 訊息的 [asc: …] 裡，例如：
+#   [asc-apply] [asc: --content-rights none --copyright-from org.domyweb.bigkeyboard --price-free --territories-from org.domyweb.bigkeyboard]
+# 不動截圖、審查資訊、build，不送審。推這個分支也會觸發 ios.yml，但它的 job 會整個略過（沒有 [testflight]）。
+on:
+  push:
+    branches: [asc-metadata]
+  workflow_dispatch:
+    inputs:
+      args:
+        description: "額外參數（例如 --apply）。手動執行要這個檔在 main 上才看得到"
+        type: string
+        default: ""
+
+concurrency:
+  group: asc-metadata
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝套件
+        run: pip install -q pyjwt cryptography requests
+      - name: 文案、類別、年齡分級（預設只讀）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          DISPATCH_ARGS: ${{ inputs.args }}
+        run: python -I .aso/asc_push.py
