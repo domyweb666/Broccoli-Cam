@@ -1,11 +1,14 @@
 #if targetEnvironment(simulator)
 import AVFoundation
+import CoreImage
 import SwiftUI
 
 /// 測試用（只在模擬器版）：啟動參數 `-debugDemoProject cut` 會在 App 資料夾裡現做一支 1:44 的示範影片
 /// 和一份字幕專案（句子照 31 規格 F2 的範例、有稿子），開 App 直接進剪一剪頁。給 CI 的 UI 測試截圖用。
 ///
-/// 影片：直式 360×640、15 格，上下兩塊灰色；聲音：每句講話的時間是 220 Hz 加泛音（約 -26 dBFS），全程有 -55 dBFS 的底噪。
+/// 影片：直式 720×1280、30 格。畫面是 App 裡聆聽者 2（b）的短片一支接一支（商店截圖、README 要看得到人，不能是灰塊；
+/// 主畫面預設的聆聽者是 1，截「有人聽」時兩個人不會撞在一起），短片讀不到才退回上下兩塊灰色。
+/// 聲音：每句講話的時間是 220 Hz 加泛音（約 -26 dBFS），全程有 -55 dBFS 的底噪。
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重做一份新的，舊的示範專案刪掉，測試每次都從「還沒剪」開始。
 enum DemoProject {
@@ -17,10 +20,12 @@ enum DemoProject {
 
     private static let lastKey = "debugDemoProjectID"
     static let duration: Double = 104
-    private static let fps: Int32 = 15
+    private static let fps: Int32 = 30
     private static let sampleRate: Double = 44100
-    private static let width = 360
-    private static let height = 640
+    private static let width = 720
+    private static let height = 1280
+    /// 示範影片裡講話的人：聆聽者短片的哪一位。
+    static let creator = "b"
 
     private struct DemoError: LocalizedError {
         let reason: String
@@ -104,6 +109,71 @@ enum DemoProject {
                              firstSound: sentences.first?.start, lastSound: sentences.last?.end)
     }
 
+    /// 商店截圖擺在提詞框的稿子（-debugDemoScript）：time 是示範影片講的那篇，outline 是同一篇的提綱。
+    static func script(named name: String?) -> (title: String, body: String)? {
+        switch name {
+        case "time":
+            let body = [
+                "大家好，今天想跟你聊一本書。這本書改變了我看時間的方式。",
+                "我以前總覺得時間不夠用，後來發現是我把時間切得太碎。",
+                "我們先從一天的開頭講起。早上起床先不要看手機，先想今天最重要的一件事，把它寫在紙上，放在看得到的地方。",
+                "接下來的兩個小時只做這件事。中間有人找你，先記下來，等這段時間結束再回覆。",
+                "一開始會很不習慣，總覺得漏掉了什麼訊息。但做了一個禮拜之後，我發現事情反而做得比較快，因為注意力沒有一直被打斷。",
+                "書裡說，時間不是不夠，是被切碎了。今天就先講到這裡，下次再聊這本書的後半段。謝謝你聽到最後。"
+            ].joined(separator: "\n\n")
+            return ("時間不夠用？聊一本書", body)
+        case "outline":
+            let body = [
+                "・早上先想今天最重要的一件事",
+                "・接下來兩個小時只做這件事",
+                "・有人找你，先記下來",
+                "・做一個禮拜，事情反而比較快"
+            ].joined(separator: "\n")
+            return ("時間不夠用？提綱", body)
+        default:
+            return nil
+        }
+    }
+
+    /// 另存一份到素材（跟匯出後另存的是同一個地方）。
+    static func keep(_ movie: URL) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            MaterialsFolder.keep(movie) { _ in continuation.resume() }
+        }
+    }
+
+    /// 素材頁截圖用：從示範影片直通剪幾段另存成品，長度各不同，第二支收藏。加上編輯中那一支和另存的整支一共 6 格。
+    static func keepExtras(from movie: URL) async {
+        let spans: [(start: Double, end: Double)] = [(6, 54), (20, 92), (31, 66), (40, 101)]
+        for span in spans {
+            let clip = FileManager.default.temporaryDirectory.appendingPathComponent("demo-\(UUID().uuidString).mov")
+            guard let session = AVAssetExportSession(asset: AVURLAsset(url: movie),
+                                                     presetName: AVAssetExportPresetPassthrough) else { continue }
+            session.outputURL = clip
+            session.outputFileType = .mov
+            session.timeRange = CMTimeRange(start: CMTime(seconds: span.start, preferredTimescale: 600),
+                                            end: CMTime(seconds: span.end, preferredTimescale: 600))
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                session.exportAsynchronously {
+                    continuation.resume()
+                }
+            }
+            if session.status == .completed { await keep(clip) }
+            try? FileManager.default.removeItem(at: clip)
+        }
+        // 收藏一支，素材頁看得到愛心。
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            MaterialsFolder.list { items, _ in
+                if items.count > 1 {
+                    var favorites = MaterialsFavorites.load()
+                    favorites.insert("file:" + items[1].name)
+                    MaterialsFavorites.save(favorites)
+                }
+                continuation.resume()
+            }
+        }
+    }
+
     /// 在 folder 裡做 demo.mov，再用它建字幕專案。上一份示範專案先刪掉。
     private static func build(in folder: URL) async throws -> (id: UUID, movie: URL, script: String) {
         let store = CaptionStore.shared
@@ -182,6 +252,7 @@ enum DemoProject {
         guard writer.startWriting() else { throw writer.error ?? DemoError(reason: "寫不了") }
         writer.startSession(atSourceTime: .zero)
         guard let pool = adaptor.pixelBufferPool else { throw DemoError(reason: "沒有影格緩衝區") }
+        let people = CreatorFrames(person: creator)
 
         // 講話的範圍換成樣本編號。
         let spans: [(Int, Int)] = sentences.map { sentence in
@@ -197,7 +268,14 @@ enum DemoProject {
             if writer.status == .failed { throw writer.error ?? DemoError(reason: "寫檔器失敗") }
             var wrote = false
             if videoIndex < frames, video.isReadyForMoreMediaData {
-                try appendFrame(videoIndex, pool: pool, adaptor: adaptor, writer: writer)
+                if let person = await people?.next(width: width, height: height) {
+                    guard adaptor.append(person, withPresentationTime: CMTime(value: CMTimeValue(videoIndex),
+                                                                               timescale: fps)) else {
+                        throw writer.error ?? DemoError(reason: "畫面寫不進去")
+                    }
+                } else {
+                    try appendFrame(videoIndex, pool: pool, adaptor: adaptor, writer: writer)
+                }
                 videoIndex += 1
                 wrote = true
             }
@@ -282,10 +360,85 @@ enum DemoProject {
     }
 }
 
+/// 示範影片的畫面：聆聽者短片一支接一支讀出來，讀完從頭再來。待機和反應穿插，看起來像講話時的小動作。
+/// 短片沒放進 App 就是 nil，示範影片退回灰色色塊。
+private final class CreatorFrames {
+    private let urls: [URL]
+    private var index = 0
+    private var reader: AVAssetReader?
+    private var output: AVAssetReaderTrackOutput?
+    private var pool: CVPixelBufferPool?
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    init?(person: String) {
+        let names = ["idle_1", "nod_1", "idle_2", "tilt", "idle_3", "brow", "idle_1", "lean", "idle_2", "nod_2", "idle_3"]
+        let found = names.compactMap { Bundle.main.url(forResource: "companion_\(person)_\($0)", withExtension: "mp4") }
+        guard !found.isEmpty else { return nil }
+        urls = found
+    }
+
+    /// 下一格，大小是 width×height。整輪都讀不到回 nil。
+    func next(width: Int, height: Int) async -> CVPixelBuffer? {
+        for _ in 0...urls.count {
+            if output == nil { await open() }
+            if let sample = output?.copyNextSampleBuffer(), let frame = CMSampleBufferGetImageBuffer(sample) {
+                return fitted(frame, width: width, height: height)
+            }
+            reader?.cancelReading()
+            reader = nil
+            output = nil
+            index = (index + 1) % urls.count
+        }
+        return nil
+    }
+
+    private func open() async {
+        let asset = AVURLAsset(url: urls[index])
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let made = try? AVAssetReader(asset: asset) else { return }
+        let trackOutput = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: NSNumber(value: kCVPixelFormatType_32BGRA)
+        ])
+        trackOutput.alwaysCopiesSampleData = false
+        guard made.canAdd(trackOutput) else { return }
+        made.add(trackOutput)
+        guard made.startReading() else { return }
+        reader = made
+        output = trackOutput
+    }
+
+    /// 大小一樣就直接用；不一樣就等比例填滿、置中裁掉。
+    private func fitted(_ frame: CVPixelBuffer, width: Int, height: Int) -> CVPixelBuffer? {
+        if CVPixelBufferGetWidth(frame) == width, CVPixelBufferGetHeight(frame) == height { return frame }
+        if pool == nil {
+            let attributes: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: NSNumber(value: kCVPixelFormatType_32BGRA),
+                kCVPixelBufferWidthKey as String: NSNumber(value: width),
+                kCVPixelBufferHeightKey as String: NSNumber(value: height),
+                kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()
+            ]
+            CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool)
+        }
+        var made: CVPixelBuffer?
+        guard let pool, CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &made) == kCVReturnSuccess,
+              let target = made else { return nil }
+        let image = CIImage(cvPixelBuffer: frame)
+        let scale = max(CGFloat(width) / image.extent.width, CGFloat(height) / image.extent.height)
+        let scaled = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let moveX = (CGFloat(width) - scaled.extent.width) / 2 - scaled.extent.minX
+        let moveY = (CGFloat(height) - scaled.extent.height) / 2 - scaled.extent.minY
+        let placed = scaled.transformed(by: CGAffineTransform(translationX: moveX, y: moveY))
+        Self.context.render(placed, to: target, bounds: CGRect(x: 0, y: 0, width: width, height: height),
+                            colorSpace: CGColorSpaceCreateDeviceRGB())
+        return target
+    }
+}
+
 /// 示範專案的入口畫面：做好就直接顯示剪一剪頁。
 /// finish 顯示完成頁（剛錄完那支），從那裡一鍵整理、匯出；匯出的截圖另外加 -debugPhotoResult ok／denied。
 /// 畫面截圖用的另外四種：home 直接開相機主畫面（不等相機權限，模擬器沒有鏡頭、預覽是黑的），
-/// materials 先做一支示範專案和一支另存的成品再開素材頁，achievements 先記幾次錄影、剪一剪再開成就頁，
+/// materials 先做一支示範專案、另存整支和剪出來的 4 段（收藏一段）再開素材頁，一共 6 格，
+/// achievements 先記幾次錄影、剪一剪、字幕、一鍵整理、補錄、匯出再開成就頁（6 張貼紙），
 /// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
 struct DemoProjectView: View {
     let mode: String
@@ -332,15 +485,19 @@ struct DemoProjectView: View {
             do {
                 if mode == "materials" {
                     let made = try await DemoProject.makeFinish()
-                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                        MaterialsFolder.keep(made.url) { _ in continuation.resume() }
-                    }
+                    await DemoProject.keep(made.url)
+                    await DemoProject.keepExtras(from: made.url)
                     screenReady = true
                 } else if mode == "achievements" || mode == "settings" {
+                    // 錄過 4 段、分在 3 天；剪一剪、字幕、一鍵整理、補錄、匯出各一次：拿到 6 張，其他是進度圈。
                     let store = AchievementStore.shared
-                    for _ in 0..<3 { store.record(.recording) }
-                    store.record(.cut)
-                    store.record(.caption)
+                    let calendar = Calendar.current
+                    for daysAgo in [3, 1, 0, 0] {
+                        store.record(.recording, on: calendar.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date())
+                    }
+                    for event in [AchievementEvent.cut, .caption, .tidy, .patch, .export] {
+                        store.record(event)
+                    }
                     store.clearBanner()
                     screenReady = true
                 } else if mode == "finish" {

@@ -56,7 +56,11 @@ final class FramePipeline: NSObject {
         var changesPixels: Bool { lookEnabled && !look.needsNoPixelWork }
         /// 過場中也要走處理過的預覽：舊的樣子可能是「沒開優化」，那時候原本看的是原生預覽，遮罩畫不上去。
         var needsMetal: Bool {
-            CameraGPU.isAvailable && (stabilized || changesPixels || transitionRunning)
+            #if targetEnvironment(simulator)
+            // 測試用：模擬器把相機影格轉成直的時候，原生預覽層只畫得出轉之前的樣子，一律走處理過的預覽。
+            if FramePipeline.simulatorTurn != 0 { return CameraGPU.isAvailable }
+            #endif
+            return CameraGPU.isAvailable && (stabilized || changesPixels || transitionRunning)
         }
         var transitionRunning: Bool {
             transition?.progress(at: CACurrentMediaTime()) != nil
@@ -675,6 +679,12 @@ extension FramePipeline: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput,
                        didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
+        #if targetEnvironment(simulator)
+        if Self.simulatorTurn != 0, let upright = simulatorUpright(sampleBuffer) {
+            handle(upright)
+            return
+        }
+        #endif
         handle(sampleBuffer)
     }
 
@@ -687,3 +697,70 @@ extension FramePipeline: AVCaptureVideoDataOutputSampleBufferDelegate {
         notePace(late: true)
     }
 }
+
+#if targetEnvironment(simulator)
+// MARK: - 模擬器的相機（測試用）
+
+extension FramePipeline {
+    /// 測試用（只在模擬器版）：limrun 的假相機固定給 1920×1080 橫的影格，連線的 videoRotationAngle 設了讀回來還是 0，
+    /// 預覽和錄影都是橫的。UserDefaults 的 debugCameraTurn 寫 90、-90 或 180（順時針幾度），就先把每張影格轉正，
+    /// 後面的預覽、錄影、分析都當成相機給的是直式影格（跟真機一樣）。只看 App 開的時候的值。
+    static let simulatorTurn: Int = {
+        let value = UserDefaults.standard.integer(forKey: "debugCameraTurn")
+        return [90, -90, 180].contains(value) ? value : 0
+    }()
+
+    /// 轉好的影格放這裡借。只在 videoQueue 用。
+    private static var simulatorPool: CVPixelBufferPool?
+    private static var simulatorPoolWidth = 0
+    private static var simulatorPoolHeight = 0
+
+    /// 把影格轉正，包回 CMSampleBuffer，時間照舊。本來就是直的、或做不出來，回 nil（照原本的影格處理）。
+    fileprivate func simulatorUpright(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer? {
+        guard let source = CMSampleBufferGetImageBuffer(sampleBuffer), let context = CameraGPU.context else { return nil }
+        let width = CVPixelBufferGetWidth(source)
+        let height = CVPixelBufferGetHeight(source)
+        let turn = Self.simulatorTurn
+        guard width > height || turn == 180 else { return nil }
+        let sideways = abs(turn) == 90
+        let outWidth = sideways ? height : width
+        let outHeight = sideways ? width : height
+        guard let pool = Self.uprightPool(width: outWidth, height: outHeight) else { return nil }
+        var made: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &made) == kCVReturnSuccess,
+              let output = made else { return nil }
+        let image = Self.turned(CameraGPU.image(source), by: turn)
+        Self.copyColorTags(from: source, to: output)
+        context.render(image, to: output, bounds: CGRect(x: 0, y: 0, width: outWidth, height: outHeight),
+                       colorSpace: CameraGPU.colorSpace)
+        var described: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: output,
+                                                           formatDescriptionOut: &described) == noErr,
+              let format = described else { return nil }
+        var timing = CMSampleTimingInfo()
+        guard CMSampleBufferGetSampleTimingInfo(sampleBuffer, at: 0, timingInfoOut: &timing) == noErr else { return nil }
+        var wrapped: CMSampleBuffer?
+        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: output,
+                                                       formatDescription: format, sampleTiming: &timing,
+                                                       sampleBufferOut: &wrapped) == noErr else { return nil }
+        return wrapped
+    }
+
+    private static func uprightPool(width: Int, height: Int) -> CVPixelBufferPool? {
+        if let pool = simulatorPool, simulatorPoolWidth == width, simulatorPoolHeight == height { return pool }
+        let attributes: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: NSNumber(value: kCVPixelFormatType_32BGRA),
+            kCVPixelBufferWidthKey as String: NSNumber(value: width),
+            kCVPixelBufferHeightKey as String: NSNumber(value: height),
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            kCVPixelBufferMetalCompatibilityKey as String: NSNumber(value: true)
+        ]
+        var made: CVPixelBufferPool?
+        CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &made)
+        simulatorPool = made
+        simulatorPoolWidth = width
+        simulatorPoolHeight = height
+        return made
+    }
+}
+#endif

@@ -309,6 +309,9 @@ final class CameraService: NSObject, ObservableObject {
     /// 請在 sessionQueue 呼叫，錄影中不要叫。照設定開關消除風聲（iOS 18 起）。
     /// 是在錄進檔案前就處理掉的，錄完拿不回原本的風聲，所以留開關。
     private func applyWindNoise() {
+        #if targetEnvironment(simulator)
+        if Self.skipsWindNoise { return }
+        #endif
         guard #available(iOS 18.0, *), let input = micInput, input.isWindNoiseRemovalSupported else { return }
         let wanted = router.preferences.windNoiseRemoval
         guard input.isWindNoiseRemovalEnabled != wanted else { return }
@@ -316,8 +319,16 @@ final class CameraService: NSObject, ObservableObject {
         log("消除風聲\(wanted ? "打開" : "關掉")")
     }
 
+    #if targetEnvironment(simulator)
+    /// 測試用：模擬器沒有真的麥克風。limrun 的假麥克風（iOS 27.2 模擬器）問「消除風聲」支不支援會閃退，模擬器一律不碰。
+    private static var skipsWindNoise: Bool { true }
+    #endif
+
     /// sessionQueue 呼叫。
     private func windNoiseState() -> WindNoiseState {
+        #if targetEnvironment(simulator)
+        if Self.skipsWindNoise { return .unavailable }
+        #endif
         guard #available(iOS 18.0, *), let input = micInput, input.isWindNoiseRemovalSupported else { return .unavailable }
         return input.isWindNoiseRemovalEnabled ? .on : .off
     }

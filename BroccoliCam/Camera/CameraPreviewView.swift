@@ -92,6 +92,10 @@ struct CameraPreviewView: UIViewRepresentable {
             metal.colorspace = CameraGPU.colorSpace
             metal.isOpaque = false
             metal.contentsGravity = .resizeAspect
+            #if targetEnvironment(simulator)
+            // 測試用：limrun 的假相機會在預覽層裡自己疊一層橫的畫面，模擬器把影格轉直（debugCameraTurn）時要壓在它上面。
+            if FramePipeline.simulatorTurn != 0 { metal.zPosition = 1000 }
+            #endif
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             layer.addSublayer(metal)

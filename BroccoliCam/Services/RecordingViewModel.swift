@@ -1487,6 +1487,10 @@ final class RecordingViewModel: ObservableObject {
             // 跟著聲音走的時候不用「停頓等人」，沒唸就不會動。
             // 講了一陣子卻一個字都沒對上，代表辨識沒作用，退回固定速度。
             if speaking && prompter.isPlaying { followSpeakingTicks += 1 }
+            #if targetEnvironment(simulator)
+            // 假的跟讀（debugFakeFollow）沒有辨識結果，不要因為對不上就退回固定速度。
+            if Self.fakeFollowTarget > 0 { followSpeakingTicks = 0 }
+            #endif
             if followSpeakingTicks > 60 && follower.matchCount == 0 {
                 camera?.log("語音跟隨沒有對上稿子，改回固定速度")
                 fallBackToFixedSpeed()
@@ -1783,6 +1787,9 @@ final class RecordingViewModel: ObservableObject {
         let text = currentText
         guard settings?.voiceFollow ?? false, !currentIsPoint, !text.isEmpty, let camera else { return }
         let here = prompter.readingOffset(in: text)
+        #if targetEnvironment(simulator)
+        if startFakeFollow(text: text, from: here) { return }
+        #endif
         guard follower.start(text: text, from: here, charsPerMinute: settings?.speechRate ?? 220) else {
             camera.log("語音跟隨無法啟動，使用固定速度")
             // 有權限卻開不起來（辨識暫時不能用）：這一條算跟丟，鈕照實換樣子。
@@ -1833,3 +1840,35 @@ final class RecordingViewModel: ObservableObject {
         persist()
     }
 }
+
+#if targetEnvironment(simulator)
+// MARK: - 模擬器的跟讀（測試用）
+
+extension RecordingViewModel {
+    /// 測試用（只在模擬器版）：模擬器沒有麥克風，跟讀聽不到聲音。UserDefaults 的 debugFakeFollow 寫稿子的
+    /// 第幾個字（UTF-16），錄影時就不開真的辨識、假裝在跟讀：三秒內把唸過的字變色到那裡、停住，跟讀鈕是在跟的樣子。
+    /// 給商店截圖擺「唸過的字變綠」用；沒設就照原本的流程。只看 App 開的時候的值。
+    static let fakeFollowTarget: Int = UserDefaults.standard.integer(forKey: "debugFakeFollow")
+
+    /// 設了 debugFakeFollow 就換成假的跟讀。有換回 true。
+    fileprivate func startFakeFollow(text: String, from here: Int) -> Bool {
+        let target = min(text.utf16.count, Self.fakeFollowTarget)
+        guard target > 0, phase == .recording else { return false }
+        followLost = false
+        prompter.startFollowing(from: here, in: text)
+        let began = Date()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
+            guard let self, self.phase == .recording, self.prompter.isFollowing else {
+                timer.invalidate()
+                return
+            }
+            let share = min(1, Date().timeIntervalSince(began) / 3)
+            let offset = here + Int(Double(max(0, target - here)) * share)
+            self.prompter.follow(utf16Offset: offset, in: text)
+            if share >= 1 { timer.invalidate() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return true
+    }
+}
+#endif

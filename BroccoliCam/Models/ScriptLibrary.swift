@@ -108,6 +108,9 @@ final class ScriptLibrary: ObservableObject {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         self.fileURL = support.appendingPathComponent("scripts.json")
         load()
+        #if targetEnvironment(simulator)
+        useDemoScript()
+        #endif
     }
 
     // MARK: - 查詢
@@ -488,3 +491,24 @@ enum ScriptTextFile {
         }
     }
 }
+
+#if targetEnvironment(simulator)
+// MARK: - 示範稿（測試用）
+
+extension ScriptLibrary {
+    /// 測試用（只在模擬器版）：啟動參數 -debugDemoScript time（講時間的那篇）或 outline（同一篇的提綱，行首「・」），
+    /// 就把那篇放到最上面、設成使用中；同標題的已經有了就換成它。給商店截圖擺稿子用。
+    fileprivate func useDemoScript() {
+        guard let demo = DemoProject.script(named: UserDefaults.standard.string(forKey: "debugDemoScript")) else { return }
+        if let index = items.firstIndex(where: { $0.title == demo.title }) {
+            items[index].body = demo.body
+            activeID = items[index].id
+        } else {
+            let item = ScriptItem(title: demo.title, body: demo.body)
+            items.insert(item, at: 0)
+            activeID = item.id
+        }
+        finishStructuralChange()
+    }
+}
+#endif
