@@ -51,14 +51,6 @@ final class CutEditorUITests: XCTestCase {
         add(attachment)
     }
 
-    private func dumpTrail(_ app: XCUIApplication, _ name: String) {
-        let element = app.descendants(matching: .any)["debug-cut-trail"].firstMatch
-        let attachment = XCTAttachment(string: element.exists ? element.label : "（找不到 debug-cut-trail）")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
     func testCutFlowScreens() throws {
         let app = launch()
 
@@ -73,22 +65,11 @@ final class CutEditorUITests: XCTestCase {
         shot(app, "cut-01-fresh")
 
         // 2. 按一鍵剪
-        let before = XCTAttachment(string: "hittable=\(button(app, "一鍵剪").isHittable) frame=\(button(app, "一鍵剪").frame)\n" + app.debugDescription)
-        before.name = "cut-dbg-before-tree"
-        before.lifetime = .keepAlways
-        add(before)
-        dumpTrail(app, "cut-dbg-0-before")
+        NSLog("DBG test tap begin")
         button(app, "一鍵剪").tap()
-        dumpTrail(app, "cut-dbg-1-right-after")
-        sleep(5)
-        dumpTrail(app, "cut-dbg-2-after5s")
-        shot(app, "cut-dbg-2-after5s")
+        NSLog("DBG test tap end")
         expect(button(app, "全部救回"), "全部救回", timeout: 90)
-        dumpTrail(app, "cut-dbg-3-after-wait")
-        let after = XCTAttachment(string: app.debugDescription)
-        after.name = "cut-dbg-after-tree"
-        after.lifetime = .keepAlways
-        add(after)
+        NSLog("DBG test wait end")
         expect(textStarting(app, "剪掉 "), "剪掉 N 處")
         expect(text(app, "剪掉 6 處・1:44 → 1:26"), "剪掉 6 處・1:44 → 1:26")
         expect(text(app, "開頭空白 1.8 秒"), "開頭空白 1.8 秒")

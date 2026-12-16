@@ -1,6 +1,10 @@
 import AVFoundation
 import Combine
 import UIKit
+import os
+
+let dbgLog = Logger(subsystem: "debug.onetap", category: "cut")
+
 
 /// 剪一剪清單的一列。留著的句子、剪掉的一段、或被別的剪法整句剪掉的句子。
 struct CutRow: Identifiable, Equatable {
@@ -55,13 +59,6 @@ final class CutEditorModel: ObservableObject {
     @Published private(set) var playerProblem: String?
     /// 正在準備補錄畫面。
     @Published private(set) var isPreparingPatch = false
-    /// 除錯：一鍵剪經過哪些步驟（模擬器版給 UI 測試讀）。
-    @Published private(set) var debugTrail = ""
-
-    func trail(_ step: String) {
-        let stamp = String(format: "%.1f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000))
-        debugTrail += (debugTrail.isEmpty ? "" : " | ") + "\(stamp) \(step)"
-    }
 
     private let store = CaptionStore.shared
     private var video: CaptionVideo?
@@ -160,7 +157,7 @@ final class CutEditorModel: ObservableObject {
 
     /// 畫面消失：停播放器、停掃描、寫檔。
     func teardown() {
-        trail("teardown")
+        dbgLog.notice("DBG teardown")
         loadTask?.cancel()
         loadTask = nil
         scanTask?.cancel()
@@ -172,13 +169,13 @@ final class CutEditorModel: ObservableObject {
     }
 
     func leaveForeground(toBackground: Bool) {
-        trail("leaveForeground bg=\(toBackground)")
+        dbgLog.notice("DBG leaveForeground \(toBackground)")
         if dirty || (toBackground && touched) { saveNow(force: true, backup: toBackground) }
         if toBackground { player.pause() }
     }
 
     func returnToForeground() {
-        trail("returnToForeground")
+        dbgLog.notice("DBG returnToForeground")
         useAudioForPlayback()
         video?.refresh()
     }
@@ -195,7 +192,6 @@ final class CutEditorModel: ObservableObject {
     }
 
     private func load() async {
-        trail("load")
         phase = .loading
         do {
             var loaded = try await store.open(id)
@@ -219,7 +215,7 @@ final class CutEditorModel: ObservableObject {
             }
             try await openPlayer()
             phase = .ready
-            trail("ready")
+            dbgLog.notice("DBG ready")
         } catch {
             guard !Task.isCancelled else { return }
             log("剪一剪打不開：\(error.localizedDescription)")
@@ -316,18 +312,15 @@ final class CutEditorModel: ObservableObject {
 
     /// 一鍵剪：先掃音量（可以取消），掃不到就只靠字和錄影時量到的範圍剪。
     func oneTap() {
-        trail("oneTap phase=\(phase) scanning=\(isScanning) cuts=\(project.cuts.count) lines=\(project.lines.count)")
+        dbgLog.notice("DBG oneTap phase=\(String(describing: self.phase), privacy: .public) scanning=\(self.isScanning)")
         guard phase == .ready, !isScanning else { return }
         isScanning = true
         let source = project
         scanTask = Task {
-            trail("scan start")
             let levels: SoundLevels?
             do {
                 levels = try await SoundLevelScanner.scan(source)
-                trail("scan ok \(levels?.decibels.count ?? -1)")
             } catch {
-                trail("scan error \(error) cancelled=\(Task.isCancelled)")
                 if Task.isCancelled || error is CancellationError {
                     isScanning = false
                     return
@@ -340,14 +333,13 @@ final class CutEditorModel: ObservableObject {
                 return
             }
             isScanning = false
+            dbgLog.notice("DBG scan done levels=\(levels != nil)")
             // 「一鍵剪」只在什麼都沒剪的時候出現，按了就是要剪：之前一鍵剪出來、又救回的那些不沿用
             // （沿用的話會照 AutoCut.applied 的規則維持救回，按了等於沒反應）。自己剪的照舊留著。
             var base = project
             base.cuts = base.cuts.filter { $0.reason == .manual }
-            let made = base.oneTapCuts(levels: levels)
-            trail("made \(made.count) enabled=\(made.filter(\.isEnabled).count)")
-            apply(made)
-            trail("after apply hasCuts=\(hasCuts) short=\(summary.isTooShort) count=\(summary.count)")
+            apply(base.oneTapCuts(levels: levels))
+            dbgLog.notice("DBG applied hasCuts=\(self.hasCuts) count=\(self.summary.count)")
             if summary.isTooShort {
                 show("剪完太短，這次整支沒剪")
             } else if !hasCuts {
@@ -358,7 +350,6 @@ final class CutEditorModel: ObservableObject {
 
     /// 掃到一半不要了。
     func cancelOneTap() {
-        trail("cancelOneTap")
         scanTask?.cancel()
         scanTask = nil
         isScanning = false
@@ -411,7 +402,6 @@ final class CutEditorModel: ObservableObject {
     }
 
     private func commit(_ cuts: [CaptionCut]) {
-        trail("commit \(cuts.count)")
         var next = project
         next.cuts = cuts
         next.updatedAt = Date()
@@ -565,6 +555,7 @@ final class CutEditorModel: ObservableObject {
             .sink { [weak self] status in
                 guard let self else { return }
                 MainActor.assumeIsolated {
+                    dbgLog.notice("DBG item status \(status.rawValue)")
                     switch status {
                     case .readyToPlay: self.pumpSeek()
                     case .failed: self.playbackBroke(self.player.currentItem?.error)

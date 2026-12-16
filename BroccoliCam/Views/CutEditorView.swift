@@ -99,6 +99,7 @@ struct CutEditorView: View {
     }
 
     var body: some View {
+        let _ = dbgLog.notice("DBG body")
         lifecycle
             .alert("剪法還沒存成功", isPresented: $askLeave) {
                 Button("再存一次") { leave() }
@@ -227,16 +228,6 @@ struct CutEditorView: View {
         .overlay(alignment: .center) {
             noteBubble
         }
-        .overlay(alignment: .topLeading) {
-            #if targetEnvironment(simulator)
-            Text(model.debugTrail.isEmpty ? "-" : model.debugTrail)
-                .font(.system(size: 2))
-                .opacity(0.02)
-                .frame(width: 4, height: 4)
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("debug-cut-trail")
-            #endif
-        }
     }
 
     private var topBar: some View {
@@ -331,13 +322,16 @@ struct CutEditorView: View {
             } else {
                 CaptionWideButton(title: model.isScanning ? "取消" : "一鍵剪", icon: "wand.and.stars",
                                   prominent: true, busy: model.isScanning) {
-                    model.trail("button action scanning=\(model.isScanning)")
+                    dbgLog.notice("DBG button action")
                     if model.isScanning {
                         model.cancelOneTap()
                     } else {
                         model.oneTap()
                     }
                 }
+                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in dbgLog.notice("DBG touch changed") }
+                    .onEnded { _ in dbgLog.notice("DBG touch ended") })
                 .accessibilityLabel(model.isScanning ? "取消一鍵剪" : "一鍵剪")
                 note("剪開頭結尾空白、太長的停頓、重講的句子")
             }

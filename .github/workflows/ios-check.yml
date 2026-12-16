@@ -67,6 +67,32 @@ jobs:
             -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath TestResults.xcresult 2>&1 \
             | tee test.log | xcbeautify --renderer github-actions
 
+      - name: 除錯：收模擬器日誌
+        if: success() || failure()
+        run: |
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          print(next((d['udid'] for r in data for d in data[r]), ''))
+          ")
+          if [ -z "$UDID" ]; then
+            UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          best = ''
+          for runtime in sorted(data):
+              if 'iOS' not in runtime: continue
+              for d in data[runtime]:
+                  if d['name'].startswith('iPhone'): best = d['udid']
+          print(best)
+          ")
+            xcrun simctl boot "$UDID" || true
+          fi
+          echo "booted: $UDID"
+          xcrun simctl spawn "$UDID" log show --last 3h --style compact --info \
+            --predicate 'subsystem == "debug.onetap" OR eventMessage CONTAINS "DBG test"' > simdbg.log 2>&1 || true
+          wc -l simdbg.log; head -200 simdbg.log
+
       - name: 匯出截圖
         if: success() || failure()
         run: |
@@ -126,4 +152,5 @@ jobs:
             sim.log
             device.log
             test.log
+            simdbg.log
           if-no-files-found: ignore
