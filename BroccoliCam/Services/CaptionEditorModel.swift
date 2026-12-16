@@ -463,18 +463,19 @@ final class CaptionEditorModel: ObservableObject {
             let yellow = Set(next.lines.filter(\.blocksBurning).map(\.id))
             if picked.contains(where: { !yellow.contains($0) }) { picked = [] }
         }
-        video?.update(lines: next.burnLines, style: next.style)
+        video?.update(lines: next.withEmphasis(next.burnLines), style: next.style)
         scheduleSave()
     }
 
     /// 燒出來會不會不一樣。只是按確認不算改過。
     private func burnContentDiffers(_ a: CaptionProject, _ b: CaptionProject) -> Bool {
         guard a.style == b.style else { return true }
-        let first = a.burnLines
-        let second = b.burnLines
+        let first = a.withEmphasis(a.burnLines)
+        let second = b.withEmphasis(b.burnLines)
         guard first.count == second.count else { return true }
         return zip(first, second).contains { left, right in
             left.text != right.text || left.start != right.start || left.end != right.end
+                || left.emphasis != right.emphasis
         }
     }
 
@@ -724,11 +725,24 @@ final class CaptionEditorModel: ObservableObject {
     }
 
     /// 樣式頁拖曳用的那一句：現在播到的，沒有就用時間最近的一句，畫面上永遠有字可以拖。
-    func captionText(near time: Double) -> String? {
+    /// emphasis 是這句要放大的詞，沒有是 nil。
+    func caption(near time: Double) -> (text: String, emphasis: String?)? {
         let lines = project.burnLines
-        if let current = lines.first(where: { $0.start <= time && time < $0.end }) { return current.text }
-        let nearest = lines.min { distance($0, to: time) < distance($1, to: time) }
-        return nearest?.text
+        let found: CaptionLine? = lines.first(where: { $0.start <= time && time < $0.end })
+            ?? lines.min { distance($0, to: time) < distance($1, to: time) }
+        guard let found else { return nil }
+        return (found.text, project.emphasisWord(of: found))
+    }
+
+    /// 這句現在放大哪個詞（自動挑的或自己選的），沒有是 nil。校對頁那一句展開時用。
+    func emphasisWord(of lineID: UUID) -> String? {
+        guard let line = project.lines.first(where: { $0.id == lineID }) else { return nil }
+        return project.emphasisWord(of: line)
+    }
+
+    /// 重點字放大：自己選這句放大哪個詞。word 是空字串就是這句不放大，nil 是回到自動挑。
+    func setEmphasis(_ word: String?, of lineID: UUID) {
+        update(lineID) { $0.emphasis = word }
     }
 
     private func distance(_ line: CaptionLine, to time: Double) -> Double {
@@ -838,7 +852,7 @@ final class CaptionEditorModel: ObservableObject {
         try await video.prepare()
         let item: AVPlayerItem = try await video.playerItem()
         try Task.checkCancellation()
-        video.update(lines: project.burnLines, style: project.style)
+        video.update(lines: project.withEmphasis(project.burnLines), style: project.style)
         video.setCaptionsHidden(captionsHidden)
         self.video = video
         has4K = video.is4K

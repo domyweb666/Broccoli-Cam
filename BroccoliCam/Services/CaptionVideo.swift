@@ -361,6 +361,8 @@ final class CaptionOverlay: @unchecked Sendable {
         let start: Double
         let end: Double
         let text: String
+        /// 放大的詞（CaptionProject.withEmphasis 挑好的），空字串是不放大。
+        let emphasis: String
     }
 
     /// 某一刻的全部字幕，給 CaptionVideo 比對改之前和改之後。
@@ -395,7 +397,7 @@ final class CaptionOverlay: @unchecked Sendable {
         let fresh: [Entry] = lines
             .filter { !$0.isHidden && !$0.text.isEmpty && $0.end > $0.start }
             .sorted { $0.start < $1.start }
-            .map { Entry(start: $0.start, end: $0.end, text: $0.text) }
+            .map { Entry(start: $0.start, end: $0.end, text: $0.text, emphasis: $0.emphasis ?? "") }
         return lock.withLock {
             if fresh == entries && newStyle == style { return nil }
             let previous = State(entries: entries, style: style)
@@ -419,13 +421,13 @@ final class CaptionOverlay: @unchecked Sendable {
     }
 
     /// 這個時間要畫哪一句。句子不該重疊，重疊了就畫後開始的那句。
-    func caption(at seconds: Double) -> (text: String, style: CaptionStyle)? {
+    func caption(at seconds: Double) -> (text: String, emphasis: String?, style: CaptionStyle)? {
         // 影格時間和句子時間各自四捨五入過，差不到一毫秒算同一刻。
         let time = seconds + 0.0008
         return lock.withLock {
             guard !isHidden else { return nil }
             guard let entry = entries.last(where: { $0.start <= time && time < $0.end }) else { return nil }
-            return (entry.text, style)
+            return (entry.text, entry.emphasis.isEmpty ? nil : entry.emphasis, style)
         }
     }
 }
@@ -530,7 +532,8 @@ final class CaptionFrameMaker {
                newBuffer: () -> CVPixelBuffer?) throws -> Pending {
         var bitmap: CaptionBitmap?
         if let caption = overlay.caption(at: seconds) {
-            bitmap = CaptionRenderer.bitmap(text: caption.text, style: caption.style, canvas: size)
+            bitmap = CaptionRenderer.bitmap(text: caption.text, emphasis: caption.emphasis, style: caption.style,
+                                            canvas: size)
         }
         let placement: Placement = self.placement(at: seconds)
         let sourceWidth = CVPixelBufferGetWidth(source)

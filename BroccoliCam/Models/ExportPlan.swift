@@ -11,9 +11,10 @@ import Foundation
 /// 都沒有的話，匯出出來就是原片，完成頁直接存原片、不重壓。
 enum ExportPlan {
     /// 要燒的句子：燒得出來的、照時間排，整句被剪掉的拿掉。時間是原時間，交給 CaptionExporter 自己換成成品時間。
+    /// 每句的 emphasis 已經換成要放大的詞（CaptionProject.withEmphasis），燒出來和校對頁看到的一樣。
     static func captionLines(_ project: CaptionProject) -> [CaptionLine] {
         let gone: Set<UUID> = project.cutLineIDs
-        return project.burnLines.filter { !gone.contains($0.id) }
+        return project.withEmphasis(project.burnLines.filter { !gone.contains($0.id) })
     }
 
     /// 還擋著字幕的句子：要看過、還沒確認的。整句被剪掉的不算。

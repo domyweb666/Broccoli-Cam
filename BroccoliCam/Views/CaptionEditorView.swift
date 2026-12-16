@@ -1010,6 +1010,9 @@ private struct CaptionLineList: View {
             isPicking: model.isPicking,
             isPicked: model.picked.contains(line.id),
             showsDone: line.isConfirmed && line.status.needsReview && model.frontIDs.contains(line.id),
+            emphasizes: model.project.style.emphasize,
+            // 只有展開的那句要知道放大哪個詞，其他句不用每次重算。
+            emphasis: model.selectedID == line.id ? model.emphasisWord(of: line.id) : nil,
             model: model
         )
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
@@ -1029,6 +1032,10 @@ private struct CaptionLineRow: View {
     let isPicked: Bool
     /// 這次打開後確認的：停在原位，右邊畫綠勾。
     let showsDone: Bool
+    /// 字幕樣式開著重點字放大。
+    let emphasizes: Bool
+    /// 這句現在放大的詞（自動挑的或自己選的）。沒有是 nil。
+    let emphasis: String?
     /// 只拿來叫動作，不跟著它重畫。
     let model: CaptionEditorModel
 
@@ -1180,6 +1187,7 @@ private struct CaptionLineRow: View {
             choice("用聽到的", heardText)
         }
         tools
+        emphasisPicker
         if line.blocksBurning {
             CaptionWideButton(title: "確認", icon: "checkmark", prominent: true) {
                 CaptionKeyboard.settle { model.confirm(line.id) }
@@ -1225,6 +1233,65 @@ private struct CaptionLineRow: View {
             tool("minus.circle", "早 0.1") { model.nudge(line.id, by: -0.1) }
             tool("plus.circle", "晚 0.1") { model.nudge(line.id, by: 0.1) }
         }
+    }
+
+    /// 重點字放大：這句放大哪個詞，或不放大。自己選過的存在句子裡（CaptionLine.emphasis）。
+    @ViewBuilder
+    private var emphasisPicker: some View {
+        let choices: [String] = emphasizes ? CaptionEmphasis.choices(in: line.text) : []
+        if !choices.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(line.emphasis == nil ? "放大的字（自動挑的）" : "放大的字")
+                        .font(.caption)
+                        .foregroundStyle(CutLook.text72)
+                    Spacer(minLength: 4)
+                    if line.emphasis != nil {
+                        Button {
+                            CaptionKeyboard.settle { model.setEmphasis(nil, of: line.id) }
+                        } label: {
+                            Text("改回自動")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .frame(minHeight: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(choices, id: \.self) { word in
+                            emphasisChip(word, selected: emphasis == word, label: "放大「\(word)」") {
+                                model.setEmphasis(word, of: line.id)
+                            }
+                        }
+                        emphasisChip("不放大", selected: emphasis == nil, label: "這句不放大") {
+                            model.setEmphasis("", of: line.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func emphasisChip(_ title: String, selected: Bool, label: String,
+                              action: @escaping () -> Void) -> some View {
+        Button {
+            CaptionKeyboard.settle(action)
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(selected ? Color.black : Color.white)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 40)
+                .background(selected ? Theme.good : Color.white.opacity(0.10), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func tool(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {

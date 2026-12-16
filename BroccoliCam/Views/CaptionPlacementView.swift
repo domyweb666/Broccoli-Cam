@@ -7,9 +7,11 @@ struct CaptionPlacementLayer: View {
     @ObservedObject var clock: CaptionClock
 
     var body: some View {
-        CaptionPlacementView(
+        let caption = model.caption(near: clock.time)
+        return CaptionPlacementView(
             canvas: canvas,
-            text: model.captionText(near: clock.time),
+            text: caption?.text,
+            emphasis: caption?.emphasis,
             style: model.project.style,
             onChange: { model.setStyle($0) },
             onTap: { model.togglePlay() }
@@ -31,6 +33,8 @@ struct CaptionPlacementLayer: View {
 struct CaptionPlacementView: View {
     let canvas: CGSize
     let text: String?
+    /// 這句要放大的詞，沒有是 nil。
+    var emphasis: String?
     let style: CaptionStyle
     let onChange: (CaptionStyle) -> Void
     let onTap: () -> Void
@@ -56,7 +60,7 @@ struct CaptionPlacementView: View {
             let fit: CGRect = AVMakeRect(aspectRatio: canvas, insideRect: CGRect(origin: .zero, size: geo.size))
             let ratio: CGFloat = fit.width / max(1, canvas.width)
             let preview: CaptionPreview? = text.flatMap {
-                CaptionRenderer.preview(text: $0, style: shown, canvas: canvas)
+                CaptionRenderer.preview(text: $0, emphasis: emphasis, style: shown, canvas: canvas)
             }
             ZStack(alignment: .topLeading) {
                 if portrait {

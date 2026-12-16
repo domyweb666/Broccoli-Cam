@@ -7,18 +7,22 @@ import Foundation
 /// 把一句字幕畫成圖。校對頁的預覽、樣式頁拖曳時的預覽和燒錄都用同一套排版、同一批像素，看到的就是會燒的。
 enum CaptionRenderer {
     /// 已經放在畫布上該在的位置（Core Image 座標，原點左下），直接疊到影格上就好。沒有字就回 nil。
-    static func image(text: String, style: CaptionStyle, canvas: CGSize) -> CIImage? {
-        bitmap(text: text, style: style, canvas: canvas)?.image
+    /// emphasis 是這句要放大的詞（CaptionProject.withEmphasis 挑好的），nil 或空字串是不放大；樣式關掉重點字放大也不放大。
+    static func image(text: String, emphasis: String? = nil, style: CaptionStyle, canvas: CGSize) -> CIImage? {
+        bitmap(text: text, emphasis: emphasis, style: style, canvas: canvas)?.image
     }
 
     /// 同一句字每一格都會要一次，畫好的留著。任何執行緒都能叫。
-    static func bitmap(text: String, style: CaptionStyle, canvas: CGSize) -> CaptionBitmap? {
+    static func bitmap(text: String, emphasis: String? = nil, style: CaptionStyle, canvas: CGSize) -> CaptionBitmap? {
         let width = Int(canvas.width.rounded())
         let height = Int(canvas.height.rounded())
         guard width >= 16, height >= 16 else { return nil }
-        let key = "\(width)x\(height)|\(style.drawingKey)|\(text)" as NSString
+        let mark: String? = activeEmphasis(emphasis, style: style)
+        let key = "\(width)x\(height)|\(style.drawingKey)|\(mark ?? "")|\(text)" as NSString
         if let kept = cache.object(forKey: key) { return kept }
-        guard let painted = paint(text: text, style: style, width: width, height: height) else { return nil }
+        guard let painted = paint(text: text, emphasis: mark, style: style, width: width, height: height) else {
+            return nil
+        }
         let made = CaptionBitmap(pixels: painted.pixels, x: painted.left, y: painted.upper,
                                  width: painted.width, height: painted.height,
                                  canvasWidth: width, canvasHeight: height)
@@ -28,13 +32,14 @@ enum CaptionRenderer {
 
     /// 樣式頁拖字幕時給畫面看的。和 bitmap 是同一次排版、同一批像素，只是不做疊到影格用的換算，
     /// 拖一下就畫一張也跟得上。位置是畫布座標（原點左上），畫面照比例縮放就和燒出來的一樣。
-    static func preview(text: String, style: CaptionStyle, canvas: CGSize) -> CaptionPreview? {
+    static func preview(text: String, emphasis: String? = nil, style: CaptionStyle, canvas: CGSize) -> CaptionPreview? {
         let width = Int(canvas.width.rounded())
         let height = Int(canvas.height.rounded())
         guard width >= 16, height >= 16 else { return nil }
-        let key = "\(width)x\(height)|\(style.drawingKey)|\(text)" as NSString
+        let mark: String? = activeEmphasis(emphasis, style: style)
+        let key = "\(width)x\(height)|\(style.drawingKey)|\(mark ?? "")|\(text)" as NSString
         if let kept = previewCache.object(forKey: key) { return kept }
-        guard let painted = paint(text: text, style: style, width: width, height: height),
+        guard let painted = paint(text: text, emphasis: mark, style: style, width: width, height: height),
               let provider = CGDataProvider(data: Data(painted.pixels) as CFData),
               let image = CGImage(width: painted.width, height: painted.height, bitsPerComponent: 8,
                                   bitsPerPixel: 32, bytesPerRow: painted.width * 4,
@@ -50,6 +55,12 @@ enum CaptionRenderer {
         )
         previewCache.setObject(made, forKey: key)
         return made
+    }
+
+    /// 樣式開著、有詞才放大。
+    private static func activeEmphasis(_ emphasis: String?, style: CaptionStyle) -> String? {
+        guard style.emphasize, let emphasis, !emphasis.isEmpty else { return nil }
+        return emphasis
     }
 
     /// NSCache 本身可以跨執行緒。改字時每打一個字就是一張新的，所以要有上限。
@@ -84,6 +95,10 @@ enum CaptionRenderer {
     private static let minimumScale: CGFloat = 0.7
     /// 字幕框最寬到畫面寬的這個比例，兩邊至少留一點，描邊才不會被切掉。
     private static let widestBox: CGFloat = 0.96
+    /// 重點字放大幾倍。
+    private static let emphasisScale = CGFloat(CaptionEmphasis.scale)
+    /// 重點字的顏色：花椰菜綠（和 Theme.good 同一個綠）。白字、黃字旁邊都分得出來，外面還有黑邊或黑底，亮的畫面也看得清楚。
+    private static let emphasisColor = CGColor(red: 0.45, green: 0.82, blue: 0.60, alpha: 1)
 
     /// 以畫布寬為準的比例。舊版只有小中大三級（直式 12 字、最大級還放得進安全區），
     /// scale 剛好是那三級時一定給舊版的值；中間照直線內插，超出就沿最近那一段往外延伸。
@@ -124,6 +139,9 @@ enum CaptionRenderer {
     private struct Row {
         let line: CTLine
         let width: CGFloat
+        /// 有放大的字時，這一行比一般行往上多出來、往下多出來的高度。沒有是 0。
+        var lift: CGFloat = 0
+        var drop: CGFloat = 0
     }
 
     /// 排好的一句：每一行、字級、字幕塊在畫布上的範圍（原點左上）。
@@ -131,6 +149,8 @@ enum CaptionRenderer {
         let rows: [Row]
         let em: CGFloat
         let padY: CGFloat
+        /// 每一行的基線離字的上緣多遠（不含 padY）。
+        let baselines: [CGFloat]
         let block: CGRect
         let isBox: Bool
         /// 字幕框（一行最寬）有多寬，像素。
@@ -146,7 +166,8 @@ enum CaptionRenderer {
         let layout: Layout
     }
 
-    private static func layout(text: String, style: CaptionStyle, width: Int, height: Int) -> Layout? {
+    private static func layout(text: String, emphasis: String?, style: CaptionStyle,
+                               width: Int, height: Int) -> Layout? {
         let texts: [String] = cleaned(text)
         guard !texts.isEmpty else { return nil }
         let canvasWidth = CGFloat(width)
@@ -160,14 +181,15 @@ enum CaptionRenderer {
         let edge: CGFloat = isBox ? boxPadX : outline
         let available: CGFloat = boxWidth - 2 * edge * baseSize
         guard available > 1 else { return nil }
-        let fitted = fit(texts, baseSize: baseSize, available: available)
+        let fitted = fit(texts, emphasis: emphasis, baseSize: baseSize, available: available)
         guard !fitted.rows.isEmpty else { return nil }
 
         let em: CGFloat = fitted.size
         let padX: CGFloat = isBox ? boxPadX * em : 0
         let padY: CGFloat = isBox ? boxPadY * em : 0
         let textWidth: CGFloat = fitted.rows.map(\.width).max() ?? 0
-        let textHeight: CGFloat = em + CGFloat(fitted.rows.count - 1) * lineStep * em
+        let stack = baselines(of: fitted.rows, em: em)
+        let textHeight: CGFloat = stack.height
         guard textWidth > 0 else { return nil }
 
         let blockWidth: CGFloat = textWidth + 2 * padX
@@ -187,13 +209,31 @@ enum CaptionRenderer {
                                         canvasHeight: canvasHeight, blockHeight: blockHeight)
             block = CGRect(x: (canvasWidth - blockWidth) / 2, y: top, width: blockWidth, height: blockHeight)
         }
-        return Layout(rows: fitted.rows, em: em, padY: padY, block: block, isBox: isBox, boxWidth: boxWidth)
+        return Layout(rows: fitted.rows, em: em, padY: padY, baselines: stack.baselines, block: block,
+                      isBox: isBox, boxWidth: boxWidth)
+    }
+
+    /// 每一行的基線位置和整塊字的高度。沒有放大的字時和舊版一樣：基線在 0.88、2.18…，高度 1 + (行數 - 1) × 1.3 個字級。
+    /// 有放大的字的那一行，上面多留放大多出來的高度，下一行也往下挪，字才不會疊到上下行或超出底框。
+    private static func baselines(of rows: [Row], em: CGFloat) -> (baselines: [CGFloat], height: CGFloat) {
+        var list: [CGFloat] = []
+        for (index, row) in rows.enumerated() {
+            if index == 0 {
+                list.append(row.lift + ascent * em)
+            } else {
+                list.append(list[index - 1] + lineStep * em + rows[index - 1].drop + row.lift)
+            }
+        }
+        let height: CGFloat = (list.last ?? 0) + (1 - ascent) * em + (rows.last?.drop ?? 0)
+        return (list, height)
     }
 
     // MARK: - 畫
 
-    private static func paint(text: String, style: CaptionStyle, width: Int, height: Int) -> Painted? {
-        guard let layout = layout(text: text, style: style, width: width, height: height) else { return nil }
+    private static func paint(text: String, emphasis: String?, style: CaptionStyle, width: Int, height: Int) -> Painted? {
+        guard let layout = layout(text: text, emphasis: emphasis, style: style, width: width, height: height) else {
+            return nil
+        }
         let em: CGFloat = layout.em
         let block: CGRect = layout.block
 
@@ -224,14 +264,13 @@ enum CaptionRenderer {
                 drawBox(rect, radius: boxRadius * em, in: context)
             }
             for (index, row) in layout.rows.enumerated() {
-                let rowTop: CGFloat = block.minY + layout.padY + CGFloat(index) * lineStep * em
-                let baseline: CGFloat = rowTop + ascent * em
+                let baseline: CGFloat = block.minY + layout.padY + layout.baselines[index]
                 // 每一行對齊字幕塊的中線。沒拖過時字幕塊在正中間，和舊版一樣。
                 let origin = CGPoint(x: block.midX - row.width / 2 - CGFloat(left), y: bottomUp - baseline)
                 if !layout.isBox {
                     strokeOutline(of: row.line, at: origin, width: outline * em * 2, in: context)
                 }
-                fill(row.line, at: origin, look: style.look, in: context)
+                fill(row.line, at: origin, look: style.look, perRun: row.lift > 0, in: context)
             }
             return true
         }
@@ -286,17 +325,33 @@ enum CaptionRenderer {
         context.strokePath()
     }
 
-    private static func fill(_ line: CTLine, at origin: CGPoint, look: CaptionStyle.Look, in context: CGContext) {
+    /// perRun：這行有放大的字（自己帶顏色）。一段一段畫，每段前面把顏色設回字幕色，
+    /// 放大那段的綠色才不會留在畫布上，染到後面的字。
+    private static func fill(_ line: CTLine, at origin: CGPoint, look: CaptionStyle.Look, perRun: Bool,
+                             in context: CGContext) {
+        context.setTextDrawingMode(.fill)
+        context.textMatrix = .identity
+        context.textPosition = origin
+        guard perRun else {
+            setTextColor(look, in: context)
+            CTLineDraw(line, context)
+            return
+        }
+        let runs = CTLineGetGlyphRuns(line) as! [CTRun]
+        for run in runs {
+            setTextColor(look, in: context)
+            context.textPosition = origin
+            CTRunDraw(run, context, CFRange(location: 0, length: 0))
+        }
+    }
+
+    private static func setTextColor(_ look: CaptionStyle.Look, in context: CGContext) {
         switch look {
         case .outline, .box:
             context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
         case .yellow:
             context.setFillColor(red: 1, green: 0.86, blue: 0.16, alpha: 1)
         }
-        context.setTextDrawingMode(.fill)
-        context.textMatrix = .identity
-        context.textPosition = origin
-        CTLineDraw(line, context)
     }
 
     // MARK: - 斷行
@@ -310,43 +365,72 @@ enum CaptionRenderer {
         return [parts[0], parts.dropFirst().joined(separator: " ")]
     }
 
-    /// 一行放得下就一行；放不下先縮，縮到底還不行才拆成兩行。
-    private static func fit(_ texts: [String], baseSize: CGFloat, available: CGFloat) -> (rows: [Row], size: CGFloat) {
+    /// 一行放得下就一行；放不下先縮，縮到底還不行才拆成兩行。放大的字一起算進寬度，不會超出字幕框。
+    private static func fit(_ texts: [String], emphasis: String?, baseSize: CGFloat,
+                            available: CGFloat) -> (rows: [Row], size: CGFloat) {
         var wanted: [String] = texts
         if texts.count == 1 {
-            let whole: Row = row(texts[0], size: baseSize)
+            let whole: Row = row(texts[0], emphasis: emphasis, size: baseSize)
             if whole.width * minimumScale > available + 0.5 {
-                wanted = split(texts[0], size: baseSize)
+                wanted = split(texts[0], emphasis: emphasis, size: baseSize)
             }
         }
-        let widest: CGFloat = wanted.map { row($0, size: baseSize).width }.max() ?? 0
+        let marks: [String?] = marked(wanted, emphasis: emphasis)
+        let widest: CGFloat = zip(wanted, marks).map { row($0, emphasis: $1, size: baseSize).width }.max() ?? 0
         guard widest > 0 else { return ([], baseSize) }
         let scale: CGFloat = widest > available + 0.5 ? available / widest : 1
         let size: CGFloat = baseSize * scale
-        return (wanted.map { row($0, size: size) }, size)
+        return (zip(wanted, marks).map { row($0, emphasis: $1, size: size) }, size)
     }
 
-    private static func row(_ text: String, size: CGFloat) -> Row {
-        let line: CTLine = CTLineCreateWithAttributedString(attributed(text, size: size))
-        return Row(line: line, width: CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
+    /// 放大的詞只放在第一個有它的那一行。
+    private static func marked(_ texts: [String], emphasis: String?) -> [String?] {
+        guard let emphasis, !emphasis.isEmpty else { return texts.map { _ in nil } }
+        var used = false
+        return texts.map { text in
+            guard !used, text.contains(emphasis) else { return nil }
+            used = true
+            return emphasis
+        }
     }
 
-    /// 在中間偏後找一個可以斷的地方（不切英文，標點不放行首）。
-    private static func split(_ text: String, size: CGFloat) -> [String] {
+    private static func emphasisRange(in text: String, _ emphasis: String?) -> NSRange? {
+        guard let emphasis, !emphasis.isEmpty else { return nil }
+        let range: NSRange = (text as NSString).range(of: emphasis)
+        return range.location == NSNotFound || range.length == 0 ? nil : range
+    }
+
+    private static func row(_ text: String, emphasis: String?, size: CGFloat) -> Row {
+        let range: NSRange? = emphasisRange(in: text, emphasis)
+        let line: CTLine = CTLineCreateWithAttributedString(attributed(text, emphasis: range, size: size))
+        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        guard range != nil else { return Row(line: line, width: width) }
+        let extra: CGFloat = (emphasisScale - 1) * size
+        return Row(line: line, width: width, lift: extra * ascent, drop: extra * (1 - ascent))
+    }
+
+    /// 在中間偏後找一個可以斷的地方（不切英文，標點不放行首，放大的詞不切開）。
+    private static func split(_ text: String, emphasis: String?, size: CGFloat) -> [String] {
         let string = text as NSString
         guard string.length >= 2 else { return [text] }
-        let typesetter: CTTypesetter = CTTypesetterCreateWithAttributedString(attributed(text, size: size))
-        let width = Double(row(text, size: size).width)
+        let range: NSRange? = emphasisRange(in: text, emphasis)
+        let typesetter: CTTypesetter = CTTypesetterCreateWithAttributedString(attributed(text, emphasis: range,
+                                                                                         size: size))
+        let width = Double(row(text, emphasis: emphasis, size: size).width)
         var cut: Int = CTTypesetterSuggestLineBreak(typesetter, 0, width * 0.56)
         if cut <= 0 || cut >= string.length {
             cut = string.rangeOfComposedCharacterSequence(at: string.length / 2).location
+        }
+        if let range, range.location < cut, cut < NSMaxRange(range) {
+            cut = range.location > 0 ? range.location : NSMaxRange(range)
         }
         guard cut > 0, cut < string.length else { return [text] }
         let parts: [String] = [string.substring(to: cut), string.substring(from: cut)]
         return parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    private static func attributed(_ text: String, size: CGFloat) -> CFAttributedString {
+    /// emphasis 那一段字放大、換成重點字的顏色，其他的顏色由畫布決定。
+    private static func attributed(_ text: String, emphasis: NSRange? = nil, size: CGFloat) -> CFAttributedString {
         let font: CTFont = CTFontCreateWithName(fontName as CFString, size, nil)
         let attributes: [String: Any] = [
             kCTFontAttributeName as String: font,
@@ -355,7 +439,22 @@ enum CaptionRenderer {
             // 缺字借別的字型時，要借繁體的字形。
             kCTLanguageAttributeName as String: "zh-Hant"
         ]
-        return CFAttributedStringCreate(kCFAllocatorDefault, text as CFString, attributes as CFDictionary)
+        guard let emphasis, NSMaxRange(emphasis) <= (text as NSString).length else {
+            return CFAttributedStringCreate(kCFAllocatorDefault, text as CFString, attributes as CFDictionary)
+        }
+        func key(_ name: CFString) -> NSAttributedString.Key { NSAttributedString.Key(name as String) }
+        let marked = NSMutableAttributedString(string: text, attributes: [
+            key(kCTFontAttributeName): font,
+            key(kCTForegroundColorFromContextAttributeName): true,
+            key(kCTLanguageAttributeName): "zh-Hant"
+        ])
+        let big: CTFont = CTFontCreateWithName(fontName as CFString, size * emphasisScale, nil)
+        marked.addAttributes([
+            key(kCTFontAttributeName): big,
+            key(kCTForegroundColorFromContextAttributeName): false,
+            key(kCTForegroundColorAttributeName): emphasisColor
+        ], range: emphasis)
+        return marked as CFAttributedString
     }
 }
 

@@ -59,6 +59,10 @@ struct CaptionLine: Codable, Equatable, Identifiable {
     var doubtHeard: String?
     /// 那個字在第幾秒，和 start 同一個時間基準。
     var doubtTime: Double?
+    /// 重點字放大：使用者自己選的那個詞。nil 是照規則自動挑（CaptionEmphasis），空字串是這句不放大。
+    /// 舊專案沒有這一欄，讀進來是 nil，照自動挑。
+    /// 交給畫字幕的那條路之前，CaptionProject.withEmphasis 會把它換成這句真的要放大的詞（沒有就是空字串）。
+    var emphasis: String?
 
     /// 給人看的原因。
     var doubtNote: String? {
@@ -173,14 +177,17 @@ struct CaptionStyle: Codable, Equatable {
     var spot: Spot?
     /// 字幕框寬度（一行最寬多寬），1 = 原本的寬。字放不下會先縮小、再斷成兩行。
     var width: Double = 1
+    /// 重點字放大：每句挑一個詞放大、換顏色（見 CaptionEmphasis）。預設開。
+    var emphasize: Bool = true
 
     init(look: Look = .outline, scale: Double = 1, position: Position = .bottom,
-         spot: Spot? = nil, width: Double = 1) {
+         spot: Spot? = nil, width: Double = 1, emphasize: Bool = true) {
         self.look = look
         self.scale = Self.clampScale(scale)
         self.position = position
         self.spot = spot.map(Self.clampSpot)
         self.width = Self.clampWidth(width)
+        self.emphasize = emphasize
     }
 
     /// 字級剛好是三個快速鍵之一就回那一個，給按鈕亮燈用。
@@ -193,7 +200,7 @@ struct CaptionStyle: Codable, Equatable {
         Size.allCases.min { abs($0.scale - scale) < abs($1.scale - scale) } ?? .medium
     }
 
-    /// 位置、大小、寬度回到預設，款式（顏色）留著。
+    /// 位置、大小、寬度回到預設，款式（顏色）和重點字放大留著。
     mutating func resetLayout() {
         scale = 1
         position = .bottom
@@ -205,6 +212,7 @@ struct CaptionStyle: Codable, Equatable {
     var drawingKey: String {
         let place: String = spot.map { String(format: "%.4f,%.4f", $0.x, $0.y) } ?? position.rawValue
         return "\(look.rawValue)|\(String(format: "%.4f", scale))|\(place)|\(String(format: "%.4f", width))"
+            + (emphasize ? "|em" : "")
     }
 
     static func clampScale(_ value: Double) -> Double {
@@ -226,10 +234,11 @@ struct CaptionStyle: Codable, Equatable {
     // - 讀舊檔：沒有 scale 就照 size 換（小 0.84、中 1、大 1.17，畫出來和舊版同一個字級）；
     //   沒有 spot 就是 nil，照 position 放，和舊版同一個位置；沒有 width 就是 1，和舊版同寬。
     // - 寫新檔：照樣寫 size（最接近的那級）和 position，舊版 App 讀得進來，只是看不到拖過的位置。
+    // - emphasize（重點字放大）是 12 月第五輪加的：沒有這欄就是開（預設開），舊專案重新匯出會多出放大的字。
     // 任何一欄讀壞了都用預設值，不讓整個專案打不開。
 
     private enum CodingKeys: String, CodingKey {
-        case look, size, position, scale, spot, width
+        case look, size, position, scale, spot, width, emphasize
     }
 
     init(from decoder: Decoder) throws {
@@ -240,7 +249,8 @@ struct CaptionStyle: Codable, Equatable {
         let position: Position = (try? box.decode(Position.self, forKey: .position)) ?? .bottom
         let spot: Spot? = try? box.decode(Spot.self, forKey: .spot)
         let width: Double = (try? box.decode(Double.self, forKey: .width)) ?? 1
-        self.init(look: look, scale: scale, position: position, spot: spot, width: width)
+        let emphasize: Bool = (try? box.decode(Bool.self, forKey: .emphasize)) ?? true
+        self.init(look: look, scale: scale, position: position, spot: spot, width: width, emphasize: emphasize)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -251,6 +261,7 @@ struct CaptionStyle: Codable, Equatable {
         try box.encode(scale, forKey: .scale)
         try box.encodeIfPresent(spot, forKey: .spot)
         try box.encode(width, forKey: .width)
+        try box.encode(emphasize, forKey: .emphasize)
     }
 }
 

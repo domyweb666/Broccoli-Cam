@@ -79,6 +79,18 @@ final class RegressionUITests: XCTestCase {
         sleep(1)
         shot(app, "regress-03-confirmed")
 
+        // 3b. 重點字放大：點「這本書改變了我看時間的方式」，影片跳到這句播，「時間」整份字幕講了好幾次，放大變綠。
+        // 展開的那句下面有「放大的字」可以換。
+        let timeLine = text(app, "這本書改變了我看時間的方式")
+        expect(timeLine, "這本書改變了我看時間的方式", timeout: 10)
+        if timeLine.exists {
+            timeLine.tap()
+            expect(button(app, "放大「時間」"), "放大的字：時間", timeout: 10)
+            expect(button(app, "這句不放大"), "放大的字：不放大")
+            sleep(2)
+            shot(app, "regress-04-emphasis")
+        }
+
         // 4. 回完成頁。字幕列變成已校對。
         back.tap()
         let captioned = buttonStarting(app, "字幕：已校對 ")

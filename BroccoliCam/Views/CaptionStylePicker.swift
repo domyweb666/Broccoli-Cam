@@ -8,6 +8,7 @@ struct CaptionStylePicker: View {
     var body: some View {
         VStack(spacing: 12) {
             lookRow
+            emphasisRow
             sizeRow
             CaptionSliderRow(title: "字級", value: scaleBinding, range: CaptionStyle.scaleRange,
                              display: Self.percent(style.scale))
@@ -87,6 +88,26 @@ struct CaptionStylePicker: View {
         .buttonStyle(.plain)
         .accessibilityLabel(look.label)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// 重點字放大：每句挑一個數字或常講到的詞放大、換成綠色。關掉就跟以前一樣。
+    private var emphasisRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: $style.emphasize) {
+                Text("重點字放大")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            .toggleStyle(.switch)
+            .tint(Theme.accent)
+            .frame(minHeight: 44)
+            Text(style.emphasize
+                 ? "每句挑一個數字或常講到的詞，放大、換成綠色。點句子可以自己換。"
+                 : "字幕每個字一樣大。")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.7))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     /// 小中大是字級的快速鍵，按了就把滑桿設到那一級。
