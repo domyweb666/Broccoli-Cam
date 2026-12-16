@@ -99,7 +99,6 @@ struct CutEditorView: View {
     }
 
     var body: some View {
-        let _ = dbgLog.notice("DBG body")
         lifecycle
             .alert("剪法還沒存成功", isPresented: $askLeave) {
                 Button("再存一次") { leave() }
@@ -329,9 +328,6 @@ struct CutEditorView: View {
                         model.oneTap()
                     }
                 }
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
-                    .onChanged { _ in dbgLog.notice("DBG touch changed") }
-                    .onEnded { _ in dbgLog.notice("DBG touch ended") })
                 .accessibilityLabel(model.isScanning ? "取消一鍵剪" : "一鍵剪")
                 note("剪開頭結尾空白、太長的停頓、重講的句子")
             }

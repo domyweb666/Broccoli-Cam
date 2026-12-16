@@ -5,6 +5,26 @@ import os
 
 let dbgLog = Logger(subsystem: "debug.onetap", category: "cut")
 
+/// 除錯：在視窗這層記每一下觸碰（不影響手勢判斷）。
+extension UIWindow {
+    @objc func dbgSendEvent(_ event: UIEvent) {
+        if event.type == .touches, let touches = event.allTouches {
+            for touch in touches {
+                let point = touch.location(in: self)
+                dbgLog.notice("DBG window touch phase=\(touch.phase.rawValue) x=\(Double(point.x)) y=\(Double(point.y)) view=\(String(describing: type(of: touch.view as Any)), privacy: .public)")
+            }
+        }
+        dbgSendEvent(event)
+    }
+
+    static let dbgSwizzled: Bool = {
+        guard let original = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.sendEvent(_:))),
+              let mine = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.dbgSendEvent(_:))) else { return false }
+        method_exchangeImplementations(original, mine)
+        return true
+    }()
+}
+
 
 /// 剪一剪清單的一列。留著的句子、剪掉的一段、或被別的剪法整句剪掉的句子。
 struct CutRow: Identifiable, Equatable {
@@ -91,6 +111,7 @@ final class CutEditorModel: ObservableObject {
     static let leadIn: Double = 0.5
 
     init(id: UUID) {
+        _ = UIWindow.dbgSwizzled
         self.id = id
         project = CaptionProject(id: id, isLandscape: false, duration: 0, clips: [])
     }
