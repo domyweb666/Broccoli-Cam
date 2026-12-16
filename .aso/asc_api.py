@@ -21,7 +21,8 @@ BUNDLE_ID = "org.domyweb.broccolicam"
 APP_NAME = "花椰菜相機"
 VERSION = "1.0"
 PRIMARY = "zh-Hant"
-LOCALES = ("zh-Hant", "en-GB")
+# 2026-12-16 多米：1.0 先不做英國英文商店頁。要做時加回 "en-GB"（文案在 04-英國英文.md）
+LOCALES = ("zh-Hant",)
 # 豆鍵：同一個團隊、已經上架的 app，上架地區和審查聯絡人可以照它
 REFERENCE_BUNDLE_ID = "org.domyweb.bigkeyboard"
 
@@ -425,8 +426,10 @@ def load_copy(version=VERSION):
             put("zh-Hant", "whatsNew", body, f"05-素材文案.md 〈{head}〉")
     except CopyMissing as e:
         missing.append(str(e))
-    # 英國英文：全部在 04-英國英文.md
+    # 英國英文：全部在 04-英國英文.md（LOCALES 沒有 en-GB 就不讀）
     try:
+        if "en-GB" not in LOCALES:
+            raise CopyMissing("")
         uk = md_blocks("04-英國英文.md")
         fields = [("name", ("名稱", "Name")), ("subtitle", ("副標", "Subtitle")), ("keywords", ("關鍵字", "Keywords")),
                   ("description", ("描述", "Description")), ("promotionalText", ("推廣文字", "宣傳文字", "Promotional"))]
@@ -436,7 +439,8 @@ def load_copy(version=VERSION):
             head, body = pick(uk, keys)
             put("en-GB", field, body, f"04-英國英文.md 〈{head}〉")
     except CopyMissing as e:
-        missing.append(str(e))
+        if str(e):
+            missing.append(str(e))
     # 網址：兩個語系一樣（豆鍵上架經驗：自動建的英文語系缺網址，要照繁中補）
     for field in URL_LABELS:
         url, where = find_url("04-metadata.md", field)
