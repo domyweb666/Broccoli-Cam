@@ -65,7 +65,21 @@ final class CutEditorUITests: XCTestCase {
         shot(app, "cut-01-fresh")
 
         // 2. 按一鍵剪
-        button(app, "一鍵剪").tap()
+        // 剛開好頁面的第一下，CI 上會整個沒進到 App（12/16 兩次：按完 90 秒摘要列還是「還沒剪」）。
+        // 同一份程式加上觸碰紀錄跑兩次，按下去都有收到、掃音量 3 秒、剪 6 處，一鍵剪本身沒壞。
+        // 照大字測試、回歸測試的做法：等按得到再點，20 秒沒反應而且鈕還是「一鍵剪」（不是掃描中的「取消」）就再點一次，
+        // 補點過的話留一行紀錄。
+        let oneTap = button(app, "一鍵剪")
+        let ready = NSPredicate(format: "isHittable == true")
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: oneTap)], timeout: 30)
+        oneTap.tap()
+        if !button(app, "全部救回").waitForExistence(timeout: 20), oneTap.exists {
+            let retried = XCTAttachment(string: "第一下按了 20 秒沒反應，補點一次")
+            retried.name = "cut-02-retap"
+            retried.lifetime = .keepAlways
+            add(retried)
+            oneTap.tap()
+        }
         expect(button(app, "全部救回"), "全部救回", timeout: 90)
         expect(textStarting(app, "剪掉 "), "剪掉 N 處")
         expect(text(app, "剪掉 6 處・1:44 → 1:26"), "剪掉 6 處・1:44 → 1:26")
