@@ -126,6 +126,20 @@ final class CoverPickTests: XCTestCase {
         XCTAssertLessThan(CoverPick.titleBlock(size: CGSize(width: 600, height: 150), canvas: canvas).midY, 960)
     }
 
+    func testTitleMovesOffTheFace() {
+        let canvas = CGSize(width: 1080, height: 1920)
+        let safe = CoverPick.gridSafeRect(canvas: canvas)
+        let face = CGRect(x: 0.3, y: 0.2, width: 0.4, height: 0.25)
+        let block = CoverPick.titleBlock(size: CGSize(width: 900, height: 250), canvas: canvas, avoiding: face)
+        let spot = CGRect(x: 324, y: 384, width: 432, height: 480)
+        XCTAssertFalse(block.intersects(spot), "標題擋到臉")
+        XCTAssertTrue(safe.contains(block))
+        // 臉不在標題的位置就不動。
+        let low = CGRect(x: 0.3, y: 0.6, width: 0.3, height: 0.1)
+        XCTAssertEqual(CoverPick.titleBlock(size: CGSize(width: 900, height: 250), canvas: canvas, avoiding: low),
+                       CoverPick.titleBlock(size: CGSize(width: 900, height: 250), canvas: canvas))
+    }
+
     func testRenderedTitleStaysInsideGridCrop() throws {
         let canvas = CGSize(width: 1080, height: 1920)
         let safe = CoverPick.gridSafeRect(canvas: canvas)

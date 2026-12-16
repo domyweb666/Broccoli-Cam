@@ -47,7 +47,9 @@ enum CaptionRenderer {
 
     /// 封面標題：和字幕同一套字型、描邊、底框（look 照字幕樣式），字比字幕大很多，最多兩行。
     /// 放在 IG 個人頁裁成 3:4 之後還看得到的地方，中間偏上（CoverPick.titleBlock）。位置是畫布座標（原點左上）。
-    static func cover(text: String, look: CaptionStyle.Look, canvas: CGSize) -> CaptionPreview? {
+    /// face 是這一格的臉（0…1、原點左上），標題會擋到臉就移開。
+    static func cover(text: String, look: CaptionStyle.Look, canvas: CGSize, avoiding face: CGRect? = nil)
+        -> CaptionPreview? {
         let width = Int(canvas.width.rounded())
         let height = Int(canvas.height.rounded())
         guard width >= 16, height >= 16 else { return nil }
@@ -55,7 +57,7 @@ enum CaptionRenderer {
         let safe: CGRect = CoverPick.gridSafeRect(canvas: size)
         guard let layout = arrange(text, emphasis: nil, isBox: look == .box, baseSize: safe.width * 0.105,
                                    boxWidth: safe.width * 0.88, place: { block, _ in
-                                       CoverPick.titleBlock(size: block, canvas: size)
+                                       CoverPick.titleBlock(size: block, canvas: size, avoiding: face)
                                    }),
               let painted = draw(layout, look: look, width: width, height: height) else { return nil }
         return previewed(painted)

@@ -191,13 +191,26 @@ enum CoverPick {
     }
 
     /// 標題塊放好的位置：中心照 titleCenter，整塊夾進 3:4 那一塊（再往內留 4%）。
-    static func titleBlock(size: CGSize, canvas: CGSize) -> CGRect {
+    /// face（0…1、原點左上）是這一格的臉：標題會擋到臉就改放臉的下面，下面放不下放上面，都放不下照原位。
+    static func titleBlock(size: CGSize, canvas: CGSize, avoiding face: CGRect? = nil) -> CGRect {
         let safe = gridSafeRect(canvas: canvas)
         let inner = safe.insetBy(dx: safe.width * 0.04, dy: safe.height * 0.04)
         let center = titleCenter(canvas: canvas)
         let left: CGFloat = min(max(center.x - size.width / 2, inner.minX), max(inner.minX, inner.maxX - size.width))
         let top: CGFloat = min(max(center.y - size.height / 2, inner.minY), max(inner.minY, inner.maxY - size.height))
-        return CGRect(x: left, y: top, width: size.width, height: size.height)
+        let block = CGRect(x: left, y: top, width: size.width, height: size.height)
+        guard let face, face.width > 0, face.height > 0 else { return block }
+        let spot = CGRect(x: face.minX * canvas.width, y: face.minY * canvas.height,
+                          width: face.width * canvas.width, height: face.height * canvas.height)
+        guard block.intersects(spot) else { return block }
+        let gap: CGFloat = canvas.height * 0.02
+        if spot.maxY + gap + size.height <= inner.maxY {
+            return CGRect(x: left, y: spot.maxY + gap, width: size.width, height: size.height)
+        }
+        if spot.minY - gap - size.height >= inner.minY {
+            return CGRect(x: left, y: spot.minY - gap - size.height, width: size.width, height: size.height)
+        }
+        return block
     }
 
     /// 標題最多幾個字。封面字很大，再多就要縮得很小。

@@ -10,6 +10,8 @@ struct CoverCandidate: Identifiable {
     /// 給畫面看的小張（長邊 720 以內）。
     let image: UIImage
     let hasFace: Bool
+    /// 最大那張臉（0…1、原點左上），標題要避開。沒臉是 nil。
+    let face: CGRect?
 }
 
 /// 做封面要的東西：從哪裡取畫面、多長、接縫在哪、封面多大、預設標題。
@@ -90,21 +92,23 @@ enum CoverMaker {
         }
         return CoverPick.choose(frames, count: count, duration: source.duration).compactMap { frame in
             images[frame.time].map { CoverCandidate(time: frame.time, image: UIImage(cgImage: $0),
-                                                    hasFace: CoverPick.hasFace(frame)) }
+                                                    hasFace: CoverPick.hasFace(frame),
+                                                    face: CoverPick.hasFace(frame) ? frame.face : nil) }
         }
     }
 
     /// 存檔用的封面：time 那一格原大小、疊上標題（title 是 nil 或空的就不疊），JPEG。
-    static func make(from source: CoverSource, at time: Double, title: String?) async throws -> Data {
+    static func make(from source: CoverSource, at time: Double, title: String?, face: CGRect?) async throws -> Data {
         let frame: CGImage = try await source.full.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
-        guard let data = render(frame: frame, title: title, look: source.look, size: source.size) else {
+        guard let data = render(frame: frame, title: title, look: source.look, size: source.size, face: face) else {
             throw CaptionVideoError.cannotDraw
         }
         return data
     }
 
     /// 畫面等比例填滿 size（多的裁掉），標題用 CaptionRenderer.cover 畫（和畫面上預覽同一批像素）。
-    static func render(frame: CGImage, title: String?, look: CaptionStyle.Look, size: CGSize) -> Data? {
+    static func render(frame: CGImage, title: String?, look: CaptionStyle.Look, size: CGSize,
+                       face: CGRect? = nil) -> Data? {
         guard size.width >= 16, size.height >= 16, frame.width > 0, frame.height > 0 else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -118,7 +122,7 @@ enum CoverMaker {
             UIImage(cgImage: frame).draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
                                                     width: drawn.width, height: drawn.height))
             if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               let titled = CaptionRenderer.cover(text: title, look: look, canvas: size) {
+               let titled = CaptionRenderer.cover(text: title, look: look, canvas: size, avoiding: face) {
                 UIImage(cgImage: titled.image).draw(in: titled.frame)
             }
         }
@@ -273,10 +277,11 @@ final class CoverModel: ObservableObject {
         guard let source, candidates.indices.contains(selected), saving != .saving else { return }
         saving = .saving
         let time: Double = candidates[selected].time
+        let face: CGRect? = candidates[selected].face
         let text: String? = titleText
         Task {
             do {
-                let data = try await CoverMaker.make(from: source, at: time, title: text)
+                let data = try await CoverMaker.make(from: source, at: time, title: text, face: face)
                 PhotoSaver.save(imageData: data) { [weak self] result in
                     MainActor.assumeIsolated {
                         self?.saved(result)

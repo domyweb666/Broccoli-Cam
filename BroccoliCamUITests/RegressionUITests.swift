@@ -81,7 +81,14 @@ final class RegressionUITests: XCTestCase {
 
         // 3b. 重點字放大：點「這本書改變了我看時間的方式」，影片跳到這句播，「時間」整份字幕講了好幾次，放大變綠。
         // 展開的那句下面有「放大的字」可以換。
+        // 清單在影片下面只露出一兩句，往上滑到看得到那句。
         let timeLine = text(app, "這本書改變了我看時間的方式")
+        let list = app.collectionViews.firstMatch
+        var swipes = 0
+        while swipes < 4, !(timeLine.exists && timeLine.isHittable) {
+            if list.exists { list.swipeUp(velocity: .slow) } else { app.swipeUp() }
+            swipes += 1
+        }
         expect(timeLine, "這本書改變了我看時間的方式", timeout: 10)
         if timeLine.exists {
             timeLine.tap()
