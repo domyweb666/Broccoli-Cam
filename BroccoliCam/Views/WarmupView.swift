@@ -68,7 +68,7 @@ final class WarmupModel: ObservableObject {
     }
 }
 
-/// 蓋在相機預覽上的暖身。上半部壓暗一半，看得到自己（開著「有人聽」也看得到聆聽者）；字和按鈕在下半部的暗底上。
+/// 蓋在相機預覽上的暖身。主畫面的提詞、構圖線、按鈕在暖身時都藏起來（RecordingView），上半部只淡淡壓一點，看得到自己（開著「有人聽」也看得到聆聽者）；字和按鈕在下半部的暗底上。
 /// 右上角一直有「跳過」。蓋著的時候底下的鍵按不到。
 struct WarmupLayer: View {
     @ObservedObject var model: WarmupModel
@@ -80,9 +80,9 @@ struct WarmupLayer: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // 上面壓暗一半：看得到自己，主畫面的提詞和按鈕退到後面、不跟暖身的字疊在一起。
-            LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
-                                   .init(color: .black.opacity(0.55), location: 0.3),
+            // 主畫面的提詞和按鈕已經藏起來，上面只淡淡壓一點，臉看得清楚；字和按鈕在下半部的暗底上。
+            LinearGradient(stops: [.init(color: .black.opacity(0.15), location: 0),
+                                   .init(color: .black.opacity(0.15), location: 0.3),
                                    .init(color: .black.opacity(0.85), location: 0.55),
                                    .init(color: .black.opacity(0.92), location: 1)],
                            startPoint: .top, endPoint: .bottom)

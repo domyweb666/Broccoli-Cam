@@ -85,17 +85,22 @@ struct RecordingView: View {
                     .padding(.top, frame.top)
                 adjustPanel
             } else {
-                sideControls(preview, rect: rect, screenHeight: screen.height)
-                    .padding(.top, frame.top)
-                if portrait {
-                    previewOverlay(frame)
-                    portraitControls
-                    if settings.cameraLayout == .separated {
-                        topArea
+                // 錄前暖身時主畫面的鍵全部藏起來，只留暖身自己的字和鈕（暖身只在直放出現）。
+                Group {
+                    sideControls(preview, rect: rect, screenHeight: screen.height)
+                        .padding(.top, frame.top)
+                    if portrait {
+                        previewOverlay(frame)
+                        portraitControls
+                        if settings.cameraLayout == .separated {
+                            topArea
+                        }
+                    } else {
+                        sidewaysControls
                     }
-                } else {
-                    sidewaysControls
                 }
+                .opacity(warmup == nil ? 1 : 0)
+                .allowsHitTesting(warmup == nil)
             }
 
             if !portrait {
@@ -370,7 +375,8 @@ struct RecordingView: View {
             },
             onPointScrolls: { value in
                 viewModel.pointScrollsChanged(value)
-            }
+            },
+            warmingUp: warmup != nil
         )
         .frame(width: preview.width, height: preview.height)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
@@ -1267,6 +1273,8 @@ private struct PreviewStack: View {
     let onTapOffset: (Int) -> Void
     /// 重點是不是放不下、要捲。
     let onPointScrolls: (Bool) -> Void
+    /// 錄前暖身中：提詞、構圖線、跳轉膠囊都藏起來，只留自己（和聆聽者）。
+    let warmingUp: Bool
 
     @StateObject private var selfView = SelfViewModel()
 
@@ -1476,19 +1484,25 @@ private struct PreviewStack: View {
                 companionLayer(placement(layout))
             }
 
-            guideLayers
+            // 暖身時藏起來，不拆掉：提詞捲到哪、跟讀狀態都留著，暖身完原樣回來。
+            Group {
+                guideLayers
 
-            if settings.usesPrompter {
-                promptLayers
+                if settings.usesPrompter {
+                    promptLayers
+                }
+
+                jumpNoteLayer
             }
-
-            jumpNoteLayer
+            .opacity(warmingUp ? 0 : 1)
+            .allowsHitTesting(!warmingUp)
 
             noticeLayers
         }
         .animation(.easeInOut(duration: 0.3), value: showHeadGuide)
         .animation(.easeInOut(duration: 0.3), value: showGridGuide)
         .animation(.easeInOut(duration: 0.3), value: guideStrength)
+        .animation(.easeOut(duration: 0.2), value: warmingUp)
     }
 
     /// 構圖線，畫在自己的畫面上。
