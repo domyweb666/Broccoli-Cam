@@ -26,6 +26,7 @@
 - 構圖：頭像框或九宮格。頭像框跟著你坐近坐遠縮放，頭跑出框外時框線變紅（可以關）。把「顯示我的畫面」關掉，開錄後自己的畫面會淡掉，不會一直盯著自己看，臉跑出畫面才淡回來提醒你。
 - 有人聽：鏡頭旁邊多一位聆聽者，你講話時會點頭、抬眉、歪頭、往前靠，像對著真人講。聆聽者有三位可以選，擺法有圓形頭像、頂部小窗、視訊通話、眼神條、完整取景、對位再開講六種。聆聽者是預先做好的短片，反應只看你的音量、在手機上算，不會錄進影片。
 - 錄前檢查：按下錄影鍵，App 先花一秒看光線和背景聲音。臉太暗、背光、臉一邊暗、背景太吵，會跳一張小卡講怎麼改，選「照樣錄」或「我改一下」；沒問題就直接倒數。分段錄影只檢查第一段，設定的「錄影」裡可以關。怎麼判斷寫在 [docs/錄前檢查.md](docs/錄前檢查.md)。
+- 錄前暖身：對著鏡頭會緊張的話，按主畫面的「暖身」，花半分鐘呼吸兩次、拉長音唸「啊咿嗚」、唸一句繞口令、對鏡頭笑一下，最後可以直接開始錄。只有按了才開始，不錄任何東西，設定的「錄影」裡可以關。寫在 [docs/錄前暖身.md](docs/錄前暖身.md)。
 
 ### 錄完：檢查、補錄、一鍵整理
 
@@ -180,6 +181,7 @@ project.yml              XcodeGen 專案定義
 | `-debugFakeCaptions mixed` | 假的辨識結果，其他情境看 `FakeCaptionRecognizer` 的註解 |
 | `-debugFakeFace in`（或 `out`、`none`） | 假裝有臉、臉跑出去、沒有臉 |
 | `-debugPrecheck backlight,noisy` | 錄前檢查當成量到這幾項（可寫 backlight、dark、uneven、noisy，逗號隔開；none 是都沒問題），按錄影鍵就跳小卡 |
+| `-recordWarmup <false/>` | 把「錄前暖身」關掉，主畫面沒有暖身鈕（截圖測試用來確認關掉就不出現） |
 
 在 Xcode 裡加在 Scheme 的 Run › Arguments，或用指令開：
 
@@ -191,8 +193,8 @@ xcrun simctl launch booted org.domyweb.broccolicam -debugDemoProject finish
 
 `project.yml` 的 scheme 裡，兩個測試 target 只勾了 test，`build` 和 `archive` 不會編到它們。
 
-- `BroccoliCamTests`：單元測試，包含剪法的時間換算、一鍵剪、照剪法接影片、匯出管線、聲音處理、補錄插入、素材頁、成就、聆聽者播放、錄前檢查的門檻。
-- `BroccoliCamUITests`：用示範模式打開剪一剪、完成頁、匯出頁、聲音面板、主畫面、錄前檢查的小卡、素材頁、成就頁、設定頁，一般字級和放大字級各截一次，每一步的截圖存在 xcresult。另有一條回歸測試從完成頁一路走到匯出。
+- `BroccoliCamTests`：單元測試，包含剪法的時間換算、一鍵剪、照剪法接影片、匯出管線、聲音處理、補錄插入、素材頁、成就、聆聽者播放、錄前檢查的門檻、錄前暖身的步驟和秒數。
+- `BroccoliCamUITests`：用示範模式打開剪一剪、完成頁、匯出頁、聲音面板、主畫面、錄前檢查的小卡、錄前暖身、素材頁、成就頁、設定頁，一般字級和放大字級各截一次，每一步的截圖存在 xcresult。另有一條回歸測試從完成頁一路走到匯出。
 
 ```sh
 xcodebuild test -project BroccoliCam.xcodeproj -scheme BroccoliCam \
@@ -240,6 +242,7 @@ xcrun xcresulttool export attachments --path TestResults.xcresult --output-path 
 | [docs/1.0上架準備.md](docs/1.0上架準備.md) | 1.0 送審前的改動：版本號、隱私清單，還有語音辨識什麼時候會送到 Apple |
 | [docs/TestFlight上架步驟.md](docs/TestFlight上架步驟.md) | 第一次發 TestFlight：註冊 Bundle ID、建 App、API 金鑰、GitHub secrets、常見錯誤 |
 | [docs/錄前檢查.md](docs/錄前檢查.md) | 錄前檢查怎麼判斷、門檻、小卡的字、怎麼關、真機要測什麼 |
+| [docs/錄前暖身.md](docs/錄前暖身.md) | 錄前暖身的步驟和秒數、繞口令清單、怎麼關、真機要測什麼 |
 | [docs/預設腳本草稿.md](docs/預設腳本草稿.md) | 〈花椰菜相機怎麼用〉的內文，每一句對應 App 裡的哪個功能 |
 | [docs/字幕燒入方案.md](docs/字幕燒入方案.md) | 字幕燒進影片的技術方案和分期 |
 | [docs/效能審查-2026-11-26.md](docs/效能審查-2026-11-26.md) | 效能審查：哪裡會讓手機發熱、耗電、卡頓 |

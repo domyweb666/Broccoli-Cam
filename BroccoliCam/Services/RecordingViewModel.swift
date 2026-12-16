@@ -205,6 +205,9 @@ final class RecordingViewModel: ObservableObject {
     var isCaptionEditing = false
 
     /// 有視窗或完成頁蓋在主畫面上。這時候音量鍵、藍牙鍵都不算數。
+    /// 錄前暖身蓋著主畫面。這時候音量鍵、藍牙快門不開錄。
+    var isWarmingUp = false
+
     var hasWindow: Bool {
         review != nil || scriptChange != nil
             || mergeError != nil || orientationError != nil || recordingError != nil
@@ -950,7 +953,7 @@ final class RecordingViewModel: ObservableObject {
 
     /// 音量鍵或藍牙遙控器：等同錄影鈕；剛錄完一段時等同「留用」。
     private func hardwareButtonPressed() {
-        guard hardwareEnabled, !hasWindow, !isMerging, !restoring, let settings else { return }
+        guard hardwareEnabled, !hasWindow, !isWarmingUp, !isMerging, !restoring, let settings else { return }
         if pending != nil {
             acceptPending(fromHardware: true)
         } else {

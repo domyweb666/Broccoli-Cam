@@ -360,6 +360,8 @@ final class SettingsStore: ObservableObject {
     @Published var takeCheck: Bool { didSet { defaults.set(takeCheck, forKey: "takeCheck") } }
     /// 錄前檢查：按錄影後先看一下光線和背景聲音，有問題跳小卡。分段錄影只在第一段前。
     @Published var recordPrecheck: Bool { didSet { defaults.set(recordPrecheck, forKey: "recordPrecheck") } }
+    /// 錄前暖身：主畫面多一顆「暖身」，按了才開始（呼吸、開嗓、繞口令、笑一下）。關掉就整個不出現。
+    @Published var recordWarmup: Bool { didSet { defaults.set(recordWarmup, forKey: "recordWarmup") } }
     /// 手機橫放時錄橫式 16:9
     @Published var autoLandscape: Bool { didSet { defaults.set(autoLandscape, forKey: "autoLandscape") } }
     /// 字幕照實際講的字（以語音為主），稿子只拿來對時間和校正錯字。關掉就照以前用稿子的字
@@ -480,6 +482,7 @@ final class SettingsStore: ObservableObject {
         windNoiseRemoval = (d.object(forKey: "windNoiseRemoval") as? Bool) ?? true
         takeCheck = (d.object(forKey: "takeCheck") as? Bool) ?? true
         recordPrecheck = (d.object(forKey: "recordPrecheck") as? Bool) ?? true
+        recordWarmup = (d.object(forKey: "recordWarmup") as? Bool) ?? true
         // 12 月改版：專注直式。橫放偵測頭不準，預設一律錄直的；改版前存過的值也收回一次，之後使用者再打開就照他的。
         if !d.bool(forKey: "portraitFocus1212") {
             d.set(true, forKey: "portraitFocus1212")

@@ -36,6 +36,8 @@ struct RecordingView: View {
     @State private var segmentHeight: CGFloat = 0
     /// 直放 A 版：疊在預覽下緣那一疊（分段列、優化鈕、膠囊列）實際量到多高，自己的小窗要在這之上。
     @State private var overlayHeight: CGFloat = 0
+    /// 錄前暖身正在跑（按了「暖身」才有）。
+    @State private var warmup: WarmupModel?
 
     private enum AfterSheet {
         case open(String)
@@ -112,9 +114,20 @@ struct RecordingView: View {
                     .transition(.opacity)
                     .zIndex(20)
             }
+
+            // 錄前暖身：蓋在預覽上，看得到自己；底下的鍵按不到。
+            if let warmup {
+                WarmupLayer(model: warmup,
+                            onSkip: { endWarmup() },
+                            onRecord: { endWarmup(thenRecord: true) },
+                            onClose: { endWarmup() })
+                    .transition(.opacity)
+                    .zIndex(19)
+            }
         }
         .frame(width: screen.width, height: screen.height)
         .animation(.easeOut(duration: 0.2), value: viewModel.precheck)
+        .animation(.easeOut(duration: 0.2), value: warmup != nil)
         .animation(.easeOut(duration: 0.25), value: showLook)
         .animation(.easeOut(duration: 0.2), value: frame)
     }
@@ -259,7 +272,39 @@ struct RecordingView: View {
             compact: true,
             chipFill: fill,
             onVoice: { voiceTapped() },
-            onLook: { showLook = true }
+            onLook: { showLook = true },
+            onWarmup: warmupAction
+        )
+    }
+
+    // MARK: - 錄前暖身
+
+    /// 設定開著、直放才有「暖身」這顆。橫放不放（橫放錄影預設關，暖身畫面也只排直的）。
+    private var warmupAction: (() -> Void)? {
+        guard settings.recordWarmup, uiAngle == 0 else { return nil }
+        return { startWarmup() }
+    }
+
+    /// 只有按了才開始。待機、沒有剛錄完等決定的段落、沒開著小卡時才開。
+    private func startWarmup() {
+        guard warmup == nil, viewModel.phase == .idle, !viewModel.isBusy, viewModel.pending == nil,
+              viewModel.precheck == nil, !viewModel.hasWindow else { return }
+        showLook = false
+        let model = WarmupModel()
+        warmup = model
+        viewModel.isWarmingUp = true
+        model.start()
+    }
+
+    /// 跳過、好了、開始錄都從這裡收。開始錄走原本的錄影鍵流程（錄前檢查照常）。
+    private func endWarmup(thenRecord: Bool = false) {
+        warmup?.stop()
+        warmup = nil
+        viewModel.isWarmingUp = false
+        guard thenRecord else { return }
+        viewModel.primaryTapped(
+            countdown: settings.countdown,
+            autoPrompt: settings.autoStartPrompter && settings.usesPrompter
         )
     }
 
@@ -269,7 +314,8 @@ struct RecordingView: View {
             Spacer(minLength: 0)
             Group {
                 if usesBottomRow {
-                    BottomToolRow(prompter: viewModel.prompter, tools: promptTools, onLook: { showLook = true })
+                    BottomToolRow(prompter: viewModel.prompter, tools: promptTools, onLook: { showLook = true },
+                                  onWarmup: warmupAction)
                 }
                 controlBar
             }
@@ -857,6 +903,8 @@ struct RecordingView: View {
             viewModel.checker.hold(.background, true)
             viewModel.interrupt()
             camera.stop()
+            // 暖身不留到下次打開。
+            if warmup != nil { endWarmup() }
         default:
             break
         }
