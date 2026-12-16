@@ -676,7 +676,7 @@ final class CameraService: NSObject, ObservableObject {
             }
         }
         guard !map.isEmpty else {
-            log("找不到 1080p／4K 格式，使用系統預設")
+            log("找不到 720p／1080p／4K 格式，使用系統預設")
             return
         }
         let resolutions = VideoResolution.allCases.filter { map[$0] != nil }
@@ -690,7 +690,7 @@ final class CameraService: NSObject, ObservableObject {
         format.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 0
     }
 
-    /// 依實際可用格式挑選，不假設所有 iPhone 都有 4K／60。
+    /// 依實際可用格式挑選，不假設所有 iPhone 都有 4K／60（720p 也一樣，前鏡頭沒有就不列）。
     private func bestFormat(device: AVCaptureDevice, resolution: VideoResolution, fps: Int) -> AVCaptureDevice.Format? {
         let target = Double(fps)
         let candidates = device.formats.filter { format in
@@ -1274,6 +1274,36 @@ final class CameraService: NSObject, ObservableObject {
         lookLock.unlock()
         guard running else { return }
         queueExposureUpdate()
+    }
+
+    // MARK: - 錄前檢查
+
+    /// 錄前檢查要的兩樣：一張原始影格量臉的光線，再聽 1.2 秒的音量。主執行緒呼叫、主執行緒回呼。
+    /// 沒有畫面（模擬器、相機沒開、正在錄）光線那份是 nil；沒有聲音（沒權限、模擬器）音量那份是 nil。
+    /// 判斷在 RecordPrecheck。和一鍵優化排同一條佇列，優化跑到一半時會等它，呼叫端自己要設等待上限。
+    func precheck(landscape: Bool, completion: @escaping (PrecheckLight?, Float?) -> Void) {
+        let hasFrames: Bool = isSessionRunning && pipeline.hasRecentFrame && !pipeline.isRecording
+        analysisQueue.async {
+            var light: PrecheckLight?
+            if hasFrames, let sample = self.pipeline.grabSample(after: nil, timeout: 0.5) {
+                let gainHigh: Bool = self.sessionQueue.sync {
+                    guard let device = self.videoDevice else { return false }
+                    let maxISO = Double(device.activeFormat.maxISO)
+                    let ratio: Double = maxISO > 0 ? Double(device.iso) / maxISO : 0
+                    return ratio >= RecordPrecheck.highISORatio || device.exposureTargetOffset <= -0.7
+                }
+                light = RecordPrecheck.light(sample, landscape: landscape, gainHigh: gainHigh)
+            }
+            var levels: [Float] = []
+            for _ in 0..<12 {
+                if let level = self.audioLevel.current() { levels.append(level) }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            let noise = RecordPrecheck.noiseFloor(levels)
+            DispatchQueue.main.async {
+                completion(light, noise)
+            }
+        }
     }
 
     /// 第 run 次分析還要不要繼續：沒被取消、也沒在錄影。

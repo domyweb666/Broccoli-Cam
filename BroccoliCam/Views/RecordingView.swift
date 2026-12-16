@@ -103,8 +103,18 @@ struct RecordingView: View {
             if showLook {
                 lookPanel(height: screen.height * 0.38)
             }
+
+            // 錄前檢查有問題時的小卡，蓋在所有東西上面；點小卡外面等於「我改一下」。
+            if let card = viewModel.precheck {
+                PrecheckCardLayer(card: card, angle: uiAngle,
+                                  onGo: { viewModel.precheckGo() },
+                                  onFix: { viewModel.precheckFix() })
+                    .transition(.opacity)
+                    .zIndex(20)
+            }
         }
         .frame(width: screen.width, height: screen.height)
+        .animation(.easeOut(duration: 0.2), value: viewModel.precheck)
         .animation(.easeOut(duration: 0.25), value: showLook)
         .animation(.easeOut(duration: 0.2), value: frame)
     }
@@ -1232,7 +1242,7 @@ private struct PreviewStack: View {
     private var isRolling: Bool {
         switch phase {
         case .starting, .recording, .finishing: return true
-        case .idle, .countdown: return false
+        case .idle, .checking, .countdown: return false
         }
     }
 
@@ -1553,6 +1563,20 @@ private struct PreviewStack: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .zIndex(6)
             }
+        }
+
+        if phase == .checking {
+            // 錄前檢查（約 1.2 秒）：讓人知道按下去有反應，還沒開始倒數。
+            Label("看一下光線和聲音", systemImage: "sparkle.magnifyingglass")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.black.opacity(0.7), in: Capsule())
+                .rotationEffect(.degrees(angle))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .zIndex(6)
         }
 
         if isMerging {

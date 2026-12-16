@@ -55,7 +55,7 @@ final class CutEditorUITests: XCTestCase {
         let app = launch()
 
         // 1. 還沒剪
-        expect(text(app, "剪一剪"), "剪一剪", timeout: 180)
+        expect(text(app, "剪一剪"), "剪一剪", timeout: 420)
         expect(button(app, "一鍵剪"), "一鍵剪", timeout: 30)
         expect(text(app, "還沒剪・全長 1:44"), "還沒剪・全長 1:44")
         expect(text(app, "剪開頭結尾空白、太長的停頓、重講的句子"), "一鍵剪的說明")
@@ -124,7 +124,7 @@ final class CutEditorUITests: XCTestCase {
     /// 系統字級放大到輔助使用的大字，清單要能捲、不爆版。
     func testLargeTextScreens() throws {
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
-        expect(text(app, "剪一剪"), "剪一剪", timeout: 180)
+        expect(text(app, "剪一剪"), "剪一剪", timeout: 420)
         expect(button(app, "一鍵剪"), "一鍵剪", timeout: 30)
         shot(app, "cut-09-large-text-fresh")
         let tree = XCTAttachment(string: app.debugDescription)

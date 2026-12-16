@@ -1,14 +1,38 @@
 import Foundation
 import CoreGraphics
 
+/// 錄影畫質。設定頁只列這支手機前鏡頭真的有的（CameraService.availableResolutions），排序照這裡。
 enum VideoResolution: String, CaseIterable, Identifiable {
+    /// 檔案小，舊手機、空間不夠時用。匯出照原尺寸，不會放大成 1080p。
+    case hd720
     case hd1080
     case uhd4k
 
     var id: String { rawValue }
-    var label: String { self == .uhd4k ? "4K" : "1080p" }
-    var width: Int32 { self == .uhd4k ? 3840 : 1920 }
-    var height: Int32 { self == .uhd4k ? 2160 : 1080 }
+
+    var label: String {
+        switch self {
+        case .hd720: return "720p"
+        case .hd1080: return "1080p"
+        case .uhd4k: return "4K"
+        }
+    }
+
+    var width: Int32 {
+        switch self {
+        case .hd720: return 1280
+        case .hd1080: return 1920
+        case .uhd4k: return 3840
+        }
+    }
+
+    var height: Int32 {
+        switch self {
+        case .hd720: return 720
+        case .hd1080: return 1080
+        case .uhd4k: return 2160
+        }
+    }
 }
 
 /// 陪伴模式裡聆聽者放在哪裡。每種都做，多米在真機上切著比。
@@ -334,6 +358,8 @@ final class SettingsStore: ObservableObject {
     @Published var windNoiseRemoval: Bool { didSet { defaults.set(windNoiseRemoval, forKey: "windNoiseRemoval") } }
     /// 錄完一段自動檢查漏講和講錯的數字
     @Published var takeCheck: Bool { didSet { defaults.set(takeCheck, forKey: "takeCheck") } }
+    /// 錄前檢查：按錄影後先看一下光線和背景聲音，有問題跳小卡。分段錄影只在第一段前。
+    @Published var recordPrecheck: Bool { didSet { defaults.set(recordPrecheck, forKey: "recordPrecheck") } }
     /// 手機橫放時錄橫式 16:9
     @Published var autoLandscape: Bool { didSet { defaults.set(autoLandscape, forKey: "autoLandscape") } }
     /// 字幕照實際講的字（以語音為主），稿子只拿來對時間和校正錯字。關掉就照以前用稿子的字
@@ -453,6 +479,7 @@ final class SettingsStore: ObservableObject {
         frontMic = (d.object(forKey: "frontMic") as? Bool) ?? true
         windNoiseRemoval = (d.object(forKey: "windNoiseRemoval") as? Bool) ?? true
         takeCheck = (d.object(forKey: "takeCheck") as? Bool) ?? true
+        recordPrecheck = (d.object(forKey: "recordPrecheck") as? Bool) ?? true
         // 12 月改版：專注直式。橫放偵測頭不準，預設一律錄直的；改版前存過的值也收回一次，之後使用者再打開就照他的。
         if !d.bool(forKey: "portraitFocus1212") {
             d.set(true, forKey: "portraitFocus1212")

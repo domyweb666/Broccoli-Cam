@@ -210,6 +210,7 @@ struct SettingsView: View {
             }
             Toggle("接片時裁掉每段頭尾的空白", isOn: $settings.trimSilence)
             Toggle("手機橫放時錄橫式影片", isOn: $settings.autoLandscape)
+            Toggle("錄前檢查", isOn: $settings.recordPrecheck)
             Toggle("錄完檢查", isOn: $settings.takeCheck)
             if let onUnsaved {
                 // 沒存的影片、收著的段落、最近丟掉（留 30 天）都在這張清單裡。主畫面只有還有沒存的影片時才有提示條。
@@ -230,6 +231,8 @@ struct SettingsView: View {
             }
         } header: {
             Text("錄影")
+        } footer: {
+            Text("錄前檢查：按下錄影先花一秒看光線和背景聲音，臉太暗、背光、太吵才會跳提醒。分段錄影只檢查第一段。")
         }
     }
 

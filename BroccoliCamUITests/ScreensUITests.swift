@@ -3,6 +3,7 @@ import XCTest
 /// 12 月改版的幾個畫面只截圖、看版面有沒有破（文字被切、元件重疊），不按流程。
 /// 用示範模式直接打開：home 相機主畫面（模擬器沒有鏡頭，預覽是黑的）、materials 素材頁、achievements 成就頁、
 /// settings 設定頁（最上面是成就卡，往下捲兩次截到底）。素材頁另外截一張字放大（XXL）的。
+/// 錄前檢查的小卡用 home 加 -debugPrecheck（假裝量到背光和太吵），按錄影鍵等小卡出來，一般字級和大字各一張。
 /// 截圖檔名 screen- 開頭。
 final class ScreensUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -91,6 +92,42 @@ final class ScreensUITests: XCTestCase {
         app.swipeUp()
         sleep(1)
         shot(app, "screen-09-settings-bottom")
+    }
+
+    /// 按錄影鍵，等錄前檢查的小卡。清單剛開時還在讀，錄影鍵會先不理人，沒出來就再按一次。
+    private func openPrecheckCard(_ app: XCUIApplication) -> Bool {
+        let record = app.buttons["開始錄影"].firstMatch
+        guard record.waitForExistence(timeout: 30) else { return false }
+        for _ in 0..<5 {
+            if record.exists, record.isHittable { record.tap() }
+            if app.buttons["照樣錄"].firstMatch.waitForExistence(timeout: 4) { return true }
+        }
+        return false
+    }
+
+    func testPrecheckCard() throws {
+        let app = launch("home", ["-cameraLayout", "separated", "-debugPrecheck", "backlight,noisy"])
+        dismissPermissionAlerts()
+        sleep(2)
+        XCTAssertTrue(openPrecheckCard(app), "錄前檢查的小卡沒出來")
+        sleep(1)
+        shot(app, "screen-11-precheck")
+        // 「我改一下」：小卡收掉、回到待機，錄影鍵還是「開始錄影」。
+        app.buttons["我改一下"].firstMatch.tap()
+        sleep(1)
+        XCTAssertFalse(app.buttons["照樣錄"].firstMatch.exists, "按了我改一下，小卡沒收掉")
+        XCTAssertTrue(app.buttons["開始錄影"].firstMatch.waitForExistence(timeout: 5), "小卡收掉後沒回到待機")
+        shot(app, "screen-12-precheck-closed")
+    }
+
+    func testPrecheckCardLargeText() throws {
+        let app = launch("home", ["-cameraLayout", "overlay", "-debugPrecheck", "dark,noisy",
+                                  "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
+        dismissPermissionAlerts()
+        sleep(2)
+        XCTAssertTrue(openPrecheckCard(app), "錄前檢查的小卡沒出來（大字）")
+        sleep(1)
+        shot(app, "screen-13-precheck-large")
     }
 
     func testMaterialsLargeText() throws {

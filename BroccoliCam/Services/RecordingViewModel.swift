@@ -72,6 +72,8 @@ extension SegmentTake {
 final class RecordingViewModel: ObservableObject {
     enum Phase: Equatable {
         case idle
+        /// 錄前檢查：按下錄影後、倒數之前，看一下光線和聲音（約 1.2 秒）。
+        case checking
         case countdown(Int)
         case starting
         case recording
@@ -95,6 +97,8 @@ final class RecordingViewModel: ObservableObject {
         }
     }
     @Published private(set) var elapsed: TimeInterval = 0
+    /// 錄前檢查找到問題時的小卡。按「照樣錄」或「我改一下」就收掉。
+    @Published private(set) var precheck: PrecheckCard?
     /// 這一條錄影中跟讀跟丟了（辨識一直對不上或開不起來，提詞已改回固定速度）。跟讀鈕換成外框樣子，點一下重跟。
     @Published private(set) var followLost = false
     /// 語音辨識權限被拒或受限。跟讀鈕換成灰底加斜線，不再假裝亮著（研究 21 改善 6）。
@@ -211,6 +215,13 @@ final class RecordingViewModel: ObservableObject {
     private weak var settings: SettingsStore?
     private var cancellables = Set<AnyCancellable>()
     private var countdownTimer: Timer?
+    /// 第幾次錄前檢查。取消或等太久就換號，晚到的結果認得出來不是這一次的。
+    private var precheckRun = 0
+    /// 按了「照樣錄」之後這段時間內不再檢查，重錄時不會一直被同一件事擋。
+    private var precheckQuietUntil: Date?
+    private static let precheckQuiet: TimeInterval = 10 * 60
+    /// 錄前檢查最多等這麼久，等不到就照常開始。
+    private static let precheckLimit: TimeInterval = 3
     private var elapsedTimer: Timer?
     private var noteTimer: Timer?
     private var startDate: Date?
@@ -902,6 +913,11 @@ final class RecordingViewModel: ObservableObject {
         // 清單還沒讀完：這時候開錄，讀回來的段落會蓋掉剛錄的。讀清單只要一下子。
         if restoring { return }
         guard !isMerging, pending == nil else { return }
+        // 錄前檢查的小卡開著時再按一次錄影（音量鍵、藍牙快門也是）就是「照樣錄」，用遙控器的人不用走回手機前面。
+        if precheck != nil {
+            precheckGo()
+            return
+        }
         switch phase {
         case .idle:
             lockedAngle = deviceAngle
@@ -916,11 +932,13 @@ final class RecordingViewModel: ObservableObject {
             self.autoPrompt = autoPrompt && !currentIsPoint
             // 唸過的字要變色的話，另一套排版先建好，不要錄到一半才卡一下。
             if settings?.voiceFollow ?? false, !currentIsPoint { prompter.prepareSpoken(in: currentText) }
-            if countdown > 0 {
-                startCountdown(countdown)
+            if wantsPrecheck {
+                runPrecheck(countdown: countdown, autoPrompt: autoPrompt)
             } else {
-                beginRecording()
+                countdownOrRecord(countdown)
             }
+        case .checking:
+            cancelPrecheck()
         case .countdown:
             cancelCountdown()
         case .recording:
@@ -976,6 +994,8 @@ final class RecordingViewModel: ObservableObject {
     /// App 進背景等情況：有在錄就收尾，倒數就取消。
     func interrupt() {
         switch phase {
+        case .checking:
+            cancelPrecheck()
         case .countdown:
             cancelCountdown()
         case .recording, .starting:
@@ -1359,7 +1379,100 @@ final class RecordingViewModel: ObservableObject {
         showNote("第 \(index + 1) 段")
     }
 
+    // MARK: - 錄前檢查
+
+    /// 這次要不要先檢查：設定開著、還沒錄任何一段（分段錄影只在第一段前）、最近沒按過「照樣錄」。
+    private var wantsPrecheck: Bool {
+        guard settings?.recordPrecheck ?? false else { return false }
+        guard takes.isEmpty, pending == nil else { return false }
+        if let until = precheckQuietUntil, Date() < until { return false }
+        return true
+    }
+
+    /// 看一下光線和聲音。沒問題就接著倒數；有問題跳小卡。量不出來（沒臉、沒麥克風、沒畫面）那一項就當沒問題。
+    private func runPrecheck(countdown: Int, autoPrompt: Bool) {
+        phase = .checking
+        precheckRun += 1
+        let run = precheckRun
+        #if targetEnvironment(simulator)
+        if let fake = Self.fakePrecheck {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, self.phase == .checking, self.precheckRun == run else { return }
+                self.precheckFinished(fake, countdown: countdown, autoPrompt: autoPrompt)
+            }
+            return
+        }
+        #endif
+        guard let camera else {
+            precheckFinished([], countdown: countdown, autoPrompt: autoPrompt)
+            return
+        }
+        camera.precheck(landscape: lockedAngle != 0) { [weak self] light, noise in
+            guard let self, self.phase == .checking, self.precheckRun == run else { return }
+            let issues = RecordPrecheck.issues(light: light, noise: noise)
+            let verdict: String = issues.isEmpty ? "沒問題" : issues.map(\.rawValue).joined(separator: "、")
+            self.camera?.log("錄前檢查 " + RecordPrecheck.note(light: light, noise: noise) + " → " + verdict)
+            self.precheckFinished(issues, countdown: countdown, autoPrompt: autoPrompt)
+        }
+        // 一鍵優化正在跑、佇列卡住：等太久就照常開始，不擋人錄影。
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.precheckLimit) { [weak self] in
+            guard let self, self.phase == .checking, self.precheckRun == run else { return }
+            self.camera?.log("錄前檢查超過 3 秒沒結果，照常開始")
+            self.precheckFinished([], countdown: countdown, autoPrompt: autoPrompt)
+        }
+    }
+
+    private func precheckFinished(_ issues: [PrecheckIssue], countdown: Int, autoPrompt: Bool) {
+        precheckRun += 1
+        guard !issues.isEmpty else {
+            countdownOrRecord(countdown)
+            return
+        }
+        let kind = camera?.micRoute.kind ?? .builtIn
+        let external: Bool = kind != .builtIn && kind != .none
+        phase = .idle
+        precheck = PrecheckCard(issues: issues, externalMic: external, countdown: countdown, autoPrompt: autoPrompt)
+    }
+
+    /// 檢查中又按了錄影鍵、或 App 進背景：不檢查了，回到待機。
+    private func cancelPrecheck() {
+        precheckRun += 1
+        phase = .idle
+    }
+
+    /// 小卡的「照樣錄」：照按錄影當下的倒數開始。之後 10 分鐘內不再檢查。
+    func precheckGo() {
+        guard let card = precheck else { return }
+        precheck = nil
+        precheckQuietUntil = Date().addingTimeInterval(Self.precheckQuiet)
+        primaryTapped(countdown: card.countdown, autoPrompt: card.autoPrompt)
+    }
+
+    /// 小卡的「我改一下」：收掉，回到待機。改好再按錄影會再檢查一次。
+    func precheckFix() {
+        precheck = nil
+    }
+
+    #if targetEnvironment(simulator)
+    /// 測試用（只在模擬器版）：UserDefaults 的 debugPrecheck 寫 backlight、dark、uneven、noisy（逗號隔開），
+    /// 錄前檢查就當成量到這些，截圖用；寫 none 當成都沒問題。沒寫就照真的量（模擬器量不到，一律放行）。
+    private static var fakePrecheck: [PrecheckIssue]? {
+        guard let text = UserDefaults.standard.string(forKey: "debugPrecheck"), !text.isEmpty else { return nil }
+        return text.split(separator: ",").compactMap {
+            PrecheckIssue(rawValue: $0.trimmingCharacters(in: .whitespaces))
+        }
+    }
+    #endif
+
     // MARK: - 倒數
+
+    private func countdownOrRecord(_ countdown: Int) {
+        if countdown > 0 {
+            startCountdown(countdown)
+        } else {
+            beginRecording()
+        }
+    }
 
     private func startCountdown(_ seconds: Int) {
         phase = .countdown(seconds)

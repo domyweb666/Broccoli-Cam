@@ -10,7 +10,7 @@ import SwiftUI
 /// 主畫面預設的聆聽者是 1，截「有人聽」時兩個人不會撞在一起），短片讀不到才退回上下兩塊灰色。
 /// 聲音：每句講話的時間是 220 Hz 加泛音（約 -26 dBFS），全程有 -55 dBFS 的底噪。
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
-/// 每次開都重做一份新的，舊的示範專案刪掉，測試每次都從「還沒剪」開始。
+/// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
     /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings。
     static var mode: String? {
@@ -182,9 +182,7 @@ enum DemoProject {
         }
         let movie = folder.appendingPathComponent("demo.mov")
         let list = sentences
-        try await Task.detached(priority: .userInitiated) {
-            try await writeMovie(to: movie, sentences: list)
-        }.value
+        try await copyCachedMovie(to: movie, sentences: list)
 
         let script = list.filter { !$0.isExtra }.map(\.text).joined(separator: "\n")
         let source = CaptionSource(url: movie, start: nil, end: nil, script: script,
@@ -215,6 +213,34 @@ enum DemoProject {
     }
 
     // MARK: - 做影片
+
+    /// 示範影片的版本。句子、長度、畫面改了就加一，不然會一直拿到 Caches 裡的舊片。
+    private static let movieVersion = 1
+
+    /// 示範影片做一次就存在 Caches，之後每次開 App 複製一份。
+    /// 畫面換成聆聽者短片之後（175c3f5），CI 的模擬器重壓一支 1:44 要三分鐘上下，每個測試都重做，
+    /// 2026-12-15 那次 UI 測試從 12 分鐘拖到 37 分鐘、剪一剪等 180 秒逾時。同一次測試裡 App 不會重裝，Caches 留得住。
+    private static func copyCachedMovie(to url: URL, sentences: [Sentence]) async throws {
+        let files = FileManager.default
+        let caches = files.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let cached = caches.appendingPathComponent("demo-movie-v\(movieVersion)-\(creator).mov")
+        if !files.fileExists(atPath: cached.path) {
+            // 先寫到暫存名字，寫完才改名：做到一半被關掉，下次不會拿到半支。
+            let partial = caches.appendingPathComponent("demo-movie-\(UUID().uuidString).mov")
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try await writeMovie(to: partial, sentences: sentences)
+                }.value
+                try? files.removeItem(at: cached)
+                try files.moveItem(at: partial, to: cached)
+            } catch {
+                try? files.removeItem(at: partial)
+                throw error
+            }
+        }
+        try? files.removeItem(at: url)
+        try files.copyItem(at: cached, to: url)
+    }
 
     private static func writeMovie(to url: URL, sentences: [Sentence]) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)

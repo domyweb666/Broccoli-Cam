@@ -324,6 +324,12 @@ final class ExportPipelineTests: XCTestCase {
         for second in 0..<4 {
             try await assertGray(output, at: Double(second) + 0.5, second: second)
         }
+        // 選 1080p 匯出、來源比較小：照原尺寸，不放大。720p 錄的影片走的就是這條。
+        let tracks: [AVAssetTrack] = try await AVURLAsset(url: output).loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let size: CGSize = try await track.load(.naturalSize)
+        XCTAssertEqual(size.width, 320, "來源 320 寬，成品不該被放大")
+        XCTAssertEqual(size.height, 240, "來源 240 高，成品不該被放大")
     }
 
     // MARK: - 回歸：一鏡到底、沒加工時「匯出到照片」直接存原片

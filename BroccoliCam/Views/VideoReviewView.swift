@@ -597,6 +597,7 @@ struct VideoReviewView: View {
         let project = finish.project
         let plain = !ExportPlan.hasWork(project, captions: captions)
         // 解析度照燒錄的規則：校對頁選過就照那個，沒選過看錄影設定；來源不是 4K 一律 1080p（CaptionExporter 會降）。
+        // 720p 錄的也走 hd1080：輸出大小是 min(1, 1080 ÷ 短邊)，只縮不放，成品照原本的 720p。
         let resolution: CaptionResolution = project?.burnedResolution
             ?? (settings.resolution == .uhd4k ? .uhd4K : .hd1080)
         exportTicket = ExportModel.Ticket(projectID: project?.id, original: video.url, captions: captions,
