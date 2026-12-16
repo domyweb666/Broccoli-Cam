@@ -227,6 +227,16 @@ struct CutEditorView: View {
         .overlay(alignment: .center) {
             noteBubble
         }
+        .overlay(alignment: .topLeading) {
+            #if targetEnvironment(simulator)
+            Text(model.debugTrail.isEmpty ? "-" : model.debugTrail)
+                .font(.system(size: 2))
+                .opacity(0.02)
+                .frame(width: 4, height: 4)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("debug-cut-trail")
+            #endif
+        }
     }
 
     private var topBar: some View {
@@ -321,6 +331,7 @@ struct CutEditorView: View {
             } else {
                 CaptionWideButton(title: model.isScanning ? "取消" : "一鍵剪", icon: "wand.and.stars",
                                   prominent: true, busy: model.isScanning) {
+                    model.trail("button action scanning=\(model.isScanning)")
                     if model.isScanning {
                         model.cancelOneTap()
                     } else {

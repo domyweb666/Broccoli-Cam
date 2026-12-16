@@ -55,6 +55,13 @@ final class CutEditorModel: ObservableObject {
     @Published private(set) var playerProblem: String?
     /// 正在準備補錄畫面。
     @Published private(set) var isPreparingPatch = false
+    /// 除錯：一鍵剪經過哪些步驟（模擬器版給 UI 測試讀）。
+    @Published private(set) var debugTrail = ""
+
+    func trail(_ step: String) {
+        let stamp = String(format: "%.1f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000))
+        debugTrail += (debugTrail.isEmpty ? "" : " | ") + "\(stamp) \(step)"
+    }
 
     private let store = CaptionStore.shared
     private var video: CaptionVideo?
@@ -153,6 +160,7 @@ final class CutEditorModel: ObservableObject {
 
     /// 畫面消失：停播放器、停掃描、寫檔。
     func teardown() {
+        trail("teardown")
         loadTask?.cancel()
         loadTask = nil
         scanTask?.cancel()
@@ -164,11 +172,13 @@ final class CutEditorModel: ObservableObject {
     }
 
     func leaveForeground(toBackground: Bool) {
+        trail("leaveForeground bg=\(toBackground)")
         if dirty || (toBackground && touched) { saveNow(force: true, backup: toBackground) }
         if toBackground { player.pause() }
     }
 
     func returnToForeground() {
+        trail("returnToForeground")
         useAudioForPlayback()
         video?.refresh()
     }
@@ -185,6 +195,7 @@ final class CutEditorModel: ObservableObject {
     }
 
     private func load() async {
+        trail("load")
         phase = .loading
         do {
             var loaded = try await store.open(id)
@@ -208,6 +219,7 @@ final class CutEditorModel: ObservableObject {
             }
             try await openPlayer()
             phase = .ready
+            trail("ready")
         } catch {
             guard !Task.isCancelled else { return }
             log("剪一剪打不開：\(error.localizedDescription)")
@@ -304,14 +316,18 @@ final class CutEditorModel: ObservableObject {
 
     /// 一鍵剪：先掃音量（可以取消），掃不到就只靠字和錄影時量到的範圍剪。
     func oneTap() {
+        trail("oneTap phase=\(phase) scanning=\(isScanning) cuts=\(project.cuts.count) lines=\(project.lines.count)")
         guard phase == .ready, !isScanning else { return }
         isScanning = true
         let source = project
         scanTask = Task {
+            trail("scan start")
             let levels: SoundLevels?
             do {
                 levels = try await SoundLevelScanner.scan(source)
+                trail("scan ok \(levels?.decibels.count ?? -1)")
             } catch {
+                trail("scan error \(error) cancelled=\(Task.isCancelled)")
                 if Task.isCancelled || error is CancellationError {
                     isScanning = false
                     return
@@ -328,7 +344,10 @@ final class CutEditorModel: ObservableObject {
             // （沿用的話會照 AutoCut.applied 的規則維持救回，按了等於沒反應）。自己剪的照舊留著。
             var base = project
             base.cuts = base.cuts.filter { $0.reason == .manual }
-            apply(base.oneTapCuts(levels: levels))
+            let made = base.oneTapCuts(levels: levels)
+            trail("made \(made.count) enabled=\(made.filter(\.isEnabled).count)")
+            apply(made)
+            trail("after apply hasCuts=\(hasCuts) short=\(summary.isTooShort) count=\(summary.count)")
             if summary.isTooShort {
                 show("剪完太短，這次整支沒剪")
             } else if !hasCuts {
@@ -339,6 +358,7 @@ final class CutEditorModel: ObservableObject {
 
     /// 掃到一半不要了。
     func cancelOneTap() {
+        trail("cancelOneTap")
         scanTask?.cancel()
         scanTask = nil
         isScanning = false
@@ -391,6 +411,7 @@ final class CutEditorModel: ObservableObject {
     }
 
     private func commit(_ cuts: [CaptionCut]) {
+        trail("commit \(cuts.count)")
         var next = project
         next.cuts = cuts
         next.updatedAt = Date()

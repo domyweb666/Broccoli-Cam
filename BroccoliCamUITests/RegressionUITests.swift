@@ -81,14 +81,26 @@ final class RegressionUITests: XCTestCase {
 
         // 3b. 重點字放大：點「這本書改變了我看時間的方式」，影片跳到這句播，「時間」整份字幕講了好幾次，放大變綠。
         // 展開的那句下面有「放大的字」可以換。
-        // 清單在影片下面只露出一兩句，往上滑到看得到那句。
+        // 清單在影片下面只露出一兩句（展開的那句就佔掉大半），整下滑會一次滑過頭。
+        // 改成每次往上拖一小段、停住不讓它慣性滑走，拖到那句按得到為止。
         let timeLine = text(app, "這本書改變了我看時間的方式")
         let list = app.collectionViews.firstMatch
-        var swipes = 0
-        while swipes < 4, !(timeLine.exists && timeLine.isHittable) {
-            if list.exists { list.swipeUp(velocity: .slow) } else { app.swipeUp() }
-            swipes += 1
+        var drags = 0
+        while drags < 12, !(timeLine.exists && timeLine.isHittable) {
+            if list.exists {
+                let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+                let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+            } else {
+                app.swipeUp()
+            }
+            drags += 1
         }
+        let dragged = XCTAttachment(string: "拖了 \(drags) 次，找到：\(timeLine.exists)，按得到：\(timeLine.exists && timeLine.isHittable)\n"
+                                   + app.debugDescription)
+        dragged.name = "regress-dbg-tree"
+        dragged.lifetime = .keepAlways
+        add(dragged)
         expect(timeLine, "這本書改變了我看時間的方式", timeout: 10)
         if timeLine.exists {
             timeLine.tap()
