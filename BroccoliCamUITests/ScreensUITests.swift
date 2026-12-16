@@ -4,6 +4,7 @@ import XCTest
 /// 用示範模式直接打開：home 相機主畫面（模擬器沒有鏡頭，預覽是黑的）、materials 素材頁、achievements 成就頁、
 /// settings 設定頁（最上面是成就卡，往下捲兩次截到底）。素材頁另外截一張字放大（XXL）的。
 /// 錄前檢查的小卡用 home 加 -debugPrecheck（假裝量到背光和太吵），按錄影鍵等小卡出來，一般字級和大字各一張。
+/// 錄前暖身用 home 按「暖身」，呼吸那步和最後一頁各截一張。
 /// 截圖檔名 screen- 開頭。
 final class ScreensUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -128,6 +129,48 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(openPrecheckCard(app), "錄前檢查的小卡沒出來（大字）")
         sleep(1)
         shot(app, "screen-13-precheck-large")
+    }
+
+    /// 錄前暖身：主畫面頂排的「暖身」按下去，呼吸那步截一張；繞口令按「下一步」，等到最後一頁再截一張。
+    /// 按「好了」回到待機，錄影鍵還是「開始錄影」。
+    func testWarmup() throws {
+        let app = launch("home", ["-cameraLayout", "separated"])
+        dismissPermissionAlerts()
+        sleep(2)
+        let warm = app.buttons["暖身"].firstMatch
+        XCTAssertTrue(warm.waitForExistence(timeout: 10), "主畫面沒有暖身鈕")
+        let ready = NSPredicate(format: "isHittable == true")
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: warm)], timeout: 10)
+        warm.tap()
+        let breathe = text(app, "先呼吸兩次")
+        if !breathe.waitForExistence(timeout: 5), warm.exists, warm.isHittable {
+            warm.tap()
+        }
+        XCTAssertTrue(breathe.waitForExistence(timeout: 5), "暖身沒有開始")
+        XCTAssertTrue(app.buttons["跳過"].firstMatch.exists, "暖身右上角沒有跳過")
+        sleep(1)
+        shot(app, "screen-14-warmup-breathe")
+
+        let next = app.buttons["下一步"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 30), "沒有走到繞口令")
+        next.tap()
+        let record = app.buttons["開始錄"].firstMatch
+        XCTAssertTrue(record.waitForExistence(timeout: 15), "沒有走到最後一頁")
+        XCTAssertTrue(app.buttons["好了"].firstMatch.exists, "最後一頁沒有「好了」")
+        sleep(1)
+        shot(app, "screen-15-warmup-done")
+
+        app.buttons["好了"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["開始錄影"].firstMatch.waitForExistence(timeout: 5), "按了好了沒回到待機")
+        XCTAssertFalse(record.exists, "按了好了，暖身沒收掉")
+    }
+
+    /// 設定關掉錄前暖身，主畫面就沒有暖身鈕。
+    func testWarmupOff() throws {
+        let app = launch("home", ["-cameraLayout", "separated", "-recordWarmup", "<false/>"])
+        dismissPermissionAlerts()
+        sleep(3)
+        XCTAssertFalse(app.buttons["暖身"].firstMatch.exists, "關掉錄前暖身還看得到暖身鈕")
     }
 
     func testMaterialsLargeText() throws {

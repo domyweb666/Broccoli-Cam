@@ -23,6 +23,8 @@ struct QuickToggles: View {
     var chipFill: Color = .clear
     let onVoice: () -> Void
     let onLook: () -> Void
+    /// 錄前暖身的按鈕（設定開著、直放才給）。nil 就不放這顆。
+    var onWarmup: (() -> Void)?
 
     /// 圖示和底下短字之間的空隙。
     fileprivate static let captionGap: CGFloat = 2
@@ -78,6 +80,9 @@ struct QuickToggles: View {
             kit.voice(voice, action: onVoice)
         }
         kit.look(onLook)
+        if let onWarmup {
+            kit.warmup(onWarmup)
+        }
         if kit.showsGuide {
             kit.guide
         }
@@ -96,6 +101,8 @@ struct BottomToolRow: View {
     @ObservedObject var prompter: TeleprompterModel
     let tools: PromptTools
     let onLook: () -> Void
+    /// 錄前暖身的按鈕（設定開著才給）。nil 就不放這顆。
+    var onWarmup: (() -> Void)?
 
     private let side: CGFloat = 44
 
@@ -132,6 +139,9 @@ struct BottomToolRow: View {
                 blank
             }
             slot(kit.look(onLook))
+            if let onWarmup {
+                slot(kit.warmup(onWarmup))
+            }
             if tools.hasPrompt {
                 slot(QuickButton(systemImage: "rectangle.dashed", isOn: false, caption: "字框",
                                  label: "調整提詞框位置和大小", value: "", angle: 0, side: side,
@@ -208,6 +218,15 @@ private struct ToggleKit {
     func look(_ action: @escaping () -> Void) -> some View {
         QuickButton(systemImage: "wand.and.stars", isOn: settings.lookEnabled, caption: "優化",
                     label: "一鍵優化", value: settings.lookEnabled ? "開" : "關",
+                    angle: angle, side: side, dim: isBusy ? 0.25 : 1,
+                    showsCaption: captions, offFill: offFill, action: action)
+            .disabled(isBusy)
+    }
+
+    /// 錄前暖身：按了才開始，錄影、倒數中停用。
+    func warmup(_ action: @escaping () -> Void) -> some View {
+        QuickButton(systemImage: "lungs", isOn: false, caption: "暖身",
+                    label: "暖身", value: "",
                     angle: angle, side: side, dim: isBusy ? 0.25 : 1,
                     showsCaption: captions, offFill: offFill, action: action)
             .disabled(isBusy)
