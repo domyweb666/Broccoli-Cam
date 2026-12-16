@@ -18,28 +18,31 @@ CJK = re.compile(r"[一-鿿]")
 # 主要類別「照片和影片」、次要「生產力工具」：這些字類別已經有了，關鍵字不用再放（2-2）
 CATEGORY_WORDS = {"zh": ["照片", "影片", "生產力", "工具"], "en": ["photo", "video", "productivity"]}
 
-KW_A = "提詞器,讀稿機,講稿,口播,台詞,語音,聲控,跟讀,錄影,自拍,短影音,剪輯,降噪,SRT,遙控,腳本,演講,麥克風,唸稿,念稿,提字機,拍攝,教學,課程,鏡頭"
-KW_B = "提詞器,讀稿機,講稿,口播,台詞,語音,聲控,跟讀,錄影,自拍,短影音,剪輯,降噪,SRT,遙控,腳本,演講,麥克風,唸稿,念稿,提字機,停頓,重講,剪掉,鏡頭"
-KW_C = "提詞器,讀稿機,講稿,自動,字幕,台詞,語音,聲控,跟讀,錄影,自拍,短影音,剪輯,降噪,SRT,遙控,腳本,演講,麥克風,唸稿,念稿,提字機,拍攝,教學,鏡頭"
-# 英國英文：拿掉 autocue（英國提詞機的品牌名，又含副標 ES1 的 auto）、voice、editor、chinese、talking、lines
-KW_EN = "prompter,script,subtitles,srt,speech,selfie,vlog,recorder,denoise,mic,remote,mandarin,taiwan,creator"
-# 配 ES2（副標已有 script、voice）：補 captions、pauses，拿掉 mic、remote 才放得下
-KW_EN2 = "prompter,captions,subtitles,srt,pauses,speech,selfie,vlog,recorder,denoise,mandarin,taiwan,creator"
+# 2026-12-16 改成「新手拍短影音」定位。名稱有「拍」、副標 S1 有「唸」，所以關鍵字不放自拍、拍攝、唸稿（會被算成含名稱副標的字）
+KW_A = "自動,字幕,口播,提詞器,讀稿機,講稿,提字機,台詞,跟讀,聲控,語音,錄影,剪輯,降噪,SRT,停頓,重講,剪掉,腳本,演講,麥克風,遙控,念稿,鏡頭,短片"
+# 配 S2（副標已有自動、字幕、重講、剪掉）：補 S1 講的緊張、聆聽、補錄
+KW_B = "口播,提詞器,讀稿機,講稿,提字機,台詞,跟讀,聲控,語音,錄影,剪輯,降噪,SRT,停頓,腳本,演講,麥克風,遙控,念稿,鏡頭,短片,緊張,聆聽,補錄"
+# 配 N2（名稱沒有提詞機）：提詞機放這裡，拿掉提字機
+KW_C = "提詞機,自動,字幕,口播,提詞器,讀稿機,講稿,台詞,跟讀,聲控,語音,錄影,剪輯,降噪,SRT,停頓,重講,剪掉,腳本,演講,麥克風,遙控,念稿,鏡頭,短片"
+# 英國英文：配 ES1（副標已有 short、videos、beginners）。autocue 是英國提詞機的品牌名，不放
+KW_EN = "prompter,script,captions,subtitles,srt,speech,selfie,vlog,recorder,denoise,mic,mandarin,retake"
+# 配 ES2（副標已有 auto、captions、retakes）：補 short、beginner
+KW_EN2 = "prompter,script,subtitles,srt,short,beginner,speech,selfie,vlog,recorder,denoise,mic,mandarin"
 
-N1 = ("花椰菜相機：提詞機・自動字幕", ["花椰菜", "相機", "提詞機", "自動", "字幕"])
-N2 = ("花椰菜相機 口播提詞機", ["花椰菜", "相機", "口播", "提詞機"])
-N3 = ("花椰菜相機 提詞機與自動字幕", ["花椰菜", "相機", "提詞機", "自動", "字幕"])
-S1 = ("唸錯再唸一次，停頓重講一鍵剪掉", ["唸錯", "再唸", "一次", "停頓", "重講", "一鍵", "剪掉"])
-S2 = ("錄完幫你聽一遍，漏講當場補錄", ["錄完", "幫你", "聽", "一遍", "漏講", "當場", "補錄"])
+N1 = ("花椰菜相機：新手拍短影音・提詞機", ["花椰菜", "相機", "新手", "拍", "短影音", "提詞機"])
+N2 = ("花椰菜相機：新手拍短影音", ["花椰菜", "相機", "新手", "拍", "短影音"])
+N3 = ("花椰菜相機 新手拍短影音・提詞機", ["花椰菜", "相機", "新手", "拍", "短影音", "提詞機"])
+S1 = ("看字唸、有人聽，錄壞了還能補錄", ["看字", "唸", "有人聽", "錄壞", "還能", "補錄"])
+S2 = ("自動字幕，唸錯重講一鍵剪掉", ["自動", "字幕", "唸錯", "重講", "一鍵", "剪掉"])
 E1 = ("Broccoli Cam: Teleprompter", ["broccoli", "cam", "teleprompter"])
 E2 = ("Broccoli Cam - Teleprompter", ["broccoli", "cam", "teleprompter"])
-ES1 = ("Auto captions, cut the pauses", ["auto", "captions", "cut", "the", "pauses"])
-ES2 = ("Script follows your voice", ["script", "follows", "your", "voice"])
+ES1 = ("Short videos for beginners", ["short", "videos", "for", "beginners"])
+ES2 = ("Auto captions, easy retakes", ["auto", "captions", "easy", "retakes"])
 
 SETS = {
     "A（建議）N1＋S1": ("zh", N1, S1, KW_A),
     "B　N1＋S2": ("zh", N1, S2, KW_B),
-    "C　N2＋S1（名稱沒有字幕，字幕放關鍵字）": ("zh", N2, S1, KW_C),
+    "C　N2＋S1（名稱沒有提詞機，提詞機放關鍵字）": ("zh", N2, S1, KW_C),
     "D　N3＋S1（N1 不用冒號的備案）": ("zh", N3, S1, KW_A),
     "英國英文 E1＋ES1（建議）": ("en", E1, ES1, KW_EN),
     "英國英文 E2＋ES1（不用冒號）": ("en", E2, ES1, KW_EN),
