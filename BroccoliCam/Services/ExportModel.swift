@@ -38,6 +38,8 @@ final class ExportModel: ObservableObject {
         let isPlain: Bool
         /// 原片已經存到照片了。
         let originalSaved: Bool
+        /// 照著唸的稿子，做封面時拿第一句當標題。
+        var script: String = ""
     }
 
     let ticket: Ticket

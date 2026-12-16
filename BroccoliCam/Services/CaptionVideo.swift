@@ -283,8 +283,20 @@ final class CaptionVideo: @unchecked Sendable {
         return (item, mixes)
     }
 
-    private func makeVideoComposition(_ media: Media) -> AVVideoComposition {
-        let size = Self.outputSize(of: media, resolution: .hd1080)
+    /// 封面用：照這條時間軸（剪完的）取畫面，大小和 resolution 的成品一樣。字幕照這支現在有的畫，
+    /// 封面要乾淨的畫面就用一支沒給過字幕的（update 沒叫過）。maximumSize 是 .zero 時照原大小。
+    func frameGenerator(resolution: CaptionResolution, maximumSize: CGSize = .zero) throws -> AVAssetImageGenerator {
+        let media: Media = try self.media()
+        let generator = AVAssetImageGenerator(asset: media.composition)
+        generator.videoComposition = makeVideoComposition(media, resolution: resolution)
+        generator.maximumSize = maximumSize
+        generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 10)
+        generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
+        return generator
+    }
+
+    private func makeVideoComposition(_ media: Media, resolution: CaptionResolution = .hd1080) -> AVVideoComposition {
+        let size = Self.outputSize(of: media, resolution: resolution)
         let maker = CaptionFrameMaker(size: size, placements: media.placements, overlay: overlay, isPreview: true)
         let composition = AVMutableVideoComposition()
         composition.customVideoCompositorClass = CaptionCompositor.self

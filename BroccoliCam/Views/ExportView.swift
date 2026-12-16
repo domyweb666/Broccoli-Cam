@@ -23,6 +23,8 @@ struct ExportView: View {
     @State private var fileProblem: String?
     /// 按了「前往設定」，回來時再存一次。
     @State private var wentToSettings = false
+    /// 做封面那一頁開著。
+    @State private var makingCover = false
 
     init(ticket: ExportModel.Ticket, onSaved: @escaping () -> Void, onOriginalSaved: @escaping () -> Void,
          onAgain: @escaping () -> Void) {
@@ -45,6 +47,10 @@ struct ExportView: View {
         }
         .sheet(item: $shared) { file in
             ShareSheet(items: [file.url])
+        }
+        .sheet(isPresented: $makingCover) {
+            let camera = self.camera
+            CoverView(request: coverRequest) { [weak camera] message in camera?.log(message) }
         }
         .sheet(item: $fileTarget, onDismiss: fileClosed) { file in
             FileExportPicker(url: file.url) { done in
@@ -274,6 +280,10 @@ struct ExportView: View {
     private var okButtons: some View {
         VStack(spacing: 10) {
             CaptionWideButton(title: "分享", icon: "square.and.arrow.up", prominent: true, action: share)
+            // 做封面：從成品挑三格、加標題，存一張圖到照片。
+            CaptionWideButton(title: "做封面", icon: "photo.on.rectangle", prominent: false) {
+                makingCover = true
+            }
             CaptionWideButton(title: "再錄一支", prominent: false) {
                 onAgain()
                 dismiss()
@@ -339,6 +349,11 @@ struct ExportView: View {
     }
 
     // MARK: - 動作
+
+    private var coverRequest: CoverModel.Request {
+        CoverModel.Request(projectID: model.ticket.isPlain ? nil : model.ticket.projectID,
+                           original: model.ticket.original, output: model.output, script: model.ticket.script)
+    }
 
     private func share() {
         guard let output = model.output else { return }

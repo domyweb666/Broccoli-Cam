@@ -14,6 +14,37 @@ enum PhotoSaveError: LocalizedError {
 }
 
 enum PhotoSaver {
+    /// 存一張圖（封面，JPEG 或 PNG 的資料）。一樣只要「加入照片」權限，completion 在主執行緒回呼。
+    static func save(imageData data: Data, completion: @escaping (Result<Void, Error>) -> Void) {
+        #if targetEnvironment(simulator)
+        // 測試用：跟存影片一樣看 debugPhotoResult。
+        if let fake = UserDefaults.standard.string(forKey: "debugPhotoResult"), fake == "ok" || fake == "denied" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                completion(fake == "ok" ? .success(()) : .failure(PhotoSaveError.denied))
+            }
+            return
+        }
+        #endif
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async { completion(.failure(PhotoSaveError.denied)) }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: .photo, data: data, options: nil)
+            }, completionHandler: { ok, error in
+                DispatchQueue.main.async {
+                    if ok {
+                        completion(.success(()))
+                    } else {
+                        completion(.failure(error ?? PhotoSaveError.unknown))
+                    }
+                }
+            })
+        }
+    }
+
     /// 只要求「加入照片」權限。completion 在主執行緒回呼。
     static func save(videoAt url: URL, completion: @escaping (Result<Void, Error>) -> Void) {
         #if targetEnvironment(simulator)

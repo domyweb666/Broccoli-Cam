@@ -602,7 +602,7 @@ struct VideoReviewView: View {
             ?? (settings.resolution == .uhd4k ? .uhd4K : .hd1080)
         exportTicket = ExportModel.Ticket(projectID: project?.id, original: video.url, captions: captions,
                                           resolution: resolution, isPlain: plain,
-                                          originalSaved: saveState == .saved)
+                                          originalSaved: saveState == .saved, script: video.script)
     }
 
     private func exportPageClosed() {

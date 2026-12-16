@@ -3,6 +3,7 @@ import XCTest
 /// 完成頁（F1 B 版）和匯出頁（F4）的畫面截圖。用模擬器版才有的示範專案（-debugDemoProject finish）打開完成頁，
 /// 存照片用假的結果（-debugPhotoResult ok／denied），不碰照片圖庫、不跳權限視窗。
 /// 示範影片 1:44，一鍵整理剛好剪 6 處共 0:18（見 DemoProject）。截圖檔名 finish-、export- 開頭。
+/// 匯出好了之後順便走一次做封面（export-06、07）。
 final class FinishExportUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -112,6 +113,23 @@ final class FinishExportUITests: XCTestCase {
         expect(button(app, "回去再改"), "回去再改")
         sleep(1)
         shot(app, "export-02-done")
+
+        // 5b. 做封面：從成品挑三格（示範影片有人臉），標題預設是稿子第一句。存到照片用假的結果。
+        let cover = button(app, "做封面")
+        expect(cover, "做封面")
+        if cover.exists {
+            cover.tap()
+            expect(button(app, "存到照片"), "封面的存到照片", timeout: 180)
+            expect(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第 3 張")).firstMatch,
+                   "三張候選")
+            sleep(1)
+            shot(app, "export-06-cover")
+            button(app, "存到照片").tap()
+            expect(button(app, "存好了"), "封面存好了", timeout: 60)
+            shot(app, "export-07-cover-saved")
+            button(app, "完成").tap()
+            expect(button(app, "回去再改"), "關掉封面回到匯出好了", timeout: 10)
+        }
 
         // 6. 回去再改：回到完成頁，已經存過了，重錄那顆變「再錄一支」
         button(app, "回去再改").tap()

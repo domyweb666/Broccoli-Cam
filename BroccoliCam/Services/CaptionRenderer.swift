@@ -40,21 +40,41 @@ enum CaptionRenderer {
         let key = "\(width)x\(height)|\(style.drawingKey)|\(mark ?? "")|\(text)" as NSString
         if let kept = previewCache.object(forKey: key) { return kept }
         guard let painted = paint(text: text, emphasis: mark, style: style, width: width, height: height),
-              let provider = CGDataProvider(data: Data(painted.pixels) as CFData),
+              let made = previewed(painted) else { return nil }
+        previewCache.setObject(made, forKey: key)
+        return made
+    }
+
+    /// 封面標題：和字幕同一套字型、描邊、底框（look 照字幕樣式），字比字幕大很多，最多兩行。
+    /// 放在 IG 個人頁裁成 3:4 之後還看得到的地方，中間偏上（CoverPick.titleBlock）。位置是畫布座標（原點左上）。
+    static func cover(text: String, look: CaptionStyle.Look, canvas: CGSize) -> CaptionPreview? {
+        let width = Int(canvas.width.rounded())
+        let height = Int(canvas.height.rounded())
+        guard width >= 16, height >= 16 else { return nil }
+        let size = CGSize(width: width, height: height)
+        let safe: CGRect = CoverPick.gridSafeRect(canvas: size)
+        guard let layout = arrange(text, emphasis: nil, isBox: look == .box, baseSize: safe.width * 0.105,
+                                   boxWidth: safe.width * 0.88, place: { block, _ in
+                                       CoverPick.titleBlock(size: block, canvas: size)
+                                   }),
+              let painted = draw(layout, look: look, width: width, height: height) else { return nil }
+        return previewed(painted)
+    }
+
+    private static func previewed(_ painted: Painted) -> CaptionPreview? {
+        guard let provider = CGDataProvider(data: Data(painted.pixels) as CFData),
               let image = CGImage(width: painted.width, height: painted.height, bitsPerComponent: 8,
                                   bitsPerPixel: 32, bytesPerRow: painted.width * 4,
                                   space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: true,
                                   intent: .defaultIntent) else { return nil }
-        let made = CaptionPreview(
+        return CaptionPreview(
             image: image,
             frame: CGRect(x: painted.left, y: painted.upper, width: painted.width, height: painted.height),
             block: painted.layout.block,
             boxWidth: painted.layout.boxWidth
         )
-        previewCache.setObject(made, forKey: key)
-        return made
     }
 
     /// 樣式開著、有詞才放大。
@@ -168,15 +188,36 @@ enum CaptionRenderer {
 
     private static func layout(text: String, emphasis: String?, style: CaptionStyle,
                                width: Int, height: Int) -> Layout? {
-        let texts: [String] = cleaned(text)
-        guard !texts.isEmpty else { return nil }
         let canvasWidth = CGFloat(width)
         let canvasHeight = CGFloat(height)
         let portrait: Bool = height >= width
-        let isBox: Bool = style.look == .box
-
         let baseSize: CGFloat = canvasWidth * fontRatio(style.scale, portrait: portrait)
         let boxWidth: CGFloat = canvasWidth * boxRatio(style.width, portrait: portrait)
+        return arrange(text, emphasis: emphasis, isBox: style.look == .box, baseSize: baseSize,
+                       boxWidth: boxWidth) { size, em in
+            let blockWidth: CGFloat = size.width
+            let blockHeight: CGFloat = size.height
+            if let spot = style.spot {
+                // 拖過的：中心放在那個比例上，但整塊（連描邊）要留在畫面裡，拖到邊邊會停住。
+                // 邊上再留短邊的 1.5%，字貼著畫面邊緣很難讀，平台裁切時也容易被切到。
+                let inset: CGFloat = outline * em + min(canvasWidth, canvasHeight) * 0.015
+                let centerX: CGFloat = CGFloat(spot.x) * canvasWidth
+                let centerY: CGFloat = CGFloat(spot.y) * canvasHeight
+                let left: CGFloat = min(max(centerX - blockWidth / 2, inset), canvasWidth - inset - blockWidth)
+                let top: CGFloat = min(max(centerY - blockHeight / 2, inset), canvasHeight - inset - blockHeight)
+                return CGRect(x: left, y: top, width: blockWidth, height: blockHeight)
+            }
+            let top: CGFloat = blockTop(style.position, portrait: portrait,
+                                        canvasHeight: canvasHeight, blockHeight: blockHeight)
+            return CGRect(x: (canvasWidth - blockWidth) / 2, y: top, width: blockWidth, height: blockHeight)
+        }
+    }
+
+    /// 斷行、縮放、算行高，最後用 place 決定整塊放哪（給整塊的大小和最後的字級，回畫布上的範圍）。
+    private static func arrange(_ text: String, emphasis: String?, isBox: Bool, baseSize: CGFloat, boxWidth: CGFloat,
+                                place: (CGSize, CGFloat) -> CGRect) -> Layout? {
+        let texts: [String] = cleaned(text)
+        guard !texts.isEmpty else { return nil }
         // 底框和描邊也要在字幕框裡。
         let edge: CGFloat = isBox ? boxPadX : outline
         let available: CGFloat = boxWidth - 2 * edge * baseSize
@@ -194,21 +235,7 @@ enum CaptionRenderer {
 
         let blockWidth: CGFloat = textWidth + 2 * padX
         let blockHeight: CGFloat = textHeight + 2 * padY
-        let block: CGRect
-        if let spot = style.spot {
-            // 拖過的：中心放在那個比例上，但整塊（連描邊）要留在畫面裡，拖到邊邊會停住。
-            // 邊上再留短邊的 1.5%，字貼著畫面邊緣很難讀，平台裁切時也容易被切到。
-            let inset: CGFloat = outline * em + min(canvasWidth, canvasHeight) * 0.015
-            let centerX: CGFloat = CGFloat(spot.x) * canvasWidth
-            let centerY: CGFloat = CGFloat(spot.y) * canvasHeight
-            let left: CGFloat = min(max(centerX - blockWidth / 2, inset), canvasWidth - inset - blockWidth)
-            let top: CGFloat = min(max(centerY - blockHeight / 2, inset), canvasHeight - inset - blockHeight)
-            block = CGRect(x: left, y: top, width: blockWidth, height: blockHeight)
-        } else {
-            let top: CGFloat = blockTop(style.position, portrait: portrait,
-                                        canvasHeight: canvasHeight, blockHeight: blockHeight)
-            block = CGRect(x: (canvasWidth - blockWidth) / 2, y: top, width: blockWidth, height: blockHeight)
-        }
+        let block: CGRect = place(CGSize(width: blockWidth, height: blockHeight), em)
         return Layout(rows: fitted.rows, em: em, padY: padY, baselines: stack.baselines, block: block,
                       isBox: isBox, boxWidth: boxWidth)
     }
@@ -234,6 +261,10 @@ enum CaptionRenderer {
         guard let layout = layout(text: text, emphasis: emphasis, style: style, width: width, height: height) else {
             return nil
         }
+        return draw(layout, look: style.look, width: width, height: height)
+    }
+
+    private static func draw(_ layout: Layout, look: CaptionStyle.Look, width: Int, height: Int) -> Painted? {
         let em: CGFloat = layout.em
         let block: CGRect = layout.block
 
@@ -270,7 +301,7 @@ enum CaptionRenderer {
                 if !layout.isBox {
                     strokeOutline(of: row.line, at: origin, width: outline * em * 2, in: context)
                 }
-                fill(row.line, at: origin, look: style.look, perRun: row.lift > 0, in: context)
+                fill(row.line, at: origin, look: look, perRun: row.lift > 0, in: context)
             }
             return true
         }
