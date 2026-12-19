@@ -139,6 +139,46 @@ final class MaterialsShelfTests: XCTestCase {
         XCTAssertEqual(MaterialsSyncState.off.title, "沒有另存")
     }
 
+    /// 開 iCloud 之後，以前存在手機裡的成品還要看得到；兩邊同名只留 iCloud 那支。
+    func testCloudAndLocalFilesAreListedTogether() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("materials-\(UUID().uuidString)", isDirectory: true)
+        defer { try? files.removeItem(at: root) }
+        let cloud = MaterialsFolder.Place(url: root.appendingPathComponent("cloud", isDirectory: true), isCloud: true)
+        let local = MaterialsFolder.Place(url: root.appendingPathComponent("local", isDirectory: true), isCloud: false)
+        for place in [cloud, local] {
+            try files.createDirectory(at: place.url, withIntermediateDirectories: true)
+        }
+        for name in ["new.mov", "both.mov", "note.txt"] {
+            try Data("c".utf8).write(to: cloud.url.appendingPathComponent(name))
+        }
+        for name in ["old.mov", "both.mov"] {
+            try Data("local".utf8).write(to: local.url.appendingPathComponent(name))
+        }
+
+        let all = MaterialsFolder.merged(cloud: MaterialsFolder.scan(cloud), local: MaterialsFolder.scan(local))
+        XCTAssertEqual(all.map(\.name).sorted(), ["both.mov", "new.mov", "old.mov"])
+        XCTAssertEqual(all.first { $0.name == "both.mov" }?.isCloud, true)
+        XCTAssertEqual(all.first { $0.name == "new.mov" }?.isCloud, true)
+        XCTAssertEqual(all.first { $0.name == "old.mov" }?.isCloud, false)
+        XCTAssertEqual(all.first { $0.name == "old.mov" }?.size, 5)
+        XCTAssertTrue(all.allSatisfy { !$0.isRemote && $0.isUploaded })
+    }
+
+    /// 還沒下載的 iCloud 檔案叫「.原檔名.icloud」：顯示原檔名，標成還沒下載。
+    func testUndownloadedCloudFileKeepsItsName() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("materials-\(UUID().uuidString)", isDirectory: true)
+        defer { try? files.removeItem(at: root) }
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data().write(to: root.appendingPathComponent(".a.mov.icloud"))
+        let found = MaterialsFolder.scan(MaterialsFolder.Place(url: root, isCloud: true))
+        XCTAssertEqual(found.map(\.name), ["a.mov"])
+        XCTAssertEqual(found.first?.url.lastPathComponent, "a.mov")
+        XCTAssertEqual(found.first?.isRemote, true)
+        XCTAssertTrue(MaterialsFolder.scan(MaterialsFolder.Place(url: root.appendingPathComponent("沒有"), isCloud: false)).isEmpty)
+    }
+
     func testUsedFraction() {
         XCTAssertEqual(MaterialsShelf.usedFraction(used: 0, available: 100), 0)
         XCTAssertEqual(MaterialsShelf.usedFraction(used: 100, available: nil), 0)

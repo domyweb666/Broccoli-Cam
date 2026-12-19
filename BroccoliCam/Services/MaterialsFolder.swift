@@ -2,7 +2,8 @@ import Foundation
 
 /// 成品另存的地方：iCloud Drive 的「花椰菜相機」資料夾。這支手機沒登入 iCloud、或 App 拿不到 iCloud 時，
 /// 改存在 App 自己的文件夾（「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」看得到）。
-/// iCloud 總開關（CloudSync.isEnabled）關著時一律存手機裡，1.0 就是這樣。
+/// iCloud 總開關（CloudSync.isEnabled）關著時一律存手機裡。
+/// 存到 iCloud 之後，以前存在手機裡的成品不搬，素材頁兩邊一起列。
 enum MaterialsFolder {
     static let containerID = "iCloud.org.domyweb.broccolicam"
     private static let queue = DispatchQueue(label: "org.domyweb.broccolicam.materials", qos: .utility)
@@ -21,6 +22,8 @@ enum MaterialsFolder {
         let isRemote: Bool
         /// 已經傳上 iCloud（不在 iCloud 的是 true，不用等）。
         var isUploaded = true
+        /// 在 iCloud Drive 的資料夾裡（不是手機裡那個）。
+        var isCloud = false
 
         var id: URL { url }
     }
@@ -42,10 +45,15 @@ enum MaterialsFolder {
                 // 建不起來就用手機裡的。
             }
         }
-        let local = files.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("成品", isDirectory: true)
-        try? files.createDirectory(at: local, withIntermediateDirectories: true)
-        return Place(url: local, isCloud: false)
+        let local = localPlace
+        try? files.createDirectory(at: local.url, withIntermediateDirectories: true)
+        return local
+    }
+
+    /// 手機裡的那個資料夾（不一定已經建好）。
+    private static var localPlace: Place {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return Place(url: documents.appendingPathComponent("成品", isDirectory: true), isCloud: false)
     }
 
     /// 另存一份。設定關掉就不存。結果在主執行緒回呼：存到哪（沒存是 nil）。
@@ -74,41 +82,60 @@ enum MaterialsFolder {
         }
     }
 
-    /// 存過的成品，新的在前面。結果在主執行緒回呼。
+    /// 存過的成品，新的在前面。存在 iCloud 時，以前存在手機裡的也一起列。結果在主執行緒回呼。
     static func list(then: @escaping ([Item], Place) -> Void) {
         queue.async {
             let spot = Self.place()
-            let files = FileManager.default
-            let names: [String] = (try? files.contentsOfDirectory(atPath: spot.url.path)) ?? []
-            var items: [Item] = []
-            for name in names {
-                var shown = name
-                var remote = false
-                // 還沒下載的 iCloud 檔案叫「.原檔名.icloud」。
-                if name.hasPrefix("."), name.hasSuffix(".icloud") {
-                    shown = String(name.dropFirst().dropLast(".icloud".count))
-                    remote = true
-                }
-                let lower = shown.lowercased()
-                guard lower.hasSuffix(".mov") || lower.hasSuffix(".mp4") || lower.hasSuffix(".m4v") else { continue }
-                let url = spot.url.appendingPathComponent(name)
-                let attributes = try? files.attributesOfItem(atPath: url.path)
-                let date: Date = (attributes?[.modificationDate] as? Date) ?? .distantPast
-                let size: Int64 = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
-                if remote {
-                    try? files.startDownloadingUbiquitousItem(at: spot.url.appendingPathComponent(shown))
-                }
-                var uploaded = true
-                if spot.isCloud, !remote {
-                    let values = try? url.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey])
-                    uploaded = values?.ubiquitousItemIsUploaded ?? true
-                }
-                items.append(Item(url: remote ? spot.url.appendingPathComponent(shown) : url,
-                                  name: shown, date: date, size: size, isRemote: remote, isUploaded: uploaded))
+            var items: [Item] = Self.scan(spot)
+            if spot.isCloud {
+                items = Self.merged(cloud: items, local: Self.scan(localPlace))
             }
             items.sort { $0.date > $1.date }
             DispatchQueue.main.async { then(items, spot) }
         }
+    }
+
+    /// 兩邊合在一起。同名的只留 iCloud 那支（自己把手機裡的複製上去時會同名），素材頁一個檔名一格。
+    static func merged(cloud: [Item], local: [Item]) -> [Item] {
+        let taken = Set(cloud.map(\.name))
+        return cloud + local.filter { !taken.contains($0.name) }
+    }
+
+    /// 一個資料夾裡的影片。資料夾不在就是空的。
+    static func scan(_ spot: Place) -> [Item] {
+        let files = FileManager.default
+        let names: [String] = (try? files.contentsOfDirectory(atPath: spot.url.path)) ?? []
+        var items: [Item] = []
+        for name in names {
+            var shown = name
+            var remote = false
+            // 還沒下載的 iCloud 檔案叫「.原檔名.icloud」。
+            if name.hasPrefix("."), name.hasSuffix(".icloud") {
+                shown = String(name.dropFirst().dropLast(".icloud".count))
+                remote = true
+            }
+            let lower = shown.lowercased()
+            guard lower.hasSuffix(".mov") || lower.hasSuffix(".mp4") || lower.hasSuffix(".m4v") else { continue }
+            let url = spot.url.appendingPathComponent(name)
+            let attributes = try? files.attributesOfItem(atPath: url.path)
+            let date: Date = (attributes?[.modificationDate] as? Date) ?? .distantPast
+            let size: Int64 = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+            var uploaded = true
+            if spot.isCloud, !remote {
+                let values = try? url.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey,
+                                                               .ubiquitousItemDownloadingStatusKey])
+                uploaded = values?.ubiquitousItemIsUploaded ?? true
+                // 也有沒下載、檔名卻照原樣的，要看下載狀態。
+                remote = values?.ubiquitousItemDownloadingStatus == .notDownloaded
+            }
+            let target = spot.url.appendingPathComponent(shown)
+            if remote {
+                try? files.startDownloadingUbiquitousItem(at: target)
+            }
+            items.append(Item(url: target, name: shown, date: date, size: size, isRemote: remote,
+                              isUploaded: uploaded, isCloud: spot.isCloud))
+        }
+        return items
     }
 
     /// 同上，給 async 的地方用。

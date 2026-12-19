@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 素材頁：做到一半的字幕專案、另存的成品，排成三欄直式縮圖，依日期分區。
 /// 頂端只放按鈕：左「完成」，右邊獎盃鈕（打開成就頁）和另存鈕（按下去可以開關「成品另存一份」）。
-/// 另存鈕在 iCloud 開著時寫同步狀態；關著時（1.0）只是一顆資料夾圓鈕，不提 iCloud。
+/// 另存鈕寫同步狀態；iCloud 總開關（CloudSync）關著時只是一顆資料夾圓鈕，不提 iCloud。
 /// 標題和支數放在捲動內容最上面：置中擺在頂端的話，字級調大會跟兩邊的按鈕疊在一起。
 struct MaterialsView: View {
     /// 校對頁打開／關掉，主畫面要知道（打開時不可以把相機叫起來）。
@@ -76,9 +76,9 @@ struct MaterialsView: View {
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task { await library.reload() }
-        // 有成品還在傳 iCloud：每 5 秒看一次傳完沒。
-        .task(id: syncState == .uploading) {
-            guard syncState == .uploading else { return }
+        // 有成品還在傳 iCloud、或還在下載：每 5 秒看一次好了沒。
+        .task(id: isWaitingForCloud) {
+            guard isWaitingForCloud else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled else { return }
@@ -139,6 +139,10 @@ struct MaterialsView: View {
         MaterialsShelf.syncState(isOn: settings.iCloudMaterials, place: library.place, files: library.files)
     }
 
+    private var isWaitingForCloud: Bool {
+        syncState == .uploading || library.files.contains { $0.isRemote }
+    }
+
     private var syncMenu: some View {
         Menu {
             Toggle("成品另存一份", isOn: $settings.iCloudMaterials)
@@ -187,7 +191,10 @@ struct MaterialsView: View {
         }
         guard let place = library.place else { return "正在確認存在哪裡。" }
         if place.isCloud {
-            return "在完成頁匯出的成品，另存一份在 iCloud Drive 的「花椰菜相機」資料夾，換手機、在電腦上都找得到。"
+            let cloudText = "在完成頁匯出的成品，另存一份在 iCloud 雲碟的「花椰菜相機」資料夾，換手機、在電腦上都找得到。"
+            // 以前存在手機裡的沒有搬上去，要講，不然「已同步」會讓人以為全部都在 iCloud。
+            guard library.files.contains(where: { !$0.isCloud }) else { return cloudText }
+            return cloudText + "之前存在「檔案」App「我的 iPhone › 花椰菜相機 › 成品」的還在原處，沒有搬上去。"
         }
         return "這支手機現在用不到 iCloud，先存在「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」。"
     }
@@ -459,8 +466,8 @@ struct MaterialsView: View {
         if tile.isEditing {
             return "這裡的原片和燒好的影片會一起刪掉，不能復原。存在照片裡的不受影響。"
         }
-        if library.place?.isCloud == true {
-            return "iCloud Drive 裡的這一份會刪掉，不能復原。存在照片裡的不受影響。"
+        if tile.file?.isCloud == true {
+            return "iCloud 雲碟裡的這一份會刪掉，不能復原。存在照片裡的不受影響。"
         }
         return "素材頁的這一份會刪掉，不能復原。存在照片裡的不受影響。"
     }

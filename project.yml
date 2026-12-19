@@ -43,8 +43,7 @@ targets:
         NSSpeechRecognitionUsageDescription: 需要語音辨識，提詞才能跟著你唸到的地方走、錄完幫你檢查有沒有漏講或講錯，也才能用你的稿子幫影片對出字幕。
         NSPhotoLibraryAddUsageDescription: 需要權限才能把錄好的影片存到照片圖庫。
         # 素材頁：成品另存到 iCloud Drive 的「花椰菜相機」資料夾；沒有 iCloud 時存在「檔案」App 看得到的文件夾。
-        # 1.0 iCloud 關著（CloudSync.isEnabled = false、沒有權限檔），一律存手機。下面的 NSUbiquitousContainers 留著，
-        # 沒有權限檔時不起作用，build 30 帶著它照樣上傳成功；接回 iCloud 的步驟見 docs/1.0上架準備.md。
+        # 2026-12-20 起 iCloud 開著（CloudSync.isEnabled = true，Release 帶權限檔）；要關掉見 docs/1.0上架準備.md。
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSUbiquitousContainers:
@@ -58,9 +57,12 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
-      # iCloud Drive 要先在 Apple Developer 建好容器 iCloud.org.domyweb.broccolicam、App ID 打開 iCloud，
-      # 再加 entitlements（CODE_SIGN_ENTITLEMENTS）。用 API 金鑰自動簽章建不了容器，加了封存會失敗。
-      # 沒有 iCloud 時素材頁的成品存在「檔案」App 看得到的文件夾。
+      # iCloud（素材頁的成品另存）的權限檔只放在 Release：模擬器跑測試（Debug）不帶，免得沒有開發者團隊時簽不了。
+      # 容器 iCloud.org.domyweb.broccolicam 2026-12-20 在 Apple Developer 手動建好、勾進 App ID（API 金鑰建不了容器）。
+      # 手機沒開 iCloud 雲碟時，成品存在「檔案」App 看得到的文件夾。
+      configs:
+        Release:
+          CODE_SIGN_ENTITLEMENTS: BroccoliCam/BroccoliCam.entitlements
   # 單元測試。下面 scheme 裡只勾了 test，跑測試（xcodebuild test）才會編；
   # build 和 archive 不會帶到它，CI 的編譯檢查和上傳 TestFlight 照舊只編 App。
   BroccoliCamTests:
