@@ -116,6 +116,8 @@ enum DemoProject {
         guard var project = await FinishModel.existingProject(for: made) else {
             throw DemoError(reason: "找不到示範專案")
         }
+        // 新建的專案長度是 0，App 裡都是先量好長度才剪；沒有長度，剪法會全部算成空的。
+        project.duration = duration
         project.cuts = [CaptionCut(start: 5, end: 8, reason: .manual)]
         let edited = project
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
