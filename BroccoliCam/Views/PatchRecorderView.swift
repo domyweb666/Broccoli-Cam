@@ -239,19 +239,19 @@ struct PatchRecorderView: View {
             if case .done(let url) = recorder.phase { return url }
             return nil
         }()
+        // 還不能按的時候換成灰底淺灰字，不用整顆調淡：深色字配粉底一調淡就看不清楚。
         return HStack {
             Button {
                 recorder.retake()
             } label: {
                 Text("重錄")
                     .font(.subheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(done == nil ? CutLook.text60 : Color.white)
                     .frame(width: 96, height: 44)
                     .background(CutLook.sheet, in: Capsule())
             }
             .buttonStyle(.plain)
             .disabled(done == nil)
-            .opacity(done == nil ? 0.4 : 1)
             Spacer()
             recordButton
             Spacer()
@@ -262,13 +262,12 @@ struct PatchRecorderView: View {
             } label: {
                 Text("用這段")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.13))
+                    .foregroundStyle(done == nil ? CutLook.text60 : Color(red: 0.16, green: 0.10, blue: 0.13))
                     .frame(width: 96, height: 44)
-                    .background(Theme.accent, in: Capsule())
+                    .background(done == nil ? CutLook.sheet : Theme.accent, in: Capsule())
             }
             .buttonStyle(.plain)
             .disabled(done == nil)
-            .opacity(done == nil ? 0.4 : 1)
         }
         .padding(.horizontal, 24)
     }
