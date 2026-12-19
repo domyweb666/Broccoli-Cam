@@ -209,7 +209,7 @@ final class ExportModel: ObservableObject {
         case .success:
             phase = .done
             AchievementStore.shared.record(.export)
-            // 素材頁：成品在 iCloud Drive（或「檔案」App）另存一份。設定關掉就不存。
+            // 素材頁：成品在 iCloud Drive（或「檔案」App）另存一份。預設關，使用者打開才存。
             MaterialsFolder.keep(url) { [weak self] place in
                 guard let place else { return }
                 self?.log(place.isCloud ? "成品另存到 iCloud Drive" : "成品另存到「檔案」App")

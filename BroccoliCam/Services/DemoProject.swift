@@ -226,7 +226,7 @@ enum DemoProject {
     /// 另存一份到素材（跟匯出後另存的是同一個地方）。
     static func keep(_ movie: URL) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            MaterialsFolder.keep(movie) { _ in continuation.resume() }
+            MaterialsFolder.keep(movie, evenIfOff: true) { _ in continuation.resume() }
         }
     }
 

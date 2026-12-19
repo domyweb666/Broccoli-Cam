@@ -185,7 +185,10 @@ struct MaterialsView: View {
     }
 
     private var whereText: String {
-        guard settings.iCloudMaterials else { return "關掉了：成品只存進照片。" }
+        guard settings.iCloudMaterials else {
+            guard CloudSync.isEnabled else { return "現在成品只存進照片。打開後，素材頁也會留一份。" }
+            return "現在成品只存進照片。打開後會另存一份到 iCloud 雲碟，素材頁也看得到，會算進你的 iCloud 空間。"
+        }
         guard CloudSync.isEnabled else {
             return "在完成頁匯出的成品，另存一份在「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」。"
         }
@@ -368,7 +371,9 @@ struct MaterialsView: View {
         if let tiles = library.tiles {
             let found: [MaterialsSection] = sections
             if tiles.isEmpty {
-                emptyNote("還沒有影片。錄完一支、在完成頁匯出後會出現在這裡。")
+                emptyNote(settings.iCloudMaterials
+                          ? "還沒有影片。錄完一支、在完成頁匯出後會出現在這裡。"
+                          : "還沒有影片。做到一半的會放在這裡，匯出的在照片裡。\n匯出的也想留一份在這裡，點右上角打開「成品另存一份」。")
             } else if found.isEmpty {
                 emptyNote(favoritesOnly ? "這裡還沒有收藏的影片。長按影片可以收藏。" : "這裡沒有影片。")
             } else {

@@ -28,9 +28,14 @@ enum MaterialsFolder {
         var id: URL { url }
     }
 
-    /// 設定裡「成品另存一份」，預設開。
-    static var isOn: Bool {
-        (UserDefaults.standard.object(forKey: "iCloudMaterials") as? Bool) ?? true
+    /// 「成品另存一份」沒動過時的值。預設關：影片很大，另存會吃使用者的 iCloud 空間（免費的只有 5GB），要的人自己開。
+    static let isOnByDefault = false
+
+    /// 素材頁選單裡的「成品另存一份」。
+    static var isOn: Bool { isOn(in: .standard) }
+
+    static func isOn(in defaults: UserDefaults) -> Bool {
+        (defaults.object(forKey: "iCloudMaterials") as? Bool) ?? isOnByDefault
     }
 
     /// 第一次會跟 iCloud 要資料夾，可能卡一下，不要在主執行緒叫。
@@ -56,9 +61,9 @@ enum MaterialsFolder {
         return Place(url: documents.appendingPathComponent("成品", isDirectory: true), isCloud: false)
     }
 
-    /// 另存一份。設定關掉就不存。結果在主執行緒回呼：存到哪（沒存是 nil）。
-    static func keep(_ source: URL, then: @escaping (Place?) -> Void = { _ in }) {
-        guard isOn else {
+    /// 另存一份。設定關著就不存（evenIfOff 給示範模式用，關著也存）。結果在主執行緒回呼：存到哪（沒存是 nil）。
+    static func keep(_ source: URL, evenIfOff: Bool = false, then: @escaping (Place?) -> Void = { _ in }) {
+        guard isOn || evenIfOff else {
             then(nil)
             return
         }

@@ -139,6 +139,18 @@ final class MaterialsShelfTests: XCTestCase {
         XCTAssertEqual(MaterialsSyncState.off.title, "沒有另存")
     }
 
+    /// 「成品另存一份」沒動過是關的；自己開過、關過就照選的。
+    func testKeepingACopyIsOffUntilTurnedOn() throws {
+        let suite = "materials-keep-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertFalse(MaterialsFolder.isOn(in: defaults))
+        defaults.set(true, forKey: "iCloudMaterials")
+        XCTAssertTrue(MaterialsFolder.isOn(in: defaults))
+        defaults.set(false, forKey: "iCloudMaterials")
+        XCTAssertFalse(MaterialsFolder.isOn(in: defaults))
+    }
+
     /// 開 iCloud 之後，以前存在手機裡的成品還要看得到；兩邊同名只留 iCloud 那支。
     func testCloudAndLocalFilesAreListedTogether() throws {
         let files = FileManager.default
