@@ -551,7 +551,7 @@ struct PatchRecorderView: View {
                     .frame(width: 96, height: 44)
                     .background(CutLook.sheet, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SteadyButtonStyle())
             .disabled(!canRetake)
             Spacer()
             recordButton
@@ -565,7 +565,7 @@ struct PatchRecorderView: View {
                     .frame(width: 96, height: 44)
                     .background(usable ? Theme.accent : CutLook.sheet, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SteadyButtonStyle())
             .disabled(!usable)
         }
         .padding(.horizontal, 24)
@@ -594,6 +594,13 @@ struct PatchRecorderView: View {
         .disabled(!usable)
         .opacity(usable ? 1 : 0.4)
         .accessibilityLabel(recording ? "停" : "開始補錄")
+    }
+}
+
+/// 停用時照自己設的顏色畫。.plain 會把停用的整顆再調淡一半，淺灰字配深灰底就看不清楚（實測對比只剩 2.7）。
+private struct SteadyButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
