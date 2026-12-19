@@ -23,10 +23,22 @@ final class EditedCompositionTests: XCTestCase {
 
     private struct MovieError: Error {
         let reason: String
+        var isStalled = false
     }
 
     /// H.264 畫面加沒壓縮的聲音，長度剛好 seconds 秒。channels 是 1 或 2，聲音是 hertz 的正弦波。
+    /// CI 的模擬器偶爾整個停住，卡住就重做一次，跟 ExportPipelineTests 一樣。
     private func makeMovie(_ name: String, seconds: Double, channels: Int, hertz: Double = 440) async throws -> URL {
+        do {
+            return try await writeMovie(name, seconds: seconds, channels: channels, hertz: hertz)
+        } catch let error as MovieError where error.isStalled {
+            print("[剪接測試] \(error.reason)，重做一次")
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            return try await writeMovie(name, seconds: seconds, channels: channels, hertz: hertz)
+        }
+    }
+
+    private func writeMovie(_ name: String, seconds: Double, channels: Int, hertz: Double) async throws -> URL {
         let url: URL = folder.appendingPathComponent(name)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
 
@@ -79,24 +91,28 @@ final class EditedCompositionTests: XCTestCase {
             if videoIndex < frames, video.isReadyForMoreMediaData {
                 try appendFrame(videoIndex, pool: pool, adaptor: adaptor, writer: writer)
                 videoIndex += 1
+                // 這條寫完就馬上說。不說的話寫檔器會一直等它的下一筆，另一條也不收，兩邊互等。
+                if videoIndex == frames { video.markAsFinished() }
                 wrote = true
             }
             if audioIndex < frames, audio.isReadyForMoreMediaData {
                 try appendAudio(audioIndex, perFrame: perFrame, channels: channels, format: format, hertz: hertz,
                                 to: audio, writer: writer)
                 audioIndex += 1
+                if audioIndex == frames { audio.markAsFinished() }
                 wrote = true
             }
             if wrote {
                 idle = 0
             } else {
                 idle += 1
-                if idle > 5000 { throw MovieError(reason: "寫檔器一直不收資料") }
+                if idle > 5000 {
+                    writer.cancelWriting()
+                    throw MovieError(reason: "寫檔器一直不收資料（畫面 \(videoIndex)、聲音 \(audioIndex)／\(frames)）", isStalled: true)
+                }
                 try await Task.sleep(nanoseconds: 2_000_000)
             }
         }
-        video.markAsFinished()
-        audio.markAsFinished()
         writer.endSession(atSourceTime: CMTime(value: CMTimeValue(frames), timescale: 30))
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? MovieError(reason: "沒寫完") }

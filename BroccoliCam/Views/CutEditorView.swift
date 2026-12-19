@@ -77,23 +77,24 @@ struct CutEditorView: View {
     @State private var askLeave = false
     @State private var previewing = false
     @State private var sendsAudioOut = false
-    /// 正在補錄的那句。
-    @State private var patching: PatchTarget?
+    /// 正在補錄的那一處或幾處。
+    @State private var patching: PatchJob?
 
     init(projectID: UUID) {
         _model = StateObject(wrappedValue: CutEditorModel(id: projectID))
     }
 
     /// 補錄：照錄影設定（鏡像、畫面優化、防抖）和原片的畫質準備好，再打開補錄畫面。
-    private func openPatch(_ line: CaptionLine) {
+    private func openPatch(_ groups: [[CaptionLine]]) {
         guard patching == nil, !model.isPreparingPatch else { return }
         let look = PatchFlow.Look(mirrored: settings.mirrorOutput, look: settings.look,
                                   lookEnabled: settings.lookEnabled, stabilization: settings.stabilization)
         Task { @MainActor in
-            if let target = await model.patchTarget(for: line, look: look) {
-                patching = target
-            } else {
+            let targets = await model.patchTargets(for: groups, look: look)
+            if targets.isEmpty {
                 model.show("補錄畫面打不開，再試一次")
+            } else {
+                patching = PatchJob(targets: targets)
             }
         }
     }
@@ -110,9 +111,9 @@ struct CutEditorView: View {
             .fullScreenCover(isPresented: $previewing) {
                 CutPreviewView(project: model.project)
             }
-            .fullScreenCover(item: $patching, onDismiss: { model.returnToForeground() }) { target in
-                PatchRecorderView(target: target) { recorded in
-                    model.addPatch(from: recorded, for: target)
+            .fullScreenCover(item: $patching, onDismiss: { model.returnToForeground() }) { job in
+                PatchRecorderView(targets: job.targets) { takes in
+                    model.addPatches(takes)
                 }
             }
             .tint(Theme.accent)
@@ -516,18 +517,19 @@ private struct CutTrack: View {
 
 private struct CutList: View {
     @ObservedObject var model: CutEditorModel
-    let onPatch: (CaptionLine) -> Void
+    /// 要補錄的幾處，一處是連著漏掉的幾句。
+    let onPatch: ([[CaptionLine]]) -> Void
 
     @State private var editing: CaptionLine?
     @State private var draft = ""
 
     var body: some View {
         let rows: [CutRow] = model.rows
-        let missing: [CaptionLine] = model.project.missingLines
+        let missing: [[CaptionLine]] = model.project.missingGroups
         ScrollView {
             LazyVStack(spacing: 0) {
                 if !missing.isEmpty {
-                    CutMissingSection(lines: missing, onPatch: onPatch)
+                    CutMissingSection(groups: missing, onPatch: onPatch)
                 }
                 if !rows.isEmpty {
                     Text("長按句子可以改字")
@@ -940,54 +942,76 @@ final class CutPreviewModel: ObservableObject {
 
 // MARK: - 漏講
 
-/// 稿子有、錄的時候沒講到的句子。每句可以補錄，補好的那段會插進它該在的地方。
+/// 稿子有、錄的時候沒講到的句子。連著漏掉的併成一處，每一處可以補錄，補好的那段會插進它該在的地方。
+/// 兩處以上可以一次錄完。
 private struct CutMissingSection: View {
-    let lines: [CaptionLine]
-    let onPatch: (CaptionLine) -> Void
+    let groups: [[CaptionLine]]
+    let onPatch: ([[CaptionLine]]) -> Void
+
+    private func words(_ group: [CaptionLine]) -> String {
+        group.map { $0.scriptText ?? $0.text }.joined()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("漏講 \(lines.count) 句，可以補錄")
+            Text("漏講 \(groups.count) 處，可以補錄")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.yellow)
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 4)
-            ForEach(lines) { line in
-                HStack(alignment: .center, spacing: 10) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.yellow.opacity(0.8))
-                        .frame(width: 4)
-                    Text(line.scriptText ?? line.text)
-                        .font(.body)
-                        .foregroundStyle(CutLook.text85)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        onPatch(line)
-                    } label: {
-                        Label("補錄", systemImage: "record.circle")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 32)
-                            .background(Theme.accent, in: Capsule())
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(line.scriptText ?? line.text)
-                }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 56)
+            if groups.count > 1 {
+                PatchAllButton(count: groups.count) { onPatch(groups) }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+            }
+            ForEach(groups, id: \.first?.id) { group in
+                row(group)
             }
             Rectangle()
                 .fill(CutLook.fill12)
                 .frame(height: 0.5)
         }
         .background(Color.yellow.opacity(0.06))
+    }
+
+    private func row(_ group: [CaptionLine]) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.yellow.opacity(0.8))
+                .frame(width: 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(words(group))
+                    .font(.body)
+                    .foregroundStyle(CutLook.text85)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(3)
+                if group.count > 1 {
+                    Text("連著 \(group.count) 句")
+                        .font(.caption)
+                        .foregroundStyle(CutLook.text60)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                onPatch([group])
+            } label: {
+                Label("補錄", systemImage: "record.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 32)
+                    .background(Theme.accent, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(words(group))
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 56)
     }
 }

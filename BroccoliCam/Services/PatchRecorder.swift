@@ -83,6 +83,8 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
     let pipeline = FramePipeline()
     /// 除錯 log（CameraService.log）。主執行緒、session 佇列都可能叫。
     var log: (String) -> Void = { _ in }
+    /// 錄影的聲音另外送一份（跟著唸到哪一處用）。start() 之前設好，在聲音的佇列呼叫。
+    var onAudio: ((CMSampleBuffer) -> Void)?
 
     private let videoOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
@@ -107,6 +109,8 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var lastFaceAt: CFTimeInterval = 0
     private var noticeRun = 0
+    /// 畫面關掉、錄好的不要了：之後才收尾的檔也刪掉。
+    private var isDiscarded = false
 
     init(match: PatchMatch) {
         self.match = match
@@ -143,6 +147,12 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
     // MARK: - 開和關
 
     func start() {
+        #if targetEnvironment(simulator)
+        if Self.isFake {
+            phase = .ready
+            return
+        }
+        #endif
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetoothA2DP])
@@ -226,6 +236,13 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
 
     func record() {
         guard phase == .ready else { return }
+        #if targetEnvironment(simulator)
+        if Self.isFake {
+            phase = .recording
+            startedAt = Date()
+            return
+        }
+        #endif
         var turn = 0
         if match.isLandscape {
             turn = landscapeTurn()
@@ -254,16 +271,51 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
 
     func finish() {
         guard phase == .recording else { return }
+        #if targetEnvironment(simulator)
+        if Self.isFake {
+            startedAt = nil
+            try? Data([0]).write(to: target)
+            phase = .done(target)
+            return
+        }
+        #endif
         let time: CMTime = clockTime()
         queue.async {
             self.recorder?.stop(at: time)
         }
     }
 
+    #if targetEnvironment(simulator)
+    /// 模擬器沒有鏡頭：-debugFakePatch YES 假裝錄得起來，畫面測試才走得完「留用、下一處」。
+    static var isFake: Bool { UserDefaults.standard.bool(forKey: "debugFakePatch") }
+    #endif
+
+    /// 錄好的這段先收著，鏡頭不關，接著錄下一處。回收著的檔；搬不動回 nil，畫面停在錄好的樣子。
+    func keep() -> URL? {
+        guard case .done(let url) = phase else { return nil }
+        let kept: URL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("patch-kept-\(UUID().uuidString).mov")
+        do {
+            try FileManager.default.moveItem(at: url, to: kept)
+        } catch {
+            log("補錄這段收不起來：\(error.localizedDescription)")
+            show("這段沒收好，再按一次")
+            return nil
+        }
+        phase = .ready
+        return kept
+    }
+
     /// 錄好的不要，再錄一次。
     func retake() {
         if case .done(let url) = phase { try? FileManager.default.removeItem(at: url) }
         phase = .ready
+    }
+
+    /// 離開補錄、沒有交出去：錄好的暫存檔刪掉，還在收尾的等它收完再刪。
+    func discard() {
+        isDiscarded = true
+        if case .done(let url) = phase { try? FileManager.default.removeItem(at: url) }
     }
 
     private func clockTime() -> CMTime {
@@ -301,11 +353,19 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
             }
         }
         made.onEnded = { [weak self, weak made] outcome in
-            guard let self else { return }
+            guard let self else {
+                // 畫面早就關掉了，沒有人會用這個檔。
+                if case .finished(let url, _) = outcome { try? FileManager.default.removeItem(at: url) }
+                return
+            }
             if let made { self.pipeline.clearRecorder(made) }
             self.setRecorder(nil)
             DispatchQueue.main.async {
                 self.startedAt = nil
+                if self.isDiscarded {
+                    if case .finished(let url, _) = outcome { try? FileManager.default.removeItem(at: url) }
+                    return
+                }
                 switch outcome {
                 case .finished(let url, _):
                     self.phase = .done(url)
@@ -521,6 +581,7 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         recorder?.appendAudio(sampleBuffer)
+        onAudio?(sampleBuffer)
     }
 
     // MARK: - 臉（metadataQueue）

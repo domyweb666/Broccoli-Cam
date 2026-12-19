@@ -37,6 +37,26 @@ extension CaptionProject {
             .sorted { $0.start < $1.start }
     }
 
+    /// 漏講分成幾處：連著漏掉的句子算同一處，中間有一句講到了就斷開。跟檢查小卡一樣的併法。
+    var missingGroups: [[CaptionLine]] {
+        var groups: [[CaptionLine]] = []
+        var isOpen = false
+        for line in lines.sorted(by: { $0.start < $1.start }) {
+            if (line.scriptText ?? line.text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            guard line.status == .missing else {
+                isOpen = false
+                continue
+            }
+            if isOpen {
+                groups[groups.count - 1].append(line)
+            } else {
+                groups.append([line])
+                isOpen = true
+            }
+        }
+        return groups
+    }
+
     /// 補錄過（片段清單和建專案時不一樣）。
     var isPatched: Bool {
         guard let originClips else { return false }
@@ -64,6 +84,37 @@ extension CaptionProject {
             time = after.start < time ? after.start : (time + after.start) / 2
         }
         return min(max(0, time), max(0, duration))
+    }
+
+    /// 片段清單、補錄紀錄裡還有沒有用到這個檔。一次補錄的好幾處共用一個檔，全部退完才可以刪。
+    func usesFile(_ file: String) -> Bool {
+        clips.contains { $0.file == file } || (originClips ?? []).contains { $0.file == file }
+            || patches.contains { $0.file == file }
+    }
+
+    /// 補錄實際從哪裡切開。接片時裁完不到 0.5 秒的片段會整段保留（VideoStitcher），
+    /// 插的地方太靠近一段的頭尾，切出來的那一小截會變回整段、後面全部錯位。
+    /// 那一小截沒有人講話就整段不切、插在它外面；有講話就把切點挪到剛好夠長的地方。
+    func patchCut(near time: Double, offsets: [Double], durations: [Double]) -> Double {
+        let edge: Double = 0.05
+        let least: Double = PatchSplit.shortest
+        func isSpoken(_ from: Double, _ to: Double) -> Bool {
+            lines.contains { $0.status != .missing && $0.end > from + edge && $0.start < to - edge }
+        }
+        for index in 0..<min(clips.count, offsets.count, durations.count) {
+            let start: Double = offsets[index]
+            let end: Double = start + durations[index]
+            guard time > start + edge, time < end - edge else { continue }
+            if time - start >= least, end - time >= least { return time }
+            let canSplit: Bool = end - start >= least * 2
+            if time - start < least {
+                guard isSpoken(start, time) else { return start }
+                return canSplit ? start + least : end
+            }
+            guard isSpoken(time, end) else { return end }
+            return canSplit ? end - least : start
+        }
+        return time
     }
 
     // MARK: - 找句子
@@ -159,8 +210,9 @@ extension CaptionProject {
     /// 補錄好的一段插進專案：連著漏掉的幾句先併成一句，插在前後兩句中間，後面的句子、剪法、補錄紀錄往後挪，
     /// 併起來太長的再分回原本的句子（splitPatched）。
     /// 記一筆 CaptionPatch。完成頁和剪一剪頁都走這裡。回來的快照拿來復原；插不進去回 nil，專案不動。
+    /// range 是只用檔案的哪一段（一次補錄好幾處共用一個檔），nil 是整個檔；length 是用到的那段多長。
     @discardableResult
-    mutating func applyPatch(file: String, length: Double, for lineIDs: [UUID],
+    mutating func applyPatch(file: String, range: ClosedRange<Double>? = nil, length: Double, for lineIDs: [UUID],
                              offsets: [Double], durations: [Double]) -> PatchSnapshot? {
         guard length.isFinite, length > 0.05, !lineIDs.isEmpty else { return nil }
         var next: CaptionProject = self
@@ -169,8 +221,9 @@ extension CaptionProject {
         guard let lineID = next.mergeMissing(lineIDs),
               let line = next.lines.first(where: { $0.id == lineID }) else { return nil }
         let said: String = line.scriptText ?? line.text
-        let time: Double = next.patchTime(for: line)
-        guard next.insertPatch(file: file, length: length, at: time, for: lineID,
+        let wantedTime: Double = next.patchTime(for: line)
+        let time: Double = next.patchCut(near: wantedTime, offsets: offsets, durations: durations)
+        guard next.insertPatch(file: file, range: range, length: length, at: time, linesFrom: wantedTime, for: lineID,
                                offsets: offsets, durations: durations) else { return nil }
         if said.count > Self.mergeLimit { next.splitPatched(lineID, into: pieces) }
         let record = CaptionPatch(lineID: lineID, file: file, time: time, length: length, script: said)
@@ -261,9 +314,11 @@ extension CaptionProject {
 
     /// 把補錄的那段插進去。offsets、durations 是現在每一段在整支影片裡從哪裡開始、多長（CaptionBridge.timeline）。
     /// 插的地方落在某一段中間就把那段切成兩段。後面的句子、剪法、補錄紀錄往後挪；漏講那句變成講了的。
+    /// linesFrom 是從哪裡開始的句子要往後挪，切點為了不切出太短的片段挪過時和 time 不一樣。
     /// 找不到那句回 false，專案不動。
     @discardableResult
-    mutating func insertPatch(file: String, length: Double, at time: Double, for lineID: UUID,
+    mutating func insertPatch(file: String, range: ClosedRange<Double>? = nil, length: Double, at time: Double,
+                              linesFrom: Double, for lineID: UUID,
                               offsets: [Double], durations: [Double]) -> Bool {
         guard length > 0.05, let lineIndex = lines.firstIndex(where: { $0.id == lineID }) else { return false }
         let edge: Double = 0.05
@@ -294,10 +349,10 @@ extension CaptionProject {
             break
         }
         let said: String = lines[lineIndex].scriptText ?? lines[lineIndex].text
-        clips.insert(CaptionClip(file: file, start: nil, end: nil, script: said), at: insertAt)
+        clips.insert(CaptionClip(file: file, start: range?.lowerBound, end: range?.upperBound, script: said), at: insertAt)
 
         let slack: Double = 0.001
-        for index in lines.indices where index != lineIndex && lines[index].start >= time - slack {
+        for index in lines.indices where index != lineIndex && lines[index].start >= linesFrom - slack {
             lines[index].shift(by: length)
         }
         var line: CaptionLine = lines[lineIndex]

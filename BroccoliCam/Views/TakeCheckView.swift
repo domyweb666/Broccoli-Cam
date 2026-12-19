@@ -16,12 +16,16 @@ struct TakeCheckCard: View {
     let onOpen: (TakeCheckEntry, Double) -> Void
     /// 完成頁才有：漏講那列旁邊的「補錄」。nil 不顯示（主畫面沒有）。
     var onPatch: ((TakeCheckSummary.Row) -> Void)? = nil
+    /// 「一次補錄 N 處」：還沒補的漏講有兩處以上才出。
+    var onPatchAll: (([TakeCheckSummary.Row]) -> Void)? = nil
     /// 補好的那一處：漏講那列換成綠勾「補好了」。
     var patched: (TakeIssue) -> FinishModel.PatchInfo? = { _ in nil }
     /// 復原最後一次補錄。
     var onUndoPatch: (() -> Void)? = nil
     /// 正在做別的事，補錄、復原先不給按。
     var patchLocked = false
+    /// 完成頁按了「還有 N 處」：全部列出來，每一處漏講都有自己的補錄鍵。
+    @State private var showsAll = false
 
     /// 主畫面上少一列，才不會往上蓋到提詞。
     static let compactRows = 3
@@ -50,13 +54,28 @@ struct TakeCheckCard: View {
 
     var body: some View {
         let summary = TakeCheckSummary(entries, unscripted: unscripted)
-        let shown: Int = Self.listed(summary.rows.count, maxRows: maxRows)
+        let total: Int = summary.rows.count
+        let few: Int = Self.listed(total, maxRows: maxRows)
+        let shown: Int = showsAll ? total : few
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(summary.rows.prefix(shown))) { row in
                 issueRow(row)
             }
-            if summary.rows.count > shown {
-                moreRow(summary.rows[shown], count: summary.rows.count - shown)
+            if total > shown {
+                moreRow(summary.rows[shown], count: total - shown)
+            } else if showsAll, total > few {
+                foldRow
+            }
+            if let onPatchAll {
+                let waiting: [TakeCheckSummary.Row] = summary.rows.filter {
+                    $0.issue.kind == .missing && patched($0.issue) == nil
+                }
+                if waiting.count > 1 {
+                    PatchAllButton(count: waiting.count) { onPatchAll(waiting) }
+                        .disabled(patchLocked)
+                        .opacity(patchLocked ? 0.45 : 1)
+                        .padding(.vertical, 4)
+                }
             }
             if onPatch != nil, summary.rows.contains(where: { $0.issue.kind == .missing }) {
                 Text("補錄的那段會插在前後兩句中間，剪輯、聲音、字幕都會一起算進去。")
@@ -162,16 +181,42 @@ struct TakeCheckCard: View {
         .frame(minHeight: Self.rowHeight)
     }
 
+    /// 「還有 N 處」。完成頁（能補錄）點了就地展開；主畫面位置不夠，點了打開播放視窗看全部。
+    @ViewBuilder
     private func moreRow(_ row: TakeCheckSummary.Row, count: Int) -> some View {
-        Button {
-            onOpen(row.entry, row.issue.time)
-        } label: {
-            Text("還有 \(count) 處")
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.7))
-                .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
-                .contentShape(Rectangle())
+        if onPatch != nil {
+            foldButton("還有 \(count) 處", symbol: "chevron.down") { showsAll = true }
+        } else {
+            Button {
+                onOpen(row.entry, row.issue.time)
+            } label: {
+                Text("還有 \(count) 處")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
         }
+    }
+
+    private var foldRow: some View {
+        foldButton("收起", symbol: "chevron.up") { showsAll = false }
+    }
+
+    private func foldButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title)
+                Image(systemName: symbol)
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.accent)
+            .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
     }
 
     @ViewBuilder
@@ -211,6 +256,30 @@ struct TakeCheckCard: View {
                     .frame(minHeight: Self.statusHeight)
             }
         }
+    }
+}
+
+/// 「一次補錄 N 處」：按一次錄影照順序唸完，App 自己切開、各自插回原本的位置。完成頁和剪一剪頁都用。
+struct PatchAllButton: View {
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Theme.record)
+                    .frame(width: 10, height: 10)
+                Text("一次補錄 \(count) 處")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(CutLook.fill16, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("一次補錄 \(count) 處")
     }
 }
 

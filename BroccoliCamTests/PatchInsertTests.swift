@@ -122,6 +122,81 @@ final class PatchInsertTests: XCTestCase {
         XCTAssertFalse(ExportPlan.hasWork(project, captions: true))
     }
 
+    private func missing(_ parts: [(text: String, heard: Bool)]) -> [String] {
+        DemoProject.report(parts).issues.filter { $0.kind == .missing }.map { CaptionProject.patchKey($0.script) }
+    }
+
+    /// 三段只錄到中間：前後各一處，各自把那一段連著漏掉的句子併在一起。
+    func testOnlyMiddleRecordedGivesTwoPatches() {
+        let found = missing([
+            ("早上起床先不要看手機", false), ("先想今天最重要的事", false),
+            ("把它寫在紙上放在桌子旁邊", true), ("中間有人找你先記下來", true),
+            ("書裡的例子我最喜歡這個", false), ("下次再聊後半段的內容", false)
+        ])
+        XCTAssertEqual(found, ["早上起床先不要看手機先想今天最重要的事", "書裡的例子我最喜歡這個下次再聊後半段的內容"])
+    }
+
+    /// 中間隔著一句有講到的就斷開；連著漏的不管在哪一段都併成一處。
+    func testSpokenLineSplitsPatches() {
+        XCTAssertEqual(missing(DemoProject.fiveMisses).count, 5)
+        let joined = missing([
+            ("早上起床先不要看手機", false), ("先想今天最重要的事", false),
+            ("把它寫在紙上放在桌子旁邊", true), ("中間有人找你先記下來", true)
+        ])
+        XCTAssertEqual(joined, ["早上起床先不要看手機先想今天最重要的事"])
+    }
+
+    func testProgressJumpsToNextOpenPlace() {
+        func url(_ name: String) -> URL { URL(fileURLWithPath: "/tmp/\(name).mov") }
+        var progress = PatchProgress(count: 3)
+        XCTAssertNil(progress.keep(url("a")))
+        XCTAssertEqual(progress.index, 1)
+        progress.step(1)
+        XCTAssertNil(progress.keep(url("c")))
+        // 後面沒有了，回到中間還沒錄的。
+        XCTAssertEqual(progress.index, 1)
+        progress.step(-5)
+        XCTAssertEqual(progress.index, 0)
+        // 重錄換掉：回舊的檔，跳到還沒錄的。
+        XCTAssertEqual(progress.keep(url("a2")), url("a"))
+        XCTAssertEqual(progress.index, 1)
+        XCTAssertFalse(progress.isAllKept)
+        XCTAssertNil(progress.keep(url("b")))
+        XCTAssertTrue(progress.isAllKept)
+    }
+
+    /// 剪一剪頁：連著漏的併成一處，有講到的句子把它們隔開。
+    func testMissingGroupsJoinNeighbours() {
+        var project = sample().project
+        let first = line("第一句", 0, 0.2, .missing)
+        let second = line("第二句", 0.2, 0.4, .missing)
+        project.lines.insert(contentsOf: [first, second], at: 0)
+        XCTAssertEqual(project.missingGroups.map { $0.map(\.text) }, [["第一句", "第二句"], ["來開啟語音追蹤"]])
+    }
+
+    /// 一次補兩處，再從最後一處往回退兩次，回到原樣。
+    func testTwoPatchesUndoOneByOne() throws {
+        var project = sample().project
+        let extra = line("大家好", 0, 0.2, .missing)
+        project.lines.insert(extra, at: 0)
+        let original = project
+        let groups: [[UUID]] = project.missingGroups.map { $0.map(\.id) }
+        XCTAssertEqual(groups.count, 2)
+        let first = try XCTUnwrap(project.applyPatch(file: "patch-0.mov", length: 1, for: groups[0],
+                                                     offsets: [0, 5], durations: [5, 5]))
+        let middle = project
+        let second = try XCTUnwrap(project.applyPatch(file: "patch-1.mov", length: 2, for: groups[1],
+                                                      offsets: [0, 1, 6], durations: [1, 5, 5]))
+        XCTAssertTrue(project.missingLines.isEmpty)
+        XCTAssertEqual(project.duration, 13, accuracy: accuracy)
+        project.undoPatch(second)
+        XCTAssertEqual(project.lines, middle.lines)
+        XCTAssertEqual(project.clips, middle.clips)
+        project.undoPatch(first)
+        XCTAssertEqual(project.lines, original.lines)
+        XCTAssertEqual(project.clips, original.clips)
+    }
+
     /// 漏講一大段：補一次，字幕還是一句一句，不會變成一句塞滿畫面。
     func testLongPatchKeepsSeparateLines() throws {
         var project = CaptionProject(isLandscape: false, duration: 10, clips: [
@@ -174,10 +249,10 @@ final class PatchInsertTests: XCTestCase {
         project.lines.insert(extra, at: 0)
         _ = try XCTUnwrap(project.applyPatch(file: "patch-0.mov", length: 1, for: [extra.id],
                                              offsets: [0, 2.5, 4.5, 7], durations: [2.5, 2, 2.5, 5]))
-        // 新的一段插在「開頭」前面的 0.25 秒。
+        // 「開頭」前面只有 0.25 秒沒講話，切開會太短（接片時變回整段），新的一段直接插在最前面。
         let moved = try XCTUnwrap(project.patches.first { $0.file == "patch-1.mov" })
         XCTAssertEqual(moved.time, 3.5, accuracy: accuracy)
-        XCTAssertEqual(try XCTUnwrap(project.patches.first).time, 0.25, accuracy: accuracy)
+        XCTAssertEqual(try XCTUnwrap(project.patches.first).time, 0, accuracy: accuracy)
         XCTAssertEqual(project.patches.map(\.file), ["patch-0.mov", "patch-1.mov"])
     }
 

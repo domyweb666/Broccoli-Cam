@@ -5,18 +5,47 @@ import SwiftUI
 /// 補錄畫面：上面是前一句、要講的那句、後一句，中間是前鏡頭，下面重錄、紅色錄影鈕、用這段。
 /// 錄的時候照原片的寬高、幀率、鏡像、畫面優化（PatchRecorder）。有原片那一格畫面時，淡淡疊在預覽上給人對位置；
 /// 那一格找得到臉就畫框線，人坐回差不多的位置框線變綠。
+/// 一次補好幾處時只錄一支：全部句子列在上面，照順序一口氣唸完，停了自動分段（PatchOneTake），每一處插回自己的位置。
+/// 分不了段（沒權限、不能辨識、辨識失敗）才退回一處一處錄：錄完按「留用」就到下一處，跟分段錄影一樣。
 struct PatchRecorderView: View {
-    let target: PatchTarget
-    let onUse: (URL) -> Void
+    let targets: [PatchTarget]
+    /// 錄好的幾處，照影片的先後。
+    let onUse: ([PatchTake]) -> Void
 
     @EnvironmentObject private var camera: CameraService
+    @EnvironmentObject private var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var recorder: PatchRecorder
+    @StateObject private var take = PatchOneTake()
+    @State private var progress: PatchProgress
+    /// 分段沒成功，自己選了一處一處錄。
+    @State private var choseSteps = false
+    @State private var askLeave = false
+    /// 問要不要丟掉的當下，有幾處可以補進去。
+    @State private var leaveCount = 0
+    /// 已經交出去了，收著的檔不能刪。
+    @State private var handedOver = false
 
-    init(target: PatchTarget, onUse: @escaping (URL) -> Void) {
-        self.target = target
+    /// targets 至少要有一處。畫質都照原片，每一處一樣。
+    init(targets: [PatchTarget], onUse: @escaping ([PatchTake]) -> Void) {
+        self.targets = targets
         self.onUse = onUse
-        _recorder = StateObject(wrappedValue: PatchRecorder(match: target.match))
+        _recorder = StateObject(wrappedValue: PatchRecorder(match: targets[0].match))
+        _progress = State(initialValue: PatchProgress(count: targets.count))
+    }
+
+    /// 現在要錄的這一處。
+    private var target: PatchTarget { targets[progress.index] }
+    private var isMany: Bool { targets.count > 1 }
+    /// 一支錄完再自動分段。
+    private var usesOneTake: Bool { isMany && !choseSteps && take.support != .unusable }
+
+    /// 分好之後，聽到的那幾處。還沒分好是空的。
+    private var heardTakes: [PatchTake] {
+        guard case .done(let url) = recorder.phase, case .done(let ranges) = take.split else { return [] }
+        return zip(targets, ranges).compactMap { target, range in
+            range.map { PatchTake(target: target, url: url, range: $0) }
+        }
     }
 
     /// 原片那一格的臉，換成預覽上的位置。預覽是鏡像的，原片沒鏡像的話要翻過來。
@@ -36,6 +65,22 @@ struct PatchRecorderView: View {
     }
 
     var body: some View {
+        screen
+            .statusBarHidden(true)
+            .task { if isMany { await take.check() } }
+            .onAppear(perform: appeared)
+            .onChange(of: recorder.phase) { _, phase in phaseChanged(phase) }
+            .onDisappear(perform: disappeared)
+            .alert(leaveCount > 0 ? "錄好的 \(leaveCount) 處還沒補進影片" : "這支還沒補進影片", isPresented: $askLeave) {
+                if leaveCount > 0 {
+                    Button("補進去") { handOver() }
+                }
+                Button("丟掉", role: .destructive) { dismiss() }
+                Button(leaveCount > 0 ? "繼續錄" : "留下來", role: .cancel) {}
+            }
+    }
+
+    private var screen: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 8) {
@@ -47,20 +92,98 @@ struct PatchRecorderView: View {
                     .padding(.bottom, 12)
             }
         }
-        .statusBarHidden(true)
-        .onAppear {
-            let logger = camera
-            recorder.log = { [weak logger] message in logger?.log(message) }
-            recorder.start()
+    }
+
+    private func appeared() {
+        let logger = camera
+        let follower = take.follower
+        recorder.log = { [weak logger] message in logger?.log(message) }
+        if isMany { recorder.onAudio = { buffer in follower.append(buffer) } }
+        recorder.start()
+    }
+
+    private func disappeared() {
+        recorder.stop()
+        take.reset()
+        if !handedOver {
+            for url in progress.kept.values { try? FileManager.default.removeItem(at: url) }
         }
-        .onDisappear { recorder.stop() }
+        // 一處一處錄交出去的是收著的那幾個檔，手上這個沒有人要。
+        if !handedOver || !progress.kept.isEmpty { recorder.discard() }
+    }
+
+    /// 一支錄完好幾處：開始錄就跟著聽唸到哪，停了就分段。
+    private func phaseChanged(_ phase: PatchRecorder.Phase) {
+        guard usesOneTake else { return }
+        switch phase {
+        case .recording:
+            take.follow(targets.map(\.script))
+        case .done(let url):
+            divide(url)
+        case .preparing, .ready, .failed:
+            take.stopFollowing()
+        }
+    }
+
+    private func divide(_ url: URL) {
+        let logger = camera
+        let limit: Double = target.match.isLandscape ? settings.captionCharsLandscape : settings.captionCharsPortrait
+        take.start(url, scripts: targets.map(\.script), maxChars: Int(limit),
+                   log: { [weak logger] message in logger?.log(message) })
+    }
+
+    /// 整支重錄。
+    private func retakeAll() {
+        take.reset()
+        recorder.retake()
+    }
+
+    private func switchToSteps() {
+        retakeAll()
+        choseSteps = true
+    }
+
+    /// 按了叉叉。已經錄好、還沒補進影片的先問。
+    private func leave() {
+        let isRecording: Bool = recorder.phase == .recording
+        recorder.finish()
+        if usesOneTake {
+            var hasTake: Bool = isRecording
+            if case .done = recorder.phase { hasTake = true }
+            leaveCount = heardTakes.count
+            if hasTake { askLeave = true } else { dismiss() }
+            return
+        }
+        leaveCount = progress.kept.count
+        if progress.kept.isEmpty { dismiss() } else { askLeave = true }
+    }
+
+    /// 留用剛錄好的這一處。只補一處就直接交出去；最後一處也留用了就全部交出去。
+    private func keepCurrent(_ url: URL) {
+        guard isMany else {
+            handedOver = true
+            onUse([PatchTake(target: target, url: url)])
+            dismiss()
+            return
+        }
+        guard let kept = recorder.keep() else { return }
+        if let old = progress.keep(kept) { try? FileManager.default.removeItem(at: old) }
+        if progress.isAllKept { handOver() }
+    }
+
+    private func handOver() {
+        let takes: [PatchTake] = usesOneTake ? heardTakes : progress.kept.sorted { $0.key < $1.key }
+            .map { PatchTake(target: targets[$0.key], url: $0.value) }
+        guard !takes.isEmpty else { return }
+        handedOver = true
+        onUse(takes)
+        dismiss()
     }
 
     private var topBar: some View {
         HStack(spacing: 8) {
             Button {
-                recorder.finish()
-                dismiss()
+                leave()
             } label: {
                 Image(systemName: "xmark")
                     .font(.body.weight(.semibold))
@@ -73,13 +196,58 @@ struct PatchRecorderView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("取消補錄")
             Spacer()
-            Text("補錄一句")
-                .font(.headline)
-                .foregroundStyle(.white)
+            if usesOneTake {
+                Text("一次補錄 \(targets.count) 處")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+            } else if isMany {
+                stepper
+            } else {
+                Text("補錄一句")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+            }
             Spacer()
             Color.clear.frame(width: 44, height: 44)
         }
         .padding(.horizontal, 16)
+    }
+
+    /// 「‹ 第 2／3 處 ✓ ›」，跟分段錄影的分段列一樣。錄的時候、剛錄好還沒決定時不能換。
+    private var stepper: some View {
+        HStack(spacing: 6) {
+            stepButton(-1, symbol: "chevron.left", label: "上一處", enabled: progress.index > 0)
+            HStack(spacing: 6) {
+                Text("第 \(progress.index + 1)／\(progress.count) 處")
+                    .font(.headline)
+                    .monospacedDigit()
+                if progress.hasCurrent {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.good)
+                        .accessibilityLabel("錄好了")
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            stepButton(1, symbol: "chevron.right", label: "下一處", enabled: progress.index < progress.count - 1)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func stepButton(_ offset: Int, symbol: String, label: String, enabled: Bool) -> some View {
+        let usable: Bool = enabled && recorder.phase == .ready
+        return Button {
+            progress.step(offset)
+        } label: {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!usable)
+        .opacity(usable ? 1 : 0.3)
+        .accessibilityLabel(label)
     }
 
     // MARK: - 預覽
@@ -121,6 +289,8 @@ struct PatchRecorderView: View {
             GeometryReader { geo in
                 VStack(spacing: 0) {
                     sentenceCard(maxHeight: geo.size.height * Self.cardShare)
+                        // 換一處就重來，上一處捲到一半的位置不留著。
+                        .id(progress.index)
                         .padding(12)
                     Spacer(minLength: 0)
                     timer
@@ -141,16 +311,48 @@ struct PatchRecorderView: View {
     /// 放得下就照內容高；放不下（連著漏講好幾句）就固定高度、裡面自己捲。
     private func sentenceCard(maxHeight: CGFloat) -> some View {
         ViewThatFits(in: .vertical) {
-            sentenceText
-            ScrollView {
-                sentenceText
+            cardText
+            ScrollViewReader { proxy in
+                ScrollView {
+                    cardText
+                }
+                .scrollIndicators(.visible)
+                .scrollIndicatorsFlash(onAppear: true)
+                // 有跟著唸到哪的時候，捲到正在唸的那一處。
+                .onChange(of: take.reading) { _, place in
+                    guard let place, place < targets.count else { return }
+                    withAnimation { proxy.scrollTo(place, anchor: .center) }
+                }
             }
-            .scrollIndicators(.visible)
-            .scrollIndicatorsFlash(onAppear: true)
         }
         .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .frame(maxHeight: maxHeight, alignment: .top)
+    }
+
+    @ViewBuilder
+    private var cardText: some View {
+        if usesOneTake {
+            PatchTakeList(rows: takeRows, isFollowing: take.reading != nil)
+        } else {
+            sentenceText
+        }
+    }
+
+    private var takeRows: [PatchTakeList.Row] {
+        targets.indices.map { index in
+            PatchTakeList.Row(text: targets[index].sentence, mark: mark(index))
+        }
+    }
+
+    private func mark(_ index: Int) -> PatchTakeList.Row.Mark {
+        if case .done(let ranges) = take.split, index < ranges.count {
+            guard let range = ranges[index] else { return .lost }
+            return .heard(range.upperBound - range.lowerBound)
+        }
+        guard let reading = take.reading else { return .waiting }
+        if index == reading { return .current }
+        return index < reading ? .read : .waiting
     }
 
     private var sentenceText: some View {
@@ -199,32 +401,104 @@ struct PatchRecorderView: View {
     @ViewBuilder
     private var hintCard: some View {
         if let text = hintText {
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.85))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if usesOneTake, needsWayOut { wayOut }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else if recorder.phase == .preparing {
             ProgressView().tint(.white)
                 .padding(12)
         }
     }
 
+    /// 一處都沒分出來：除了重錄，還要有別條路可以走。
+    private var needsWayOut: Bool {
+        switch take.split {
+        case .failed: return true
+        case .done(let ranges): return ranges.allSatisfy { $0 == nil }
+        case .none, .working: return false
+        }
+    }
+
+    private var wayOut: some View {
+        HStack(spacing: 8) {
+            if case .failed(_, canRetry: true) = take.split, case .done(let url) = recorder.phase {
+                wayOutButton("再分一次") { divide(url) }
+            }
+            wayOutButton("改成一處一處錄") { switchToSteps() }
+        }
+    }
+
+    private func wayOutButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(CutLook.fill24, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 一支錄完好幾處時的說明。
+    private var oneTakeHint: String? {
+        switch recorder.phase {
+        case .preparing:
+            return nil
+        case .failed(let message):
+            return message
+        case .ready:
+            let start: String = target.match.isLandscape ? "原片是橫的，手機橫拿再錄。" : ""
+            return start + "按一次紅色鍵，照順序一口氣唸完。每句中間停一下。"
+        case .recording:
+            return take.reading == targets.count ? "唸完了，按停。" : nil
+        case .done:
+            return splitHint
+        }
+    }
+
+    private var splitHint: String {
+        switch take.split {
+        case .none, .working:
+            return "正在分成 \(targets.count) 處"
+        case .failed(let message, canRetry: _):
+            return message + "可以重錄，或改成一處一處錄。"
+        case .done(let ranges):
+            let lost: [String] = ranges.indices.filter { ranges[$0] == nil }.map { "\($0 + 1)" }
+            if lost.isEmpty { return "分好了，每一處都會插回自己的位置。" }
+            if lost.count == ranges.count { return "一句都沒聽到。可以重錄，或改成一處一處錄。" }
+            return "第 \(lost.joined(separator: "、")) 句沒聽到。可以重錄，或先補另外 \(ranges.count - lost.count) 處，"
+                + (lost.count > 1 ? "這幾句" : "這句") + "會留在漏講清單裡。"
+        }
+    }
+
     /// 只寫做得到的事：有框線才說框線，有原片畫面才說對照。
     private var hintText: String? {
         if let notice = recorder.notice { return notice }
+        if usesOneTake { return oneTakeHint }
         switch recorder.phase {
         case .preparing, .recording:
             return nil
         case .done:
-            return "錄好了。不滿意可以重錄，可以就按「用這段」。"
+            return "錄好了。不滿意可以重錄，可以就按「\(isMany ? "留用" : "用這段")」。"
         case .failed(let message):
             return message
         case .ready:
+            if progress.hasCurrent { return "這一處錄好了。想換掉就再錄一次。" }
+            if isMany, !choseSteps, progress.kept.isEmpty {
+                return "現在不能用語音辨識，沒辦法自動分段，先一處一處錄。講上面那句，講完按停。"
+            }
             if target.match.isLandscape { return "原片是橫的，手機橫拿再錄。講完按停。" }
             if guideFace != nil { return "坐回原本的位置，框線變綠就可以開始。" }
             if target.reference != nil { return "對照淡淡的原片畫面，坐回原本的位置再開始。" }
@@ -234,48 +508,74 @@ struct PatchRecorderView: View {
 
     // MARK: - 底下三顆
 
+    @ViewBuilder
     private var controls: some View {
+        if usesOneTake {
+            oneTakeControls
+        } else {
+            stepControls
+        }
+    }
+
+    private var oneTakeControls: some View {
+        let count: Int = heardTakes.count
+        // 正在分段時先不給重錄：一下子就好，按太快會把剛錄好的丟掉。
+        var canRetake = false
+        if case .done = recorder.phase, take.split != .working { canRetake = true }
+        return controlBar(canRetake: canRetake, retake: retakeAll,
+                          title: count > 0 ? "補這 \(count) 處" : "補進去", usable: count > 0, accept: handOver)
+    }
+
+    private var stepControls: some View {
         let done: URL? = {
             if case .done(let url) = recorder.phase { return url }
             return nil
         }()
-        return HStack {
-            Button {
-                recorder.retake()
-            } label: {
+        // 右邊那顆：剛錄好是「留用」（只補一處寫「用這段」）；沒在錄、前面已經留用幾處，就能先把那幾處補進去。
+        let canHandOver: Bool = done == nil && recorder.phase != .recording && !progress.kept.isEmpty
+        let title: String = canHandOver ? "補這 \(progress.kept.count) 處" : (isMany ? "留用" : "用這段")
+        return controlBar(canRetake: done != nil, retake: { recorder.retake() },
+                          title: title, usable: done != nil || canHandOver) {
+            if let done { keepCurrent(done) } else { handOver() }
+        }
+    }
+
+    /// 重錄、紅色鍵、補進去。還不能按的時候換成灰底淺灰字，不用整顆調淡：深色字配粉底一調淡就看不清楚。
+    private func controlBar(canRetake: Bool, retake: @escaping () -> Void, title: String, usable: Bool,
+                            accept: @escaping () -> Void) -> some View {
+        HStack {
+            Button(action: retake) {
                 Text("重錄")
                     .font(.subheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(canRetake ? Color.white : CutLook.text60)
                     .frame(width: 96, height: 44)
                     .background(CutLook.sheet, in: Capsule())
             }
-            .buttonStyle(.plain)
-            .disabled(done == nil)
-            .opacity(done == nil ? 0.4 : 1)
+            .buttonStyle(SteadyButtonStyle())
+            .disabled(!canRetake)
             Spacer()
             recordButton
             Spacer()
-            Button {
-                guard let done else { return }
-                onUse(done)
-                dismiss()
-            } label: {
-                Text("用這段")
+            Button(action: accept) {
+                Text(title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.13))
+                    .foregroundStyle(usable ? Color(red: 0.16, green: 0.10, blue: 0.13) : CutLook.text60)
                     .frame(width: 96, height: 44)
-                    .background(Theme.accent, in: Capsule())
+                    .background(usable ? Theme.accent : CutLook.sheet, in: Capsule())
             }
-            .buttonStyle(.plain)
-            .disabled(done == nil)
-            .opacity(done == nil ? 0.4 : 1)
+            .buttonStyle(SteadyButtonStyle())
+            .disabled(!usable)
         }
         .padding(.horizontal, 24)
     }
 
     private var recordButton: some View {
         let recording: Bool = recorder.phase == .recording
-        let usable: Bool = recorder.phase == .ready || recording
+        // 還在看能不能自動分段時先不給錄，錄完才知道要走哪條路就來不及了。
+        let isDeciding: Bool = usesOneTake && take.support == .checking
+        let usable: Bool = (recorder.phase == .ready && !isDeciding) || recording
         return Button {
             if recording { recorder.finish() } else { recorder.record() }
         } label: {
@@ -294,6 +594,13 @@ struct PatchRecorderView: View {
         .disabled(!usable)
         .opacity(usable ? 1 : 0.4)
         .accessibilityLabel(recording ? "停" : "開始補錄")
+    }
+}
+
+/// 停用時照自己設的顏色畫。.plain 會把停用的整顆再調淡一半，淺灰字配深灰底就看不清楚（實測對比只剩 2.7）。
+private struct SteadyButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

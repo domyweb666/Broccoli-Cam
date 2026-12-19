@@ -29,8 +29,10 @@ final class FinishModel: ObservableObject {
     }
     /// 正在準備補錄畫面、或把補錄插進去、復原。
     @Published private(set) var isPatching = false
-    /// 這次開著完成頁補錄的最後一筆，還能復原。
-    @Published private(set) var patchUndo: PatchSnapshot?
+    /// 這次開著完成頁補錄的，照先後。復原從最後一筆開始，退掉一筆，前一筆就接著能退。
+    @Published private var patchSteps: [PatchStep] = []
+    /// 現在能復原的那一筆。
+    var patchUndo: PatchSnapshot? { patchSteps.last?.snapshot }
     @Published private(set) var tidy: Tidy = .idle
     /// 正在為一鍵整理、聲音建專案或存檔。
     @Published private(set) var isBusy = false
@@ -72,10 +74,13 @@ final class FinishModel: ObservableObject {
     private var watches = Set<AnyCancellable>()
     /// 預覽多放了處理好的聲音時，兩組 audio mix（聽處理好的／聽原音）。
     private var soundMix: CaptionVideo.SoundMix?
+    /// 一筆能復原的補錄。tidyCuts 是補這筆之前「一鍵整理」記下的剪法：補錄會把那份往後挪，復原時換回來。
+    private struct PatchStep {
+        let snapshot: PatchSnapshot
+        var tidyCuts: [CaptionCut]?
+    }
     /// 補錄剛插好時的片段、句子、剪法。專案之後又變了（剪過、改過字），復原就會蓋掉那些改動，所以不給復原。
     private var patchAfter: (clips: [CaptionClip], lines: [CaptionLine], cuts: [CaptionCut])?
-    /// 補錄之前「一鍵整理」記下的剪法。補錄會把那份往後挪，復原補錄時換回這一份。
-    private var tidyCutsBeforePatch: [CaptionCut]?
 
     /// 預覽要不要換：片段（補錄）、剪法、要燒的字幕、樣式、處理好的聲音檔有變才重做。
     private struct PreviewKey: Equatable {
@@ -340,7 +345,7 @@ final class FinishModel: ObservableObject {
                 try await save(current, backup: true)
                 project = current
                 beforeTidy = before
-                tidyCutsBeforePatch = nil
+                for index in patchSteps.indices { patchSteps[index].tidyCuts = nil }
                 tidy = .done
                 AchievementStore.shared.record(.tidy)
                 sound.sync(current)
@@ -487,13 +492,19 @@ final class FinishModel: ObservableObject {
         }
     }
 
-    /// 按了「補錄」：找或建專案；還沒有句子的先對字幕（hold 讓錄完檢查先讓開）；找到那句漏講，準備補錄畫面。
-    /// script 是檢查小卡寫的那句；file、fileTime 是那一處在哪一段影片檔的第幾秒（用來分辨同樣字的句子）。
-    /// 找不到那句或準備不好回 nil，原因寫在 problem。
-    func preparePatch(script: String, file: String?, fileTime: Double, look: PatchFlow.Look,
-                      sources: [CaptionSource], whole: [CaptionSource], style: CaptionStyle, limits: Limits,
-                      hold: @escaping (Bool) -> Void, log: @escaping (String) -> Void) async -> PatchTarget? {
-        guard !isPatching, !isTidying, !isBusy else { return nil }
+    /// 檢查小卡上要補的一處。script 是小卡寫的那句；file、fileTime 是在哪一段影片檔的第幾秒（分辨同樣字的句子）。
+    struct PatchWanted {
+        let script: String
+        let file: String?
+        let fileTime: Double
+    }
+
+    /// 按了「補錄」：找或建專案；還沒有句子的先對字幕（hold 讓錄完檢查先讓開）；找到那幾處漏講，準備補錄畫面。
+    /// 找不到的跳過；一處都準備不好回空的，原因寫在 problem。
+    func preparePatches(_ wanted: [PatchWanted], look: PatchFlow.Look,
+                        sources: [CaptionSource], whole: [CaptionSource], style: CaptionStyle, limits: Limits,
+                        hold: @escaping (Bool) -> Void, log: @escaping (String) -> Void) async -> [PatchTarget] {
+        guard !isPatching, !isTidying, !isBusy else { return [] }
         isPatching = true
         problem = nil
         player.pause()
@@ -518,60 +529,75 @@ final class FinishModel: ObservableObject {
             project = current
             guard !current.lines.isEmpty else {
                 problem = "沒有對到字幕，找不到漏講的那句"
-                return nil
+                return []
             }
             if known == nil { known = try await CaptionBridge.timeline(current) }
             let offsets: [Double] = known?.offsets ?? []
-            let near: Double? = file.flatMap { current.wholeTime(file: $0, fileTime: fileTime, offsets: offsets) }
-            let ids: [UUID] = current.missingLineIDs(for: script, near: near)
-            guard !ids.isEmpty else {
+            var found: [[UUID]] = []
+            var used = Set<UUID>()
+            for item in wanted {
+                let near: Double? = item.file.flatMap {
+                    current.wholeTime(file: $0, fileTime: item.fileTime, offsets: offsets)
+                }
+                let ids: [UUID] = current.missingLineIDs(for: item.script, near: near)
+                guard !ids.isEmpty, used.isDisjoint(with: ids) else {
+                    log("補錄：專案裡找不到「\(item.script)」")
+                    continue
+                }
+                used.formUnion(ids)
+                found.append(ids)
+            }
+            guard !found.isEmpty else {
                 problem = "字幕裡找不到這句漏講，可以到「剪輯」裡補錄"
-                log("補錄：專案裡找不到「\(script)」")
-                return nil
+                return []
             }
-            guard let target = await PatchFlow.target(project: current, lineIDs: ids, look: look) else {
-                problem = "補錄畫面打不開，再試一次"
-                return nil
-            }
-            return target
+            let targets: [PatchTarget] = await PatchFlow.targets(project: current, groups: found, look: look)
+            if targets.isEmpty { problem = "補錄畫面打不開，再試一次" }
+            return targets
         } catch {
             if held { hold(false) }
             problem = "補錄畫面打不開：\(error.localizedDescription)"
             log("補錄準備失敗：\(error.localizedDescription)")
-            return nil
+            return []
         }
     }
 
-    /// 按了「用這段」：插進專案、存檔、記一筆可以復原的。預覽、聲音都換成插好的版本。
-    func usePatch(_ recorded: URL, for target: PatchTarget) {
-        guard !isPatching else { return }
+    /// 錄好了：一處或好幾處插進專案、存檔，每一處記一筆可以復原的。預覽、聲音都換成插好的版本。
+    func usePatches(_ takes: [PatchTake]) {
+        guard !isPatching, let projectID = takes.first?.target.projectID else { return }
         isPatching = true
         problem = nil
         Task {
             do {
-                let latest: CaptionProject = try await store.open(target.projectID)
-                let made = try await PatchFlow.insert(recorded: recorded, into: latest, lineIDs: target.lineIDs)
+                let latest: CaptionProject = try await store.open(projectID)
+                let made = await PatchFlow.insert(takes: takes, into: latest)
+                guard !made.snapshots.isEmpty else { throw made.error ?? PatchFlow.PatchError.unreadable }
                 do {
                     try await save(made.project, backup: true)
                 } catch {
-                    PatchFlow.discardFile(of: made.snapshot)
+                    for snapshot in made.snapshots { PatchFlow.discardFile(of: snapshot, unlessUsedBy: latest) }
                     throw error
                 }
-                let patch: CaptionPatch = made.snapshot.patch
                 // 先記好復原要的，再換專案（換專案時會檢查還能不能復原）。
-                patchUndo = made.snapshot
-                patchAfter = (made.project.clips, made.project.lines, made.project.cuts)
-                tidyCutsBeforePatch = beforeTidy?.cuts
-                if let before = beforeTidy {
-                    beforeTidy = (cuts: CaptionProject.shiftedCuts(before.cuts, at: patch.time, by: patch.length),
-                                  sound: before.sound)
+                for snapshot in made.snapshots {
+                    let patch: CaptionPatch = snapshot.patch
+                    patchSteps.append(PatchStep(snapshot: snapshot, tidyCuts: beforeTidy?.cuts))
+                    if let before = beforeTidy {
+                        beforeTidy = (cuts: CaptionProject.shiftedCuts(before.cuts, at: patch.time, by: patch.length),
+                                      sound: before.sound)
+                    }
+                    AchievementStore.shared.record(.patch)
+                    log("補錄插在 \(patch.time) 秒，長 \(patch.length) 秒")
                 }
+                patchAfter = (made.project.clips, made.project.lines, made.project.cuts)
                 project = made.project
-                AchievementStore.shared.record(.patch)
                 sound.sync(made.project)
                 reloadPreview()
-                show("補好了")
-                log("補錄插在 \(patch.time) 秒，長 \(patch.length) 秒")
+                show(made.snapshots.count > 1 ? "補好 \(made.snapshots.count) 處" : "補好了")
+                if let error = made.error {
+                    problem = "有 \(takes.count - made.snapshots.count) 處沒加進去：\(error.localizedDescription)"
+                    log("補錄有幾處沒加進去：\(error.localizedDescription)")
+                }
             } catch {
                 problem = "補錄沒加進去：\(error.localizedDescription)"
                 log("補錄沒加進去：\(error.localizedDescription)")
@@ -580,9 +606,10 @@ final class FinishModel: ObservableObject {
         }
     }
 
-    /// 復原最後一次補錄：片段、句子、剪法回到補錄前，補錄那段的檔案收掉。
+    /// 復原最後一筆補錄：片段、句子、剪法回到補那筆之前，檔案收掉。前一筆接著能復原。
     func undoPatch() {
-        guard let snapshot = patchUndo, !isPatching, !isBusy, !isTidying else { return }
+        guard let step = patchSteps.last, !isPatching, !isBusy, !isTidying else { return }
+        let snapshot: PatchSnapshot = step.snapshot
         isPatching = true
         problem = nil
         player.pause()
@@ -591,14 +618,13 @@ final class FinishModel: ObservableObject {
                 var current: CaptionProject = try await store.open(snapshot.projectID)
                 current.undoPatch(snapshot)
                 try await save(current, backup: true)
-                patchUndo = nil
-                patchAfter = nil
-                if let cuts = tidyCutsBeforePatch, let before = beforeTidy {
+                if !patchSteps.isEmpty { patchSteps.removeLast() }
+                patchAfter = (current.clips, current.lines, current.cuts)
+                if let cuts = step.tidyCuts, let before = beforeTidy {
                     beforeTidy = (cuts: cuts, sound: before.sound)
                 }
-                tidyCutsBeforePatch = nil
                 project = current
-                PatchFlow.discardFile(of: snapshot)
+                PatchFlow.discardFile(of: snapshot, unlessUsedBy: current)
                 sound.sync(current)
                 reloadPreview()
                 show("復原了")
@@ -622,12 +648,11 @@ final class FinishModel: ObservableObject {
 
     /// 專案換了：補錄之後又剪過、改過字、整理過，復原就不給了（會把那些改動一起蓋掉）。
     private func checkPatchUndo() {
-        guard patchUndo != nil else { return }
+        guard !patchSteps.isEmpty else { return }
         guard let after = patchAfter, let current = project, current.id == patchUndo?.projectID,
               current.clips == after.clips, current.lines == after.lines, current.cuts == after.cuts else {
-            patchUndo = nil
+            patchSteps = []
             patchAfter = nil
-            tidyCutsBeforePatch = nil
             return
         }
     }
