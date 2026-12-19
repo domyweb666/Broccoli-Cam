@@ -57,10 +57,18 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 camera.refreshAuthorization()
+                // 問一次支援對話有沒有新回覆（還沒送過訊息就不連網）
+                Task {
+                    await SupportChatSetup.refreshUnread()
+                }
             } else {
                 // 從背景可能直接被滑掉，一離開前景就把腳本寫進檔案。
                 library.flush()
             }
+        }
+        // App 打開時問一次支援對話有沒有新回覆
+        .task {
+            await SupportChatSetup.refreshUnread()
         }
     }
 
