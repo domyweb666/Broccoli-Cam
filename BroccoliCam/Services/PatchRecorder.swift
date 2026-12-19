@@ -143,6 +143,12 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
     // MARK: - 開和關
 
     func start() {
+        #if targetEnvironment(simulator)
+        if Self.isFake {
+            phase = .ready
+            return
+        }
+        #endif
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetoothA2DP])
@@ -226,6 +232,13 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
 
     func record() {
         guard phase == .ready else { return }
+        #if targetEnvironment(simulator)
+        if Self.isFake {
+            phase = .recording
+            startedAt = Date()
+            return
+        }
+        #endif
         var turn = 0
         if match.isLandscape {
             turn = landscapeTurn()
@@ -254,10 +267,39 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
 
     func finish() {
         guard phase == .recording else { return }
+        #if targetEnvironment(simulator)
+        if Self.isFake {
+            startedAt = nil
+            try? Data([0]).write(to: target)
+            phase = .done(target)
+            return
+        }
+        #endif
         let time: CMTime = clockTime()
         queue.async {
             self.recorder?.stop(at: time)
         }
+    }
+
+    #if targetEnvironment(simulator)
+    /// 模擬器沒有鏡頭：-debugFakePatch YES 假裝錄得起來，畫面測試才走得完「留用、下一處」。
+    private static var isFake: Bool { UserDefaults.standard.bool(forKey: "debugFakePatch") }
+    #endif
+
+    /// 錄好的這段先收著，鏡頭不關，接著錄下一處。回收著的檔；搬不動回 nil，畫面停在錄好的樣子。
+    func keep() -> URL? {
+        guard case .done(let url) = phase else { return nil }
+        let kept: URL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("patch-kept-\(UUID().uuidString).mov")
+        do {
+            try FileManager.default.moveItem(at: url, to: kept)
+        } catch {
+            log("補錄這段收不起來：\(error.localizedDescription)")
+            show("這段沒收好，再按一次")
+            return nil
+        }
+        phase = .ready
+        return kept
     }
 
     /// 錄好的不要，再錄一次。

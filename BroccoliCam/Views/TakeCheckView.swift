@@ -16,6 +16,8 @@ struct TakeCheckCard: View {
     let onOpen: (TakeCheckEntry, Double) -> Void
     /// 完成頁才有：漏講那列旁邊的「補錄」。nil 不顯示（主畫面沒有）。
     var onPatch: ((TakeCheckSummary.Row) -> Void)? = nil
+    /// 「一次補錄 N 處」：還沒補的漏講有兩處以上才出。
+    var onPatchAll: (([TakeCheckSummary.Row]) -> Void)? = nil
     /// 補好的那一處：漏講那列換成綠勾「補好了」。
     var patched: (TakeIssue) -> FinishModel.PatchInfo? = { _ in nil }
     /// 復原最後一次補錄。
@@ -63,6 +65,17 @@ struct TakeCheckCard: View {
                 moreRow(summary.rows[shown], count: total - shown)
             } else if showsAll, total > few {
                 foldRow
+            }
+            if let onPatchAll {
+                let waiting: [TakeCheckSummary.Row] = summary.rows.filter {
+                    $0.issue.kind == .missing && patched($0.issue) == nil
+                }
+                if waiting.count > 1 {
+                    PatchAllButton(count: waiting.count) { onPatchAll(waiting) }
+                        .disabled(patchLocked)
+                        .opacity(patchLocked ? 0.45 : 1)
+                        .padding(.vertical, 4)
+                }
             }
             if onPatch != nil, summary.rows.contains(where: { $0.issue.kind == .missing }) {
                 Text("補錄的那段會插在前後兩句中間，剪輯、聲音、字幕都會一起算進去。")
@@ -243,6 +256,30 @@ struct TakeCheckCard: View {
                     .frame(minHeight: Self.statusHeight)
             }
         }
+    }
+}
+
+/// 「一次補錄 N 處」：像分段錄影，一處接一處錄，錄完一起插進影片。完成頁和剪一剪頁都用。
+struct PatchAllButton: View {
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Theme.record)
+                    .frame(width: 10, height: 10)
+                Text("一次補錄 \(count) 處")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(CutLook.fill16, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("一次補錄 \(count) 處")
     }
 }
 

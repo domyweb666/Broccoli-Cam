@@ -37,6 +37,26 @@ extension CaptionProject {
             .sorted { $0.start < $1.start }
     }
 
+    /// 漏講分成幾處：連著漏掉的句子算同一處，中間有一句講到了就斷開。跟檢查小卡一樣的併法。
+    var missingGroups: [[CaptionLine]] {
+        var groups: [[CaptionLine]] = []
+        var isOpen = false
+        for line in lines.sorted(by: { $0.start < $1.start }) {
+            if (line.scriptText ?? line.text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            guard line.status == .missing else {
+                isOpen = false
+                continue
+            }
+            if isOpen {
+                groups[groups.count - 1].append(line)
+            } else {
+                groups.append([line])
+                isOpen = true
+            }
+        }
+        return groups
+    }
+
     /// 補錄過（片段清單和建專案時不一樣）。
     var isPatched: Bool {
         guard let originClips else { return false }

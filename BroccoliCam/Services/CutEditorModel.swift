@@ -416,26 +416,26 @@ final class CutEditorModel: ObservableObject {
         show("改好了")
     }
 
-    /// 打開補錄畫面要的東西（原片的畫質、前後句、原片那一格畫面）。準備不好回 nil。
-    func patchTarget(for line: CaptionLine, look: PatchFlow.Look) async -> PatchTarget? {
-        guard phase == .ready, !isScanning, !isPreparingPatch else { return nil }
+    /// 打開補錄畫面要的東西（原片的畫質、前後句、原片那一格畫面）。一處是連著漏掉的幾句。準備不好回空的。
+    func patchTargets(for groups: [[CaptionLine]], look: PatchFlow.Look) async -> [PatchTarget] {
+        guard phase == .ready, !isScanning, !isPreparingPatch else { return [] }
         isPreparingPatch = true
         defer { isPreparingPatch = false }
         player.pause()
-        return await PatchFlow.target(project: project, lineIDs: [line.id], look: look)
+        return await PatchFlow.targets(project: project, groups: groups.map { $0.map(\.id) }, look: look)
     }
 
     /// 補錄好的一段插進影片：放進專案資料夾、切開那一段、後面的句子和剪法往後挪、重開播放器。
     /// 插的做法和完成頁同一套（PatchFlow.insert → CaptionProject.applyPatch）。
     /// 片段變了，之前的剪法步驟不能再復原，復原紀錄清掉。
-    func addPatch(from recorded: URL, for target: PatchTarget) {
-        guard phase == .ready, !isScanning, target.projectID == id else { return }
+    func addPatches(_ takes: [PatchTake]) {
+        guard phase == .ready, !isScanning, takes.first?.target.projectID == id else { return }
         player.pause()
         Task {
             do {
-                let made = try await PatchFlow.insert(recorded: recorded, into: project, lineIDs: target.lineIDs)
-                let time: Double = made.snapshot.patch.time
-                let length: Double = made.snapshot.patch.length
+                let made = await PatchFlow.insert(takes: takes, into: project)
+                guard let first = made.snapshots.first else { throw made.error ?? PatchFlow.PatchError.unreadable }
+                let time: Double = first.patch.time
                 undoStack.removeAll()
                 canUndo = false
                 project = made.project
@@ -444,9 +444,18 @@ final class CutEditorModel: ObservableObject {
                 saveNow(force: true, backup: true)
                 try await openPlayer()
                 seek(to: time)
-                show("補好了，插在 \(CutTime.position(time))")
-                AchievementStore.shared.record(.patch)
-                log("補錄插在 \(time) 秒，長 \(length) 秒")
+                for snapshot in made.snapshots {
+                    AchievementStore.shared.record(.patch)
+                    log("補錄插在 \(snapshot.patch.time) 秒，長 \(snapshot.patch.length) 秒")
+                }
+                if let error = made.error {
+                    log("補錄有幾處沒加進去：\(error.localizedDescription)")
+                    show("補好 \(made.snapshots.count) 處，有 \(takes.count - made.snapshots.count) 處沒加進去")
+                } else if made.snapshots.count > 1 {
+                    show("補好 \(made.snapshots.count) 處")
+                } else {
+                    show("補好了，插在 \(CutTime.position(time))")
+                }
             } catch {
                 log("補錄沒加進去：\(error.localizedDescription)")
                 show("補錄沒加進去，再試一次")

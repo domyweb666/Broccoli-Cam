@@ -20,6 +20,45 @@ struct PatchTarget: Identifiable {
     let referenceFace: CGRect?
 }
 
+/// 一次補錄要錄的幾處，照影片的先後。只補一處就只有一個。
+struct PatchJob: Identifiable {
+    let id = UUID()
+    let targets: [PatchTarget]
+}
+
+/// 錄好、要插進影片的一處。
+struct PatchTake {
+    let target: PatchTarget
+    let url: URL
+}
+
+/// 一次補好幾處時錄到哪、哪幾處錄好了。跟分段錄影一樣：留用就跳到下一處還沒錄的，可以前後換、可以重錄換掉。
+struct PatchProgress: Equatable {
+    let count: Int
+    private(set) var index = 0
+    private(set) var kept: [Int: URL] = [:]
+
+    init(count: Int) {
+        self.count = max(1, count)
+    }
+
+    var isAllKept: Bool { kept.count == count }
+    var hasCurrent: Bool { kept[index] != nil }
+
+    /// 留用這一處，跳到下一處還沒錄的。回被換掉的舊檔（重錄換掉時才有）。
+    mutating func keep(_ url: URL) -> URL? {
+        let old: URL? = kept[index]
+        kept[index] = url
+        let open: [Int] = (0..<count).filter { kept[$0] == nil }
+        if let next = open.first(where: { $0 > index }) ?? open.first { index = next }
+        return old
+    }
+
+    mutating func step(_ offset: Int) {
+        index = min(max(0, index + offset), count - 1)
+    }
+}
+
 /// 補錄的共用流程：準備補錄畫面、把錄好的那段插進專案。完成頁（FinishModel）和剪一剪頁（CutEditorModel）都叫這裡。
 enum PatchFlow {
     enum PatchError: LocalizedError {
@@ -71,6 +110,15 @@ enum PatchFlow {
         return PatchTarget(projectID: project.id, lineIDs: chosen.map(\.id), sentence: sentence,
                            before: neighbours.before, after: neighbours.after, match: match,
                            reference: reference, referenceFace: face)
+    }
+
+    /// 好幾處一起準備。一處準備不好就跳過。
+    static func targets(project: CaptionProject, groups: [[UUID]], look: Look) async -> [PatchTarget] {
+        var made: [PatchTarget] = []
+        for ids in groups {
+            if let next = await target(project: project, lineIDs: ids, look: look) { made.append(next) }
+        }
+        return made
     }
 
     /// 原片在 time（原時間）前一點的那一格。補錄插在兩句中間，前一句剛講完的樣子最接近要接的畫面。
@@ -128,6 +176,24 @@ enum PatchFlow {
             try? files.removeItem(at: destination)
             throw error
         }
+    }
+
+    /// 錄好的幾處一處一處插進去。有一處插不進去就跳過，其他照插。snapshots 照插的先後，復原從最後一個開始退。
+    static func insert(takes: [PatchTake], into project: CaptionProject) async
+        -> (project: CaptionProject, snapshots: [PatchSnapshot], error: Error?) {
+        var current: CaptionProject = project
+        var snapshots: [PatchSnapshot] = []
+        var problem: Error?
+        for take in takes {
+            do {
+                let made = try await insert(recorded: take.url, into: current, lineIDs: take.target.lineIDs)
+                current = made.project
+                snapshots.append(made.snapshot)
+            } catch {
+                problem = error
+            }
+        }
+        return (current, snapshots, problem)
     }
 
     /// 復原之後，補錄那段的檔案沒有人用了，收掉。

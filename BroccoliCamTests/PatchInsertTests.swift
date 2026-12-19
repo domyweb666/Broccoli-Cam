@@ -146,6 +146,57 @@ final class PatchInsertTests: XCTestCase {
         XCTAssertEqual(joined, ["早上起床先不要看手機先想今天最重要的事"])
     }
 
+    func testProgressJumpsToNextOpenPlace() {
+        func url(_ name: String) -> URL { URL(fileURLWithPath: "/tmp/\(name).mov") }
+        var progress = PatchProgress(count: 3)
+        XCTAssertNil(progress.keep(url("a")))
+        XCTAssertEqual(progress.index, 1)
+        progress.step(1)
+        XCTAssertNil(progress.keep(url("c")))
+        // 後面沒有了，回到中間還沒錄的。
+        XCTAssertEqual(progress.index, 1)
+        progress.step(-5)
+        XCTAssertEqual(progress.index, 0)
+        // 重錄換掉：回舊的檔，跳到還沒錄的。
+        XCTAssertEqual(progress.keep(url("a2")), url("a"))
+        XCTAssertEqual(progress.index, 1)
+        XCTAssertFalse(progress.isAllKept)
+        XCTAssertNil(progress.keep(url("b")))
+        XCTAssertTrue(progress.isAllKept)
+    }
+
+    /// 剪一剪頁：連著漏的併成一處，有講到的句子把它們隔開。
+    func testMissingGroupsJoinNeighbours() {
+        var project = sample().project
+        let first = line("第一句", 0, 0.2, .missing)
+        let second = line("第二句", 0.2, 0.4, .missing)
+        project.lines.insert(contentsOf: [first, second], at: 0)
+        XCTAssertEqual(project.missingGroups.map { $0.map(\.text) }, [["第一句", "第二句"], ["來開啟語音追蹤"]])
+    }
+
+    /// 一次補兩處，再從最後一處往回退兩次，回到原樣。
+    func testTwoPatchesUndoOneByOne() throws {
+        var project = sample().project
+        let extra = line("大家好", 0, 0.2, .missing)
+        project.lines.insert(extra, at: 0)
+        let original = project
+        let groups: [[UUID]] = project.missingGroups.map { $0.map(\.id) }
+        XCTAssertEqual(groups.count, 2)
+        let first = try XCTUnwrap(project.applyPatch(file: "patch-0.mov", length: 1, for: groups[0],
+                                                     offsets: [0, 5], durations: [5, 5]))
+        let middle = project
+        let second = try XCTUnwrap(project.applyPatch(file: "patch-1.mov", length: 2, for: groups[1],
+                                                      offsets: [0, 0.25, 1.25, 6], durations: [0.25, 1, 4.75, 5]))
+        XCTAssertTrue(project.missingLines.isEmpty)
+        XCTAssertEqual(project.duration, 13, accuracy: accuracy)
+        project.undoPatch(second)
+        XCTAssertEqual(project.lines, middle.lines)
+        XCTAssertEqual(project.clips, middle.clips)
+        project.undoPatch(first)
+        XCTAssertEqual(project.lines, original.lines)
+        XCTAssertEqual(project.clips, original.clips)
+    }
+
     /// 漏講一大段：補一次，字幕還是一句一句，不會變成一句塞滿畫面。
     func testLongPatchKeepsSeparateLines() throws {
         var project = CaptionProject(isLandscape: false, duration: 10, clips: [

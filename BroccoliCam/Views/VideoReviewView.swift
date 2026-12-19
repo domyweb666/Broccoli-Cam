@@ -94,8 +94,8 @@ struct VideoReviewView: View {
     @State private var againAfterExport = false
     /// 要了字幕但還有句子沒確認，按匯出時先問。
     @State private var askBlockedCaptions = false
-    /// 正在補錄的那句（補錄畫面）。
-    @State private var patchTarget: PatchTarget?
+    /// 正在補錄的那一處或幾處（補錄畫面）。
+    @State private var patchJob: PatchJob?
 
     /// 存到「檔案」。和存到照片分開算：存到檔案不算「已儲存」，各段照樣留著。
     private enum ExportState: Equatable {
@@ -150,9 +150,9 @@ struct VideoReviewView: View {
             .fullScreenCover(item: $cutTicket, onDismiss: captionClosed) { ticket in
                 CutEditorView(projectID: ticket.id)
             }
-            .fullScreenCover(item: $patchTarget, onDismiss: { finish.patchClosed() }) { target in
-                PatchRecorderView(target: target) { recorded in
-                    finish.usePatch(recorded, for: target)
+            .fullScreenCover(item: $patchJob, onDismiss: { finish.patchClosed() }) { job in
+                PatchRecorderView(targets: job.targets) { takes in
+                    finish.usePatches(takes)
                 }
             }
             .fullScreenCover(item: $exportTicket, onDismiss: exportPageClosed) { ticket in
@@ -347,13 +347,14 @@ struct VideoReviewView: View {
                           unscripted: unscripted,
                           onOpen: { entry, time in
                               guard playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
-                                    patchTarget == nil, !isMakingProject, !finish.isTidying,
+                                    patchJob == nil, !isMakingProject, !finish.isTidying,
                                     !finish.isPatching else { return }
                               finish.pause()
                               playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues,
                                                       time: time)
                           },
-                          onPatch: startPatch,
+                          onPatch: { row in startPatches([row]) },
+                          onPatchAll: { rows in startPatches(rows) },
                           patched: { issue in finish.patchInfo(for: issue.script) },
                           onUndoPatch: { finish.undoPatch() },
                           patchLocked: isListLocked || exportTicket != nil)
@@ -362,24 +363,28 @@ struct VideoReviewView: View {
 
     /// 補錄：找到那句漏講（沒有專案就照「字幕」「剪輯」的方式建；沒字幕先對），打開補錄畫面。
     /// 用這段之後插在前後兩句中間，回到這一頁，預覽、剪輯、聲音、字幕、匯出都用插好的版本。
-    private func startPatch(_ row: TakeCheckSummary.Row) {
-        guard patchTarget == nil, playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
+    /// 好幾處就一處接一處錄，錄完一起插。
+    private func startPatches(_ rows: [TakeCheckSummary.Row]) {
+        guard patchJob == nil, playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
               !isListLocked else { return }
         let sources = self.sources
         let camera = self.camera
         let checker = self.checker
         let look = PatchFlow.Look(mirrored: settings.mirrorOutput, look: settings.look,
                                   lookEnabled: settings.lookEnabled, stabilization: settings.stabilization)
-        let file: String = row.entry.url.lastPathComponent
+        let wanted: [FinishModel.PatchWanted] = rows.map { row in
+            FinishModel.PatchWanted(script: row.issue.script, file: row.entry.url.lastPathComponent,
+                                    fileTime: row.issue.time)
+        }
         Task { @MainActor in
-            let target = await finish.preparePatch(
-                script: row.issue.script, file: file, fileTime: row.issue.time, look: look,
+            let targets = await finish.preparePatches(
+                wanted, look: look,
                 sources: sources.parts, whole: sources.whole, style: settings.captionStyle,
                 limits: FinishModel.Limits(portrait: Int(settings.captionCharsPortrait),
                                            landscape: Int(settings.captionCharsLandscape)),
                 hold: { held in checker.hold(.captions, held) },
                 log: { [weak camera] message in camera?.log(message) })
-            if let target { patchTarget = target }
+            if !targets.isEmpty { patchJob = PatchJob(targets: targets) }
         }
     }
 
@@ -507,7 +512,7 @@ struct VideoReviewView: View {
     }
 
     private func openProject(forCut: Bool) {
-        guard !isMakingProject, captionTicket == nil, cutTicket == nil, exportTicket == nil, patchTarget == nil,
+        guard !isMakingProject, captionTicket == nil, cutTicket == nil, exportTicket == nil, patchJob == nil,
               !finish.isTidying, !finish.isPatching else { return }
         isMakingProject = true
         isMakingCut = forCut

@@ -71,6 +71,34 @@ final class ScreensUITests: XCTestCase {
         }
     }
 
+    /// 一次補三處：留用就到下一處，可以前後換；先離開會問錄好的要不要補進去；三處都留用就一起交出去。
+    func testPatchManyLikeSegments() throws {
+        let app = launch("patches", ["-debugFakePatch", "YES"])
+        func recordOne() {
+            app.buttons["開始補錄"].firstMatch.tap()
+            let stop = app.buttons["停"].firstMatch
+            XCTAssertTrue(stop.waitForExistence(timeout: 5), "沒有開始錄")
+            stop.tap()
+            let keep = app.buttons["留用"].firstMatch
+            XCTAssertTrue(keep.waitForExistence(timeout: 5), "錄完沒有留用")
+            keep.tap()
+        }
+        XCTAssertTrue(text(app, "第 1／3 處").waitForExistence(timeout: 30), "沒有寫第幾處")
+        recordOne()
+        XCTAssertTrue(text(app, "第 2／3 處").waitForExistence(timeout: 5), "留用之後沒到下一處")
+        XCTAssertTrue(app.buttons["補這 1 處"].firstMatch.exists, "不能先補錄好的")
+        shot(app, "screen-20-patch-many")
+        app.buttons["下一處"].firstMatch.tap()
+        XCTAssertTrue(text(app, "第 3／3 處").waitForExistence(timeout: 5), "不能往下換")
+        recordOne()
+        XCTAssertTrue(text(app, "第 2／3 處").waitForExistence(timeout: 5), "沒有回到還沒錄的那處")
+        app.buttons["取消補錄"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "錄好兩處就離開，沒有先問")
+        app.alerts.buttons["繼續錄"].firstMatch.tap()
+        recordOne()
+        XCTAssertTrue(text(app, "收到 3 處").waitForExistence(timeout: 10), "三處沒有一起交出去")
+    }
+
     /// 漏講五處：先列三處，點「還有 2 處」全部展開，每處都有補錄鍵；收起又回到三處。
     func testEveryMissCanBePatched() throws {
         let app = launch("misses")
@@ -82,6 +110,7 @@ final class ScreensUITests: XCTestCase {
         let fold = app.buttons["收起"].firstMatch
         XCTAssertTrue(fold.waitForExistence(timeout: 5), "沒有展開")
         XCTAssertEqual(patches.count, 5, "展開之後有漏講沒有補錄鍵")
+        XCTAssertTrue(app.buttons["一次補錄 5 處"].firstMatch.exists, "沒有「一次補錄 5 處」")
         shot(app, "screen-19-misses-all")
         fold.tap()
         XCTAssertTrue(more.waitForExistence(timeout: 5), "沒有收起來")

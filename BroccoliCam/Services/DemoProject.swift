@@ -12,7 +12,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、misses、resume。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、patches、misses、resume。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -149,6 +149,15 @@ enum DemoProject {
                     before: "先按下面那顆紅色的鍵", after: nil,
                     match: .standard(mirrored: false, look: LookParams(), lookEnabled: false, stabilization: .off),
                     reference: nil, referenceFace: nil)
+    }
+
+    /// 一次補三處（-debugDemoProject patches，搭配 -debugFakePatch YES 才錄得起來）。
+    static var threePatches: [PatchTarget] {
+        fiveMisses.filter { !$0.heard }.prefix(3).map { item in
+            PatchTarget(projectID: UUID(), lineIDs: [], sentence: item.text, before: nil, after: nil,
+                        match: .standard(mirrored: false, look: LookParams(), lookEnabled: false, stabilization: .off),
+                        reference: nil, referenceFace: nil)
+        }
     }
 
     /// 照著稿子做一份錄完檢查：heard 是 false 的句子沒講到。每個字 0.2 秒、句子之間停 0.6 秒。
@@ -538,7 +547,7 @@ private final class CreatorFrames {
 /// materials 先做一支示範專案、另存整支和剪出來的 4 段（收藏一段）再開素材頁，一共 6 格，
 /// achievements 先記幾次錄影、剪一剪、字幕、一鍵整理、補錄、匯出再開成就頁（6 張貼紙），
 /// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
-/// patch 直接開補錄畫面（整篇漏講的長稿），misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
+/// patch 直接開補錄畫面（整篇漏講的長稿），patches 是一次補三處，misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
 struct DemoProjectView: View {
     let mode: String
     @State private var projectID: UUID?
@@ -548,6 +557,9 @@ struct DemoProjectView: View {
     /// 放成 State，重畫時才是同一份。
     @State private var longPatch = DemoProject.longPatch
     @State private var misses = DemoProject.missesEntry
+    @State private var threePatches = DemoProject.threePatches
+    /// 補錄畫面交出來幾處。
+    @State private var handed: Int?
     @StateObject private var checker = TakeChecker()
 
     var body: some View {
@@ -556,9 +568,16 @@ struct DemoProjectView: View {
             if mode == "home" || (mode == "resume" && screenReady) {
                 RecordingView()
             } else if mode == "patch" {
-                PatchRecorderView(target: longPatch) { _ in }
+                PatchRecorderView(targets: [longPatch]) { _ in }
+            } else if mode == "patches" {
+                if let handed {
+                    Text("收到 \(handed) 處").foregroundStyle(.white)
+                } else {
+                    PatchRecorderView(targets: threePatches) { takes in handed = takes.count }
+                }
             } else if mode == "misses" {
-                TakeCheckCard(entries: [misses], sendsAudioOut: false, onOpen: { _, _ in }, onPatch: { _ in })
+                TakeCheckCard(entries: [misses], sendsAudioOut: false, onOpen: { _, _ in }, onPatch: { _ in },
+                              onPatchAll: { _ in })
                     .padding(16)
             } else if screenReady, mode == "materials" {
                 NavigationStack { MaterialsView(onCaptionEditing: { _ in }) }
@@ -588,7 +607,7 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard mode != "home", mode != "patch", mode != "misses", !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
+            guard mode != "home", !["patch", "patches", "misses"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
             do {
                 if mode == "materials" {
                     let made = try await DemoProject.makeFinish()
