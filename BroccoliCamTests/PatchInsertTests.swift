@@ -122,6 +122,30 @@ final class PatchInsertTests: XCTestCase {
         XCTAssertFalse(ExportPlan.hasWork(project, captions: true))
     }
 
+    private func missing(_ parts: [(text: String, heard: Bool)]) -> [String] {
+        DemoProject.report(parts).issues.filter { $0.kind == .missing }.map { CaptionProject.patchKey($0.script) }
+    }
+
+    /// 三段只錄到中間：前後各一處，各自把那一段連著漏掉的句子併在一起。
+    func testOnlyMiddleRecordedGivesTwoPatches() {
+        let found = missing([
+            ("早上起床先不要看手機", false), ("先想今天最重要的事", false),
+            ("把它寫在紙上放在桌子旁邊", true), ("中間有人找你先記下來", true),
+            ("書裡的例子我最喜歡這個", false), ("下次再聊後半段的內容", false)
+        ])
+        XCTAssertEqual(found, ["早上起床先不要看手機先想今天最重要的事", "書裡的例子我最喜歡這個下次再聊後半段的內容"])
+    }
+
+    /// 中間隔著一句有講到的就斷開；連著漏的不管在哪一段都併成一處。
+    func testSpokenLineSplitsPatches() {
+        XCTAssertEqual(missing(DemoProject.fiveMisses).count, 5)
+        let joined = missing([
+            ("早上起床先不要看手機", false), ("先想今天最重要的事", false),
+            ("把它寫在紙上放在桌子旁邊", true), ("中間有人找你先記下來", true)
+        ])
+        XCTAssertEqual(joined, ["早上起床先不要看手機先想今天最重要的事"])
+    }
+
     /// 漏講一大段：補一次，字幕還是一句一句，不會變成一句塞滿畫面。
     func testLongPatchKeepsSeparateLines() throws {
         var project = CaptionProject(isLandscape: false, duration: 10, clips: [

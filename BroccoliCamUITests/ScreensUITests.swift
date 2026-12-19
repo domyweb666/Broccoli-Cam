@@ -71,6 +71,23 @@ final class ScreensUITests: XCTestCase {
         }
     }
 
+    /// 漏講五處：先列三處，點「還有 2 處」全部展開，每處都有補錄鍵；收起又回到三處。
+    func testEveryMissCanBePatched() throws {
+        let app = launch("misses")
+        let patches = app.buttons.matching(NSPredicate(format: "label == %@", "補錄"))
+        let more = app.buttons["還有 2 處"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 30), "沒有「還有 2 處」")
+        XCTAssertEqual(patches.count, 3)
+        more.tap()
+        let fold = app.buttons["收起"].firstMatch
+        XCTAssertTrue(fold.waitForExistence(timeout: 5), "沒有展開")
+        XCTAssertEqual(patches.count, 5, "展開之後有漏講沒有補錄鍵")
+        shot(app, "screen-19-misses-all")
+        fold.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "沒有收起來")
+        XCTAssertEqual(patches.count, 3)
+    }
+
     /// 編輯到一半 App 被關掉（而且已經存過照片）：重開有「接著編輯」，按了回到完成頁，剪掉的那段還在。
     func testResumeEditing() throws {
         let app = launch("resume")

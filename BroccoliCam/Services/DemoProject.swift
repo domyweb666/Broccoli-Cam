@@ -12,7 +12,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、resume。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、misses、resume。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -149,6 +149,36 @@ enum DemoProject {
                     before: "先按下面那顆紅色的鍵", after: nil,
                     match: .standard(mirrored: false, look: LookParams(), lookEnabled: false, stabilization: .off),
                     reference: nil, referenceFace: nil)
+    }
+
+    /// 照著稿子做一份錄完檢查：heard 是 false 的句子沒講到。每個字 0.2 秒、句子之間停 0.6 秒。
+    static func report(_ parts: [(text: String, heard: Bool)]) -> TakeReport {
+        var words: [CaptionWord] = []
+        var cursor: Double = 0.5
+        for part in parts where part.heard {
+            for character in part.text {
+                words.append(CaptionWord(text: String(character), start: cursor, end: cursor + 0.2))
+                cursor += 0.2
+            }
+            cursor += 0.6
+        }
+        let hearing = TakeHearing(words: words, failed: [], engine: "示範", onDevice: true,
+                                  fileLength: cursor, from: 0, to: cursor)
+        return TakeReport(script: parts.map(\.text).joined(separator: "\n"), hearing: hearing, maxChars: 16)
+    }
+
+    /// 漏講五處、每處都隔著一句有講到的（-debugDemoProject misses）。
+    static let fiveMisses: [(text: String, heard: Bool)] = [
+        ("早上起床先不要看手機", false), ("把它寫在紙上放在桌子旁邊", true),
+        ("中間有人找你先記下來", false), ("一開始會覺得很不習慣", true),
+        ("做了一個禮拜之後變快了", false), ("因為注意力沒有被打斷", true),
+        ("書裡的例子我最喜歡這個", false), ("今天就先講到這裡為止", true),
+        ("下次再聊後半段的內容", false)
+    ]
+
+    static var missesEntry: TakeCheckEntry {
+        TakeCheckEntry(title: nil, url: URL(fileURLWithPath: "/demo.mov"),
+                       check: TakeCheck(script: "", maxChars: 16, state: .done(report(fiveMisses))))
     }
 
     /// 商店截圖擺在提詞框的稿子（-debugDemoScript）：time 是示範影片講的那篇，outline 是同一篇的提綱。
@@ -508,7 +538,7 @@ private final class CreatorFrames {
 /// materials 先做一支示範專案、另存整支和剪出來的 4 段（收藏一段）再開素材頁，一共 6 格，
 /// achievements 先記幾次錄影、剪一剪、字幕、一鍵整理、補錄、匯出再開成就頁（6 張貼紙），
 /// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
-/// patch 直接開補錄畫面（整篇漏講的長稿），resume 是編輯到一半被關掉、重開之後的主畫面。
+/// patch 直接開補錄畫面（整篇漏講的長稿），misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
 struct DemoProjectView: View {
     let mode: String
     @State private var projectID: UUID?
@@ -517,6 +547,7 @@ struct DemoProjectView: View {
     @State private var screenReady = false
     /// 放成 State，重畫時才是同一份。
     @State private var longPatch = DemoProject.longPatch
+    @State private var misses = DemoProject.missesEntry
     @StateObject private var checker = TakeChecker()
 
     var body: some View {
@@ -526,6 +557,9 @@ struct DemoProjectView: View {
                 RecordingView()
             } else if mode == "patch" {
                 PatchRecorderView(target: longPatch) { _ in }
+            } else if mode == "misses" {
+                TakeCheckCard(entries: [misses], sendsAudioOut: false, onOpen: { _, _ in }, onPatch: { _ in })
+                    .padding(16)
             } else if screenReady, mode == "materials" {
                 NavigationStack { MaterialsView(onCaptionEditing: { _ in }) }
             } else if screenReady, mode == "achievements" {
@@ -554,7 +588,7 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard mode != "home", mode != "patch", !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
+            guard mode != "home", mode != "patch", mode != "misses", !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
             do {
                 if mode == "materials" {
                     let made = try await DemoProject.makeFinish()
