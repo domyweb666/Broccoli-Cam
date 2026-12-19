@@ -29,6 +29,10 @@ struct RecordedVideo: Identifiable {
     /// 接好的那種各段已經照這個裁過了，這裡是 nil。
     var firstSound: Double?
     var lastSound: Double?
+    /// 重開 App 救回來的接好影片：當初由哪幾段接成，拿來認字幕專案。各段可能已經不在了。
+    var projectTakes: [String] = []
+    /// 打開之前就已經存到照片（存完還沒離開完成頁，App 被關掉）。
+    var isInPhotos = false
 
     /// 整支當成一段。
     var wholeSource: [CaptionSource] {
@@ -110,6 +114,8 @@ final class RecordingViewModel: ObservableObject {
     @Published var undo: UndoNote?
     /// 「上次沒存」提示條按了關掉。這次開 App 就不再出現，下次開 App 還有沒存的會再出現。
     @Published var unsavedNoticeClosed = false
+    /// 上次編輯到一半、App 就被關掉的那支（檔名）。主畫面出「接著編輯」，打開、關掉提示就清掉。
+    @Published private(set) var resumeFile: String?
     /// 最近丟掉：丟掉的影片、作廢或被擠掉的段落。檔案留 TakeStore.keepDays 天，新的排前面。
     @Published private(set) var trash: [TrashedItem] = []
     /// 各影片檔的長度（秒），量過才有。提示條和清單用。
@@ -186,6 +192,8 @@ final class RecordingViewModel: ObservableObject {
     private var stitchedTakes: Set<String> = []
     /// 這次開錄的是哪一個檔。等太久取消之後，晚到的回呼靠它認出來不是這一次的。
     private var activeFile: String?
+    /// 完成頁正開著的那支，記進清單。App 在這時被關掉，下次開能接著編輯。
+    private var editing: SavedVideo?
     /// 完成頁正在看的那支，關掉之後看要不要刪檔。
     private var shownVideo: URL?
     /// 完成頁開著的期間丟進最近丟掉的（那一支、全部丟掉時的各段）。完成頁關掉後在主畫面出復原條。
@@ -390,6 +398,9 @@ final class RecordingViewModel: ObservableObject {
         }
         result.recordings = recordings
         result.videos = videos
+        // 提示還沒處理之前繼續記著，又被關掉一次下次還會問。
+        result.editing = editing ?? videos.first { $0.file == resumeFile }
+        result.editing?.hearing = nil
         result.trash = trash.isEmpty ? nil : trash
         return result
     }
@@ -446,6 +457,7 @@ final class RecordingViewModel: ObservableObject {
         trash = saved.trash ?? []
         for video in videos { hearings[video.file] = video.hearing }
         shelf = saved.shelf
+        resumeFile = saved.editing?.file
         loaded = true
         restoring = false
         if let session = saved.session {
@@ -469,10 +481,36 @@ final class RecordingViewModel: ObservableObject {
         return videos.filter { $0.file != shown }
     }
 
+    /// 主畫面的提示條現在能不能出：待機、手上沒有等著決定的東西。
+    private var canShowNotice: Bool {
+        loaded && phase == .idle && !isMerging && pending == nil && review == nil
+    }
+
+    /// 主畫面「上次編輯到一半・0:42」那一行。
+    var resumeNotice: String? {
+        guard canShowNotice, let file = resumeFile, unsavedVideos.contains(where: { $0.file == file }) else { return nil }
+        var text = "上次編輯到一半"
+        if let seconds = lengths[file] { text += "・" + ScriptSegments.formatDuration(seconds) }
+        return text
+    }
+
+    /// 「接著編輯」：回到那支的完成頁。剪法、字幕、補錄都存在專案裡，完成頁會自己找回來。
+    func resumeEditing() {
+        guard let file = resumeFile else { return }
+        openUnsaved(file)
+    }
+
+    /// 不想現在編輯。影片還在，設定裡的「上次沒存的影片」找得到；這次開 App 不再提醒。
+    func closeResumeNotice() {
+        resumeFile = nil
+        unsavedNoticeClosed = true
+        persist()
+    }
+
     /// 主畫面「上次沒存 1 支・0:42」那一行。待機才出現，按了錄影就收起。
     var unsavedNotice: String? {
-        guard !unsavedNoticeClosed, loaded, phase == .idle, !isMerging, pending == nil, review == nil else { return nil }
-        let list: [SavedVideo] = unsavedVideos
+        guard !unsavedNoticeClosed, canShowNotice else { return nil }
+        let list: [SavedVideo] = unsavedVideos.filter { $0.isInPhotos != true }
         guard !list.isEmpty else { return nil }
         var text = "上次沒存 \(list.count) 支"
         let known: [Double] = list.compactMap { lengths[$0.file] }
@@ -494,7 +532,9 @@ final class RecordingViewModel: ObservableObject {
         show(RecordedVideo(url: store.url(video.file), isStitched: video.isStitched,
                            script: video.script, isLandscape: video.isLandscape,
                            notice: video.notice, takes: video.takes ?? [],
-                           firstSound: video.firstSound, lastSound: video.lastSound))
+                           firstSound: video.firstSound, lastSound: video.lastSound,
+                           projectTakes: video.sources ?? video.takes ?? [],
+                           isInPhotos: video.isInPhotos ?? false))
     }
 
     /// 清單裡按「儲存到照片」。存好就從清單拿掉，檔案不用再留。completion 帶錯誤訊息，成功是 nil。
@@ -654,8 +694,11 @@ final class RecordingViewModel: ObservableObject {
             videos.append(SavedVideo(file: file, isStitched: video.isStitched, script: video.script,
                                      isLandscape: video.isLandscape, notice: video.notice,
                                      takes: video.isStitched ? video.takes : nil, hearing: hearings[file],
-                                     firstSound: video.firstSound, lastSound: video.lastSound))
+                                     firstSound: video.firstSound, lastSound: video.lastSound,
+                                     sources: video.isStitched ? video.takes : nil))
         }
+        editing = videos.first { $0.file == file }
+        resumeFile = nil
         shownVideo = video.url
         review = video
         undo = nil
@@ -664,8 +707,10 @@ final class RecordingViewModel: ObservableObject {
     }
 
     /// 已經存到照片。檔案等完成頁關掉才刪，還要拿來做字幕。
+    /// 完成頁還開著時 App 被關掉也要能接著編輯，所以清單用 editing 繼續提到它。
     func reviewSaved(_ video: RecordedVideo) {
         videos.removeAll { $0.file == video.url.lastPathComponent }
+        editing?.isInPhotos = true
         if video.isStitched { stitchedTakes = Set(video.takes) }
         persist()
     }
@@ -673,6 +718,7 @@ final class RecordingViewModel: ObservableObject {
     /// 使用者不要這一支了。收進最近丟掉（檔案不刪），完成頁關掉後主畫面出「已丟掉上一條・復原」。
     func reviewDiscarded(_ video: RecordedVideo) {
         let file = video.url.lastPathComponent
+        editing = nil
         if let index = videos.firstIndex(where: { $0.file == file }) {
             reviewTrash.append(trashVideo(videos.remove(at: index)))
         }
@@ -681,14 +727,13 @@ final class RecordingViewModel: ObservableObject {
 
     /// 完成頁關掉了。沒存、也沒說不要的，檔案留著；丟掉的在最近丟掉；只有存到照片的才刪。
     func reviewDismissed() {
+        editing = nil
         if !stitchedTakes.isEmpty { discardTakes(stitchedTakes, trashing: false) }
         if let url = shownVideo {
             shownVideo = nil
             let file = url.lastPathComponent
             let kept: Bool = videos.contains { $0.file == file } || trash.contains { $0.video?.file == file }
-            if !kept {
-                persist(deleting: [url])
-            }
+            persist(deleting: kept ? [] : [url])
         }
         syncChecks()
         goRetake()

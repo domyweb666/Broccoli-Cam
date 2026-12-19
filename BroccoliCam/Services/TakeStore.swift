@@ -114,6 +114,11 @@ struct SavedVideo: Codable, Equatable {
     /// 接好的、救回來的、舊的清單是 nil。
     var firstSound: Double?
     var lastSound: Double?
+    /// 接好的影片當初由哪幾段接成，只拿來認字幕專案（剪法、字幕、補錄都在那裡）。
+    /// takes 在各段清掉之後會變 nil，這個照留。單支、舊的清單是 nil。
+    var sources: [String]?
+    /// 已經存到照片，只是完成頁還開著（或 App 在那時被關掉）。舊的清單是 nil。
+    var isInPhotos: Bool?
 }
 
 /// 「最近丟掉」裡的一筆：丟掉的一支影片，或一組收著／作廢的段落。
@@ -148,6 +153,9 @@ struct TakeManifest: Codable, Equatable {
     var shelf: SavedSession?
     var recordings: [SavedRecording] = []
     var videos: [SavedVideo] = []
+    /// 完成頁正開著的那一支。App 在編輯到一半被關掉，下次開才知道要接著編輯哪一支。
+    /// 存到照片之後 videos 就不提它了，檔案靠這裡留著，到完成頁關掉為止。
+    var editing: SavedVideo?
     /// 最近丟掉。舊版清單沒有這一項，所以是 optional（缺了不能讓整份清單讀不出來）。
     var trash: [TrashedItem]?
 
@@ -157,6 +165,7 @@ struct TakeManifest: Codable, Equatable {
         result.session = session?.withoutHearings
         result.shelf = shelf?.withoutHearings
         for index in result.videos.indices { result.videos[index].hearing = nil }
+        result.editing?.hearing = nil
         result.trash = trash?.map { item in
             var light = item
             light.video?.hearing = nil
@@ -166,6 +175,24 @@ struct TakeManifest: Codable, Equatable {
         return result
     }
 
+    /// 開 App 時整理編輯到一半的那支：放回影片清單，才打得開。
+    /// 已經存到照片、又不是正在編輯的，使用者沒有要接著編，收進最近丟掉，過了留存天數才刪。
+    mutating func settleEditing(now: Date = Date()) {
+        if let editing {
+            let trashed: Bool = (trash ?? []).contains { $0.video?.file == editing.file }
+            if trashed {
+                self.editing = nil
+            } else if !videos.contains(where: { $0.file == editing.file }) {
+                videos.append(editing)
+            }
+        }
+        let current: String? = editing?.file
+        let done: [SavedVideo] = videos.filter { $0.isInPhotos == true && $0.file != current }
+        guard !done.isEmpty else { return }
+        videos.removeAll { video in done.contains { $0.file == video.file } }
+        trash = done.map { TrashedItem(video: $0, date: now) } + (trash ?? [])
+    }
+
     /// 有提到的檔案。
     var files: Set<String> {
         var result = Set<String>()
@@ -173,6 +200,7 @@ struct TakeManifest: Codable, Equatable {
         result.formUnion(shelf?.files ?? [])
         result.formUnion(recordings.map(\.file))
         result.formUnion(videos.map(\.file))
+        if let editing { result.insert(editing.file) }
         for item in trash ?? [] { result.formUnion(item.files) }
         return result
     }
@@ -383,6 +411,7 @@ final class TakeStore: @unchecked Sendable {
         let interrupted = manifest.recordings
         manifest.recordings = []
         dropMissing(&manifest, existing: Set(snapshot.files.keys), notes: &notes)
+        manifest.settleEditing()
         // 最近丟掉裡超過留存天數的才真的刪：從清單拿掉，下面算沒人提到的檔時就會清掉。其他的一律不動。
         if let trash = manifest.trash {
             let limit: Date = Date().addingTimeInterval(-Double(Self.keepDays) * 24 * 60 * 60)
@@ -487,6 +516,7 @@ final class TakeStore: @unchecked Sendable {
         manifest.session = manifest.session.map { Self.trimmed($0, existing: existing) }
         manifest.shelf = manifest.shelf.map { Self.trimmed($0, existing: existing) }
         manifest.videos.removeAll { !existing.contains($0.file) }
+        if let editing = manifest.editing, !existing.contains(editing.file) { manifest.editing = nil }
         manifest.trash = manifest.trash?.compactMap { item -> TrashedItem? in
             var result = item
             if let video = item.video, !existing.contains(video.file) { result.video = nil }

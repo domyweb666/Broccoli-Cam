@@ -48,6 +48,49 @@ final class ScreensUITests: XCTestCase {
         dismissPermissionAlerts()
         sleep(4)
         shot(app, "screen-01-home-b")
+        // 提詞要緊靠鏡頭：狀態排（麥克風、比例、優化、暖身）都在畫面下半部。
+        let warm = app.buttons["暖身"].firstMatch
+        XCTAssertTrue(warm.exists, "主畫面沒有暖身鈕")
+        XCTAssertGreaterThan(warm.frame.minY, app.frame.height * 0.6, "狀態排還在上面")
+        let record = app.buttons["開始錄影"].firstMatch
+        XCTAssertLessThanOrEqual(warm.frame.maxY, record.frame.minY + 8, "狀態排壓到錄影鍵")
+    }
+
+    /// 整篇漏講的補錄：字再多，錄影鍵、重錄、用這段都要在螢幕裡。
+    func testLongPatchKeepsControlsOnScreen() throws {
+        let app = launch("patch")
+        dismissPermissionAlerts()
+        let record = app.buttons["開始補錄"].firstMatch
+        XCTAssertTrue(record.waitForExistence(timeout: 30), "沒有補錄的錄影鍵")
+        sleep(1)
+        shot(app, "screen-16-patch-long")
+        for name in ["開始補錄", "重錄", "用這段", "取消補錄"] {
+            let frame = app.buttons[name].firstMatch.frame
+            XCTAssertFalse(frame.isEmpty, "沒有：\(name)")
+            XCTAssertTrue(app.frame.contains(frame), "\(name) 跑出螢幕：\(frame)")
+        }
+    }
+
+    /// 編輯到一半 App 被關掉（而且已經存過照片）：重開有「接著編輯」，按了回到完成頁，剪掉的那段還在。
+    func testResumeEditing() throws {
+        let app = launch("resume")
+        dismissPermissionAlerts()
+        let resume = app.buttons["接著編輯"].firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 180), "重開沒有「接著編輯」")
+        // 示範影片做好之後才進主畫面，權限框這時才會出來。
+        dismissPermissionAlerts()
+        shot(app, "screen-17-resume-notice")
+        resume.tap()
+        XCTAssertTrue(app.buttons["匯出到照片"].firstMatch.waitForExistence(timeout: 30), "沒有回到完成頁")
+        let facts = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "原本 1:44")).firstMatch
+        XCTAssertTrue(facts.waitForExistence(timeout: 30), "剪掉的那段不見了")
+        XCTAssertTrue(app.buttons["再錄一支"].firstMatch.exists, "存過照片的不該再問要不要丟掉")
+        shot(app, "screen-18-resume-finish")
+        // 離開完成頁就不算編輯中了，提示條不該再出（也免得留到別的測試的主畫面截圖裡）。
+        app.buttons["再錄一支"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["開始錄影"].firstMatch.waitForExistence(timeout: 15), "沒有回到主畫面")
+        XCTAssertFalse(app.buttons["接著編輯"].firstMatch.exists, "離開之後還在問要不要接著編輯")
     }
 
     func testHomeOverlay() throws {
@@ -131,7 +174,7 @@ final class ScreensUITests: XCTestCase {
         shot(app, "screen-13-precheck-large")
     }
 
-    /// 錄前暖身：主畫面頂排的「暖身」按下去，呼吸那步截一張；繞口令按「下一步」，等到最後一頁再截一張。
+    /// 錄前暖身：主畫面狀態排的「暖身」按下去，呼吸那步截一張；繞口令按「下一步」，等到最後一頁再截一張。
     /// 按「好了」回到待機，錄影鍵還是「開始錄影」。
     func testWarmup() throws {
         let app = launch("home", ["-cameraLayout", "separated"])

@@ -4,7 +4,7 @@ import UIKit
 
 /// 「上次沒存的影片」半頁清單（30-prototype-spec A6，研究 21 改善 2、40-decisions #2 #3 #4）。
 /// 主畫面提示條按「處理」、或設定頁「上次沒存的影片」打開。
-/// - 每支沒存的影片一列：點縮圖打開完成頁；「儲存到照片」「丟掉」。丟掉不再問，那一列變成「已丟掉・復原」。
+/// - 每支沒存的影片一列：「接著編輯」或點縮圖打開完成頁；「儲存到照片」「丟掉」。丟掉不再問，那一列變成「已丟掉・復原」。
 /// - 收著的段落一張卡，寫出「接著錄」會改什麼。
 /// - 最後一列「最近丟掉」：丟掉的影片和段落留 30 天，點進去可以放回來。
 /// 要打開完成頁、接著錄的，先把這一頁收起來，由主畫面在收起後接手（onOpen、onResume 只記下要做什麼）。
@@ -130,6 +130,16 @@ struct UnsavedSheet: View {
                         .font(.body)
                         .monospacedDigit()
                         .foregroundStyle(.white)
+                    if video.isInPhotos == true {
+                        Text("已存過照片，還能接著編輯")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    SmallButton(title: "接著編輯", tint: Theme.accent) {
+                        onOpen(file)
+                        dismiss()
+                    }
+                    .disabled(!canOpen || saving.contains(file))
                     HStack(spacing: 8) {
                         SmallButton(title: saving.contains(file) ? "儲存中…" : "儲存到照片", tint: .white) {
                             save(file)

@@ -163,9 +163,11 @@ final class FinishModel: ObservableObject {
         if let made = await store.existing(for: video.captionSources) { return made }
         if !video.parts.isEmpty { return await store.existing(for: video.wholeSource) }
         // 重開 App 救回來的接好影片沒有各段的裁切，專案當初是用各段建的，拿段落檔名和總長去對。
-        guard video.isStitched, !video.takes.isEmpty else { return nil }
+        // 各段已經清掉（或換了稿）的，takes 是空的，改看 projectTakes。
+        let takes: [String] = video.takes.isEmpty ? video.projectTakes : video.takes
+        guard !takes.isEmpty else { return nil }
         let length: Double? = try? await AVURLAsset(url: video.url).load(.duration).seconds
-        return await store.existing(takes: video.takes, length: length)
+        return await store.existing(takes: takes, length: length)
     }
 
     /// 找專案，沒有就建一個（不辨識）。專案是獨立的一份，這支之後存掉或丟掉都不影響。

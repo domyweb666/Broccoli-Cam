@@ -12,7 +12,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、resume。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -107,6 +107,46 @@ enum DemoProject {
         let made = try await build(in: folder)
         return RecordedVideo(url: made.movie, script: made.script, isLandscape: false,
                              firstSound: sentences.first?.start, lastSound: sentences.last?.end)
+    }
+
+    /// 「接著編輯」的示範（-debugDemoProject resume）：一支已經存過照片、剪掉一段、完成頁還開著 App 就被關掉的影片。
+    /// 清單寫好之後開主畫面，提示條要出「接著編輯」，按了回到完成頁、剪掉的那段還在。
+    static func makeInterrupted() async throws {
+        let made = try await makeFinish()
+        guard var project = await FinishModel.existingProject(for: made) else {
+            throw DemoError(reason: "找不到示範專案")
+        }
+        project.cuts = [CaptionCut(start: 5, end: 8, reason: .manual)]
+        let edited = project
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            CaptionStore.shared.save(edited, backup: true) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+        let store = TakeStore.shared
+        let file = made.url.lastPathComponent
+        let target = store.url(file)
+        let files = FileManager.default
+        try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if files.fileExists(atPath: target.path) { try files.removeItem(at: target) }
+        try files.copyItem(at: made.url, to: target)
+        var manifest = TakeManifest()
+        manifest.editing = SavedVideo(file: file, isStitched: false, script: made.script, isLandscape: false,
+                                      firstSound: made.firstSound, lastSound: made.lastSound, isInPhotos: true)
+        store.save(manifest)
+    }
+
+    /// 補錄畫面的示範（-debugDemoProject patch）：整篇使用說明都漏講，字最多的情形。
+    static var longPatch: PatchTarget {
+        PatchTarget(projectID: UUID(), lineIDs: [],
+                    sentence: GuideScript.body.replacingOccurrences(of: "\n", with: ""),
+                    before: "先按下面那顆紅色的鍵", after: nil,
+                    match: .standard(mirrored: false, look: LookParams(), lookEnabled: false, stabilization: .off),
+                    reference: nil, referenceFace: nil)
     }
 
     /// 商店截圖擺在提詞框的稿子（-debugDemoScript）：time 是示範影片講的那篇，outline 是同一篇的提綱。
@@ -466,19 +506,24 @@ private final class CreatorFrames {
 /// materials 先做一支示範專案、另存整支和剪出來的 4 段（收藏一段）再開素材頁，一共 6 格，
 /// achievements 先記幾次錄影、剪一剪、字幕、一鍵整理、補錄、匯出再開成就頁（6 張貼紙），
 /// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
+/// patch 直接開補錄畫面（整篇漏講的長稿），resume 是編輯到一半被關掉、重開之後的主畫面。
 struct DemoProjectView: View {
     let mode: String
     @State private var projectID: UUID?
     @State private var recorded: RecordedVideo?
     @State private var problem: String?
     @State private var screenReady = false
+    /// 放成 State，重畫時才是同一份。
+    @State private var longPatch = DemoProject.longPatch
     @StateObject private var checker = TakeChecker()
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if mode == "home" {
+            if mode == "home" || (mode == "resume" && screenReady) {
                 RecordingView()
+            } else if mode == "patch" {
+                PatchRecorderView(target: longPatch) { _ in }
             } else if screenReady, mode == "materials" {
                 NavigationStack { MaterialsView(onCaptionEditing: { _ in }) }
             } else if screenReady, mode == "achievements" {
@@ -507,7 +552,7 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard mode != "home", !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
+            guard mode != "home", mode != "patch", !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
             do {
                 if mode == "materials" {
                     let made = try await DemoProject.makeFinish()
@@ -525,6 +570,9 @@ struct DemoProjectView: View {
                         store.record(event)
                     }
                     store.clearBanner()
+                    screenReady = true
+                } else if mode == "resume" {
+                    try await DemoProject.makeInterrupted()
                     screenReady = true
                 } else if mode == "finish" {
                     recorded = try await DemoProject.makeFinish()

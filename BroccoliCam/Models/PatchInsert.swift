@@ -43,6 +43,15 @@ extension CaptionProject {
         return originClips != clips
     }
 
+    /// 補錄前的長度（秒）：整支扣掉補錄插進去的那幾段。重開 App 拿接好的影片認專案時比這個，
+    /// 影片檔本身沒有補錄的部分，拿現在的長度比一定對不上。
+    var unpatchedDuration: Double {
+        max(0, duration - patches.reduce(0) { $0 + $1.length })
+    }
+
+    /// 連著補的幾句，合起來不超過這麼多字才併成一句字幕；再長就照原本一句一句，免得一句字幕塞滿整個畫面。
+    static let mergeLimit = 24
+
     /// 補錄要插在哪裡（原時間）：前一句講完、和後一句開始的中間，才不會切到別句講到一半。
     func patchTime(for missing: CaptionLine) -> Double {
         let spoken: [CaptionLine] = lines
@@ -148,18 +157,22 @@ extension CaptionProject {
     // MARK: - 插進去、復原
 
     /// 補錄好的一段插進專案：連著漏掉的幾句先併成一句，插在前後兩句中間，後面的句子、剪法、補錄紀錄往後挪，
+    /// 併起來太長的再分回原本的句子（splitPatched）。
     /// 記一筆 CaptionPatch。完成頁和剪一剪頁都走這裡。回來的快照拿來復原；插不進去回 nil，專案不動。
     @discardableResult
     mutating func applyPatch(file: String, length: Double, for lineIDs: [UUID],
                              offsets: [Double], durations: [Double]) -> PatchSnapshot? {
         guard length.isFinite, length > 0.05, !lineIDs.isEmpty else { return nil }
         var next: CaptionProject = self
+        let wanted = Set(lineIDs)
+        let pieces: [CaptionLine] = lines.filter { wanted.contains($0.id) }.sorted { $0.start < $1.start }
         guard let lineID = next.mergeMissing(lineIDs),
               let line = next.lines.first(where: { $0.id == lineID }) else { return nil }
         let said: String = line.scriptText ?? line.text
         let time: Double = next.patchTime(for: line)
         guard next.insertPatch(file: file, length: length, at: time, for: lineID,
                                offsets: offsets, durations: durations) else { return nil }
+        if said.count > Self.mergeLimit { next.splitPatched(lineID, into: pieces) }
         let record = CaptionPatch(lineID: lineID, file: file, time: time, length: length, script: said)
         next.patches.append(record)
         next.patches.sort { $0.time < $1.time }
@@ -217,6 +230,33 @@ extension CaptionProject {
         lines.removeAll { drop.contains($0.id) }
         if let index = lines.firstIndex(where: { $0.id == first.id }) { lines[index] = first }
         return first.id
+    }
+
+    /// 補好的那一長句分回原本的幾句，時間照字數分。沒有逐字時間，是估的，校對頁可以再調。
+    mutating func splitPatched(_ lineID: UUID, into pieces: [CaptionLine]) {
+        guard pieces.count > 1, let index = lines.firstIndex(where: { $0.id == lineID }) else { return }
+        let whole: CaptionLine = lines[index]
+        let counts: [Int] = pieces.map { max(1, Self.patchKey($0.scriptText ?? $0.text).count) }
+        let total = Double(counts.reduce(0, +))
+        let span: Double = whole.end - whole.start
+        var said = 0
+        var made: [CaptionLine] = []
+        for (piece, count) in zip(pieces, counts) {
+            let text: String = piece.scriptText ?? piece.text
+            var line: CaptionLine = piece
+            line.text = text
+            line.heardText = text
+            line.status = .matched
+            line.isConfirmed = true
+            line.isHidden = false
+            line.clearDoubt()
+            line.words = []
+            line.start = whole.start + span * Double(said) / total
+            said += count
+            line.end = whole.start + span * Double(said) / total
+            made.append(line)
+        }
+        lines.replaceSubrange(index...index, with: made)
     }
 
     /// 把補錄的那段插進去。offsets、durations 是現在每一段在整支影片裡從哪裡開始、多長（CaptionBridge.timeline）。

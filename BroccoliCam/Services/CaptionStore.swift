@@ -197,11 +197,12 @@ final class CaptionStore: @unchecked Sendable {
 
     /// 重開 App 救回來的接好影片：只知道由哪幾段接成，不知道各段裁到哪裡。
     /// 檔名和順序都一樣、總長也一樣，才是同一支。length 讀不到（nil）就只看檔名。
+    /// 專案補錄過會變長，接好的影片檔沒有變，比的是扣掉補錄之後的長度。
     func existing(takes: [String], length: Double?) async -> CaptionProject? {
         guard !takes.isEmpty else { return nil }
         let found: [CaptionProject] = await candidates(files: takes) { $0.matchClips.map(\.file) == takes }
         guard let length, length.isFinite else { return Self.best(found) }
-        return Self.best(found.filter { abs($0.duration - length) <= 0.5 })
+        return Self.best(found.filter { abs($0.unpatchedDuration - length) <= 0.5 })
     }
 
     /// files 是 fits 一定會比的檔名順序。索引說檔名不同、而且 project.json 從那之後沒動過，才跳過不讀；

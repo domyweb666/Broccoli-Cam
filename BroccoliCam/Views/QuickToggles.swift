@@ -15,7 +15,7 @@ struct QuickToggles: View {
     /// 跟讀鈕的樣子（在跟、跟丟、沒權限、關著）。
     let voice: VoiceState
     let angle: Double
-    /// 每一顆圓鈕的邊長，至少 44（compact 的頂排是 36，點擊範圍外擴到 44）。
+    /// 每一顆圓鈕的邊長，至少 44（compact 的狀態排是 36，點擊範圍外擴到 44）。
     let side: CGFloat
     /// 直放新版面（12 月改版）：排成一橫排、不寫短字，放在膠囊列旁邊或預覽下緣。
     var compact: Bool = false
@@ -223,12 +223,9 @@ private struct ToggleKit {
             .disabled(isBusy)
     }
 
-    /// 錄前暖身：按了才開始，錄影、倒數中停用。
+    /// 錄前暖身：按了才開始，錄影、倒數中停用。只寫字，不用圖示（肺的圖看不懂是什麼）。
     func warmup(_ action: @escaping () -> Void) -> some View {
-        QuickButton(systemImage: "lungs", isOn: false, caption: "暖身",
-                    label: "暖身", value: "",
-                    angle: angle, side: side, dim: isBusy ? 0.25 : 1,
-                    showsCaption: captions, offFill: offFill, action: action)
+        WarmupButton(side: side, inRow: captions, fill: offFill, dim: isBusy ? 0.25 : 1, action: action)
             .disabled(isBusy)
     }
 
@@ -273,6 +270,37 @@ private enum QuickTone {
     case plain
     case lost
     case noPermission
+}
+
+/// 「暖身」：一顆只有字的膠囊，高度跟旁邊的圓鈕一樣。只在直放出現，不用轉。
+private struct WarmupButton: View {
+    let side: CGFloat
+    /// 排法 B 的那一排：旁邊的鈕底下都有短字，這顆佔一樣高，膠囊對齊圓鈕。
+    let inRow: Bool
+    let fill: Color
+    let dim: Double
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("暖身")
+                .font(.subheadline.weight(.semibold))
+                // 跟旁邊的圖示一樣設上限，字級放到很大時不會擠掉旁邊的膠囊。
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, inRow ? 8 : 12)
+                .frame(height: inRow ? 32 : side)
+                .background(inRow ? Color.white.opacity(0.16) : fill, in: Capsule())
+                .frame(height: side)
+                .padding(.bottom, inRow ? QuickToggles.captionHeight : 0)
+                .opacity(dim)
+                .contentShape(Rectangle().inset(by: min(0, (side - 44) / 2)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("暖身")
+    }
 }
 
 private struct QuickButton: View {

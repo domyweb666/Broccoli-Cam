@@ -202,7 +202,7 @@ enum HomeLayout: String, CaseIterable, Identifiable {
 
 /// 直放時相機主畫面怎麼擺（12 月改版，兩版都做加開關，多米真機比；橫放不受影響）。
 enum CameraLayout: String, CaseIterable, Identifiable {
-    /// B：頂端一排膠囊，中間是預覽卡片，底下實心黑底工具列，預覽上面不疊控制（預設）
+    /// B：預覽貼頂，底下一排膠囊，再下面是實心黑底工具列，預覽上不疊控制（預設）
     case separated
     /// A：預覽貼頂，膠囊列和優化鈕疊在預覽下緣、底下墊一層漸層，工具列在預覽下方
     case overlay

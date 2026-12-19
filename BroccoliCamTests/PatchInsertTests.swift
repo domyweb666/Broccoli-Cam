@@ -122,6 +122,47 @@ final class PatchInsertTests: XCTestCase {
         XCTAssertFalse(ExportPlan.hasWork(project, captions: true))
     }
 
+    /// 漏講一大段：補一次，字幕還是一句一句，不會變成一句塞滿畫面。
+    func testLongPatchKeepsSeparateLines() throws {
+        var project = CaptionProject(isLandscape: false, duration: 10, clips: [
+            CaptionClip(file: "a.mov", start: nil, end: nil, script: "")
+        ])
+        let texts = ["唸錯了不用重來同一句", "再唸一次就好講壞的那次", "之後可以剪掉"]
+        let missing = texts.enumerated().map { index, text in
+            line(text, 2 + Double(index) * 0.5, 2.5 + Double(index) * 0.5, .missing)
+        }
+        project.lines = [line("開頭", 0.2, 1.8)] + missing + [line("結尾", 4, 5)]
+        let original = project
+        let snapshot = try XCTUnwrap(project.applyPatch(file: "patch-3.mov", length: 9, for: missing.map(\.id),
+                                                        offsets: [0], durations: [10]))
+        XCTAssertEqual(project.lines.map(\.text), ["開頭"] + texts + ["結尾"])
+        XCTAssertTrue(project.missingLines.isEmpty)
+        let patched = Array(project.lines[1...3])
+        for (index, item) in patched.enumerated() {
+            XCTAssertEqual(item.id, missing[index].id)
+            XCTAssertFalse(item.isHidden)
+            XCTAssertLessThan(item.start, item.end)
+            if index > 0 { XCTAssertEqual(item.start, patched[index - 1].end, accuracy: accuracy) }
+        }
+        XCTAssertGreaterThanOrEqual(patched[0].start, snapshot.patch.time)
+        XCTAssertLessThanOrEqual(patched[2].end, snapshot.patch.time + 9)
+        // 檢查小卡還是對得到這一處。
+        XCTAssertNotNil(project.patch(for: texts.joined()))
+        project.undoPatch(snapshot)
+        XCTAssertEqual(project.lines, original.lines)
+    }
+
+    /// 補錄過的專案比影片檔長，認專案要扣掉補錄的部分。
+    func testUnpatchedDurationIgnoresPatches() throws {
+        let made = sample()
+        var project = made.project
+        XCTAssertEqual(project.unpatchedDuration, 10, accuracy: accuracy)
+        _ = try XCTUnwrap(project.applyPatch(file: "patch-1.mov", length: 2, for: [made.missing.id],
+                                             offsets: [0, 5], durations: [5, 5]))
+        XCTAssertEqual(project.duration, 12, accuracy: accuracy)
+        XCTAssertEqual(project.unpatchedDuration, 10, accuracy: accuracy)
+    }
+
     func testLaterPatchMovesEarlierRecord() throws {
         let made = sample()
         var project = made.project

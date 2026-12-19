@@ -114,21 +114,46 @@ struct PatchRecorderView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
-            VStack(spacing: 0) {
-                sentenceCard
-                    .padding(12)
-                Spacer(minLength: 0)
-                timer
-                hintCard
-                    .padding(12)
-            }
         }
         .aspectRatio(9.0 / 16.0, contentMode: .fit)
+        // 字疊在量好的預覽上面，不參與排版：漏講整篇時字再多，也不會把預覽撐高、把錄影鈕擠出螢幕。
+        .overlay {
+            GeometryReader { geo in
+                VStack(spacing: 0) {
+                    sentenceCard(maxHeight: geo.size.height * Self.cardShare)
+                        .padding(12)
+                    Spacer(minLength: 0)
+                    timer
+                    hintCard
+                        .padding(12)
+                }
+            }
+        }
         .background(Color(white: 0.07))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private var sentenceCard: some View {
+    /// 要講的那張卡片最多佔預覽多高，底下留給臉和框線。
+    private static let cardShare: CGFloat = 0.45
+    /// 超過這麼多字就用小一點的字，一次看得到多一點。
+    private static let longText = 40
+
+    /// 放得下就照內容高；放不下（連著漏講好幾句）就固定高度、裡面自己捲。
+    private func sentenceCard(maxHeight: CGFloat) -> some View {
+        ViewThatFits(in: .vertical) {
+            sentenceText
+            ScrollView {
+                sentenceText
+            }
+            .scrollIndicators(.visible)
+            .scrollIndicatorsFlash(onAppear: true)
+        }
+        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxHeight: maxHeight, alignment: .top)
+    }
+
+    private var sentenceText: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let before = target.before {
                 Text("前一句：\(before)")
@@ -137,7 +162,7 @@ struct PatchRecorderView: View {
                     .lineLimit(2)
             }
             Text(target.sentence)
-                .font(.title2.weight(.bold))
+                .font((target.sentence.count > Self.longText ? Font.title3 : Font.title2).weight(.bold))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
             if let after = target.after {
@@ -150,7 +175,6 @@ struct PatchRecorderView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -179,6 +203,7 @@ struct PatchRecorderView: View {
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.85))
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)

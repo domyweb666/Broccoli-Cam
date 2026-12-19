@@ -113,7 +113,7 @@ struct VideoReviewView: View {
     }
 
     /// 原片或成品存進照片了。以前只有「儲存到照片」一種，判斷重錄、確認框都看這個。
-    private var isSaved: Bool { saveState == .saved || exportSaved }
+    private var isSaved: Bool { saveState == .saved || exportSaved || video.isInPhotos }
 
     // body 拆成幾層（畫面、提示、彈出頁），串太長編譯器會算不完。
     var body: some View {

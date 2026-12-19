@@ -12,7 +12,8 @@ struct CaptionBurnView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.94).ignoresSafeArea()
+            // 全黑不透明：後面的校對頁透出來會跟這一頁的字疊在一起。
+            Color.black.ignoresSafeArea()
             content
                 .padding(.horizontal, 24)
         }
