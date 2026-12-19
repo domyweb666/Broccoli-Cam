@@ -186,7 +186,7 @@ final class PatchInsertTests: XCTestCase {
                                                      offsets: [0, 5], durations: [5, 5]))
         let middle = project
         let second = try XCTUnwrap(project.applyPatch(file: "patch-1.mov", length: 2, for: groups[1],
-                                                      offsets: [0, 0.25, 1.25, 6], durations: [0.25, 1, 4.75, 5]))
+                                                      offsets: [0, 1, 6], durations: [1, 5, 5]))
         XCTAssertTrue(project.missingLines.isEmpty)
         XCTAssertEqual(project.duration, 13, accuracy: accuracy)
         project.undoPatch(second)
@@ -249,10 +249,10 @@ final class PatchInsertTests: XCTestCase {
         project.lines.insert(extra, at: 0)
         _ = try XCTUnwrap(project.applyPatch(file: "patch-0.mov", length: 1, for: [extra.id],
                                              offsets: [0, 2.5, 4.5, 7], durations: [2.5, 2, 2.5, 5]))
-        // 新的一段插在「開頭」前面的 0.25 秒。
+        // 「開頭」前面只有 0.25 秒沒講話，切開會太短（接片時變回整段），新的一段直接插在最前面。
         let moved = try XCTUnwrap(project.patches.first { $0.file == "patch-1.mov" })
         XCTAssertEqual(moved.time, 3.5, accuracy: accuracy)
-        XCTAssertEqual(try XCTUnwrap(project.patches.first).time, 0.25, accuracy: accuracy)
+        XCTAssertEqual(try XCTUnwrap(project.patches.first).time, 0, accuracy: accuracy)
         XCTAssertEqual(project.patches.map(\.file), ["patch-0.mov", "patch-1.mov"])
     }
 

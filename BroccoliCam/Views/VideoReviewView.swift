@@ -150,7 +150,7 @@ struct VideoReviewView: View {
             .fullScreenCover(item: $cutTicket, onDismiss: captionClosed) { ticket in
                 CutEditorView(projectID: ticket.id)
             }
-            .fullScreenCover(item: $patchJob, onDismiss: { finish.patchClosed() }) { job in
+            .fullScreenCover(item: $patchJob, onDismiss: patchClosed) { job in
                 PatchRecorderView(targets: job.targets) { takes in
                     finish.usePatches(takes)
                 }
@@ -363,7 +363,7 @@ struct VideoReviewView: View {
 
     /// 補錄：找到那句漏講（沒有專案就照「字幕」「剪輯」的方式建；沒字幕先對），打開補錄畫面。
     /// 用這段之後插在前後兩句中間，回到這一頁，預覽、剪輯、聲音、字幕、匯出都用插好的版本。
-    /// 好幾處就一處接一處錄，錄完一起插。
+    /// 好幾處就錄一支、照順序唸完，自動分段再一起插。分段要聽一遍，這段時間錄完檢查先讓開。
     private func startPatches(_ rows: [TakeCheckSummary.Row]) {
         guard patchJob == nil, playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
               !isListLocked else { return }
@@ -384,8 +384,16 @@ struct VideoReviewView: View {
                                            landscape: Int(settings.captionCharsLandscape)),
                 hold: { held in checker.hold(.captions, held) },
                 log: { [weak camera] message in camera?.log(message) })
-            if !targets.isEmpty { patchJob = PatchJob(targets: targets) }
+            guard !targets.isEmpty else { return }
+            if targets.count > 1 { checker.hold(.captions, true) }
+            patchJob = PatchJob(targets: targets)
         }
+    }
+
+    /// 補錄畫面關掉了。
+    private func patchClosed() {
+        finish.patchClosed()
+        if captionTicket == nil, cutTicket == nil, !isMakingProject { checker.hold(.captions, false) }
     }
 
     /// 存到照片之後各段就要收掉了，正在做別的事也不能丟，都不給重錄。

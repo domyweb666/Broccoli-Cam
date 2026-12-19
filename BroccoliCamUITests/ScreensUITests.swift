@@ -71,23 +71,102 @@ final class ScreensUITests: XCTestCase {
         }
     }
 
-    /// 一次補三處：留用就到下一處，可以前後換；先離開會問錄好的要不要補進去；三處都留用就一起交出去。
-    func testPatchManyLikeSegments() throws {
-        let app = launch("patches", ["-debugFakePatch", "YES"])
+    private func patches(_ extra: [String] = []) -> XCUIApplication {
+        launch("patches", ["-debugFakePatch", "YES"] + extra)
+    }
+
+    /// 按錄影、按停。錄影鍵要等 App 看完能不能自動分段才按得下去。
+    private func recordTake(_ app: XCUIApplication) {
+        let record = app.buttons["開始補錄"].firstMatch
+        let ready = NSPredicate(format: "exists == true AND isEnabled == true")
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: record)], timeout: 30)
+        record.tap()
+        let stop = app.buttons["停"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "沒有開始錄")
+        stop.tap()
+    }
+
+    private func contains(_ app: XCUIApplication, _ part: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    private func checkControlsOnScreen(_ app: XCUIApplication, _ names: [String]) {
+        for name in names {
+            let frame = app.buttons[name].firstMatch.frame
+            XCTAssertFalse(frame.isEmpty, "沒有：\(name)")
+            XCTAssertTrue(app.frame.contains(frame), "\(name) 跑出螢幕：\(frame)")
+        }
+    }
+
+    /// 一次補三處：只錄一支，停了自動分好，一次交出去。分好之後按叉叉會先問，也可以整支重錄。
+    func testPatchManyInOneTake() throws {
+        let app = patches()
+        XCTAssertTrue(text(app, "一次補錄 3 處").waitForExistence(timeout: 30), "標題不對")
+        XCTAssertTrue(contains(app, "按一次紅色鍵").exists, "沒有說明怎麼錄")
+        XCTAssertFalse(app.buttons["補進去"].firstMatch.isEnabled, "還沒錄就能補進去")
+        XCTAssertFalse(app.buttons["留用"].firstMatch.exists, "還在一處一處留用")
+        shot(app, "screen-20-patch-one-take")
+        recordTake(app)
+        let done = app.buttons["補這 3 處"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "沒有自動分好三處")
+        XCTAssertTrue(text(app, "分好了，每一處都會插回自己的位置。").exists, "沒有說分好了")
+        shot(app, "screen-21-patch-split")
+        app.buttons["取消補錄"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "錄好了就離開，沒有先問")
+        app.alerts.buttons["繼續錄"].firstMatch.tap()
+        app.buttons["重錄"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["補進去"].firstMatch.waitForExistence(timeout: 5), "重錄沒有整支重來")
+        recordTake(app)
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "重錄之後沒有再分一次")
+        done.tap()
+        XCTAssertTrue(text(app, "收到 3 處").waitForExistence(timeout: 10), "三處沒有一起交出去")
+        XCTAssertTrue(text(app, "共 1 支影片").exists, "三處應該共用同一支影片")
+    }
+
+    /// 有一句沒聽到：標出來，先補另外兩處。
+    func testPatchOneTakeWithMissedLine() throws {
+        let app = patches(["-debugFakePatchMiss", "2"])
+        recordTake(app)
+        let done = app.buttons["補這 2 處"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "沒聽到的也算進去了")
+        XCTAssertTrue(contains(app, "第 2 句沒聽到").exists, "沒有說是哪一句沒聽到")
+        shot(app, "screen-22-patch-missed")
+        done.tap()
+        XCTAssertTrue(text(app, "收到 2 處").waitForExistence(timeout: 10), "聽到的兩處沒有交出去")
+    }
+
+    /// 辨識失敗、整支都沒聽到：不能補，但可以重錄，也可以改成一處一處錄，不會卡住。
+    func testPatchSplitFailureHasWayOut() throws {
+        for miss in ["fail", "all"] {
+            let app = patches(["-debugFakePatchMiss", miss])
+            recordTake(app)
+            let steps = app.buttons["改成一處一處錄"].firstMatch
+            XCTAssertTrue(steps.waitForExistence(timeout: 10), "\(miss)：沒有別條路可以走")
+            XCTAssertFalse(app.buttons["補進去"].firstMatch.isEnabled, "\(miss)：沒有東西還能補進去")
+            XCTAssertTrue(app.buttons["重錄"].firstMatch.isEnabled, "\(miss)：不能重錄")
+            XCTAssertEqual(app.buttons["再分一次"].firstMatch.exists, miss == "fail")
+            checkControlsOnScreen(app, ["開始補錄", "重錄", "補進去", "取消補錄", "改成一處一處錄"])
+            shot(app, "screen-23-patch-\(miss)")
+            steps.tap()
+            XCTAssertTrue(text(app, "第 1／3 處").waitForExistence(timeout: 5), "\(miss)：沒有改成一處一處錄")
+            app.terminate()
+        }
+    }
+
+    /// 錄之前就知道不能辨識：一處一處留用，可以前後換；先離開會問錄好的要不要補進去；三處都留用就一起交出去。
+    func testPatchManyStepByStep() throws {
+        let app = patches(["-debugFakePatchMiss", "off"])
         func recordOne() {
-            app.buttons["開始補錄"].firstMatch.tap()
-            let stop = app.buttons["停"].firstMatch
-            XCTAssertTrue(stop.waitForExistence(timeout: 5), "沒有開始錄")
-            stop.tap()
+            recordTake(app)
             let keep = app.buttons["留用"].firstMatch
             XCTAssertTrue(keep.waitForExistence(timeout: 5), "錄完沒有留用")
             keep.tap()
         }
         XCTAssertTrue(text(app, "第 1／3 處").waitForExistence(timeout: 30), "沒有寫第幾處")
+        XCTAssertTrue(contains(app, "先一處一處錄").exists, "沒有說為什麼要一處一處錄")
         recordOne()
         XCTAssertTrue(text(app, "第 2／3 處").waitForExistence(timeout: 5), "留用之後沒到下一處")
         XCTAssertTrue(app.buttons["補這 1 處"].firstMatch.exists, "不能先補錄好的")
-        shot(app, "screen-20-patch-many")
         app.buttons["下一處"].firstMatch.tap()
         XCTAssertTrue(text(app, "第 3／3 處").waitForExistence(timeout: 5), "不能往下換")
         recordOne()
@@ -97,6 +176,18 @@ final class ScreensUITests: XCTestCase {
         app.alerts.buttons["繼續錄"].firstMatch.tap()
         recordOne()
         XCTAssertTrue(text(app, "收到 3 處").waitForExistence(timeout: 10), "三處沒有一起交出去")
+        XCTAssertTrue(text(app, "共 3 支影片").exists, "一處一處錄應該各有一支影片")
+    }
+
+    /// 八處：句子放不下就在卡片裡捲，錄之前、分好之後，按鈕都要在螢幕裡。
+    func testEightPatchesKeepControlsOnScreen() throws {
+        let app = patches(["-debugPatchCount", "8", "-debugFakePatchMiss", "3"])
+        XCTAssertTrue(text(app, "一次補錄 8 處").waitForExistence(timeout: 30), "標題不對")
+        checkControlsOnScreen(app, ["開始補錄", "重錄", "補進去", "取消補錄"])
+        recordTake(app)
+        XCTAssertTrue(app.buttons["補這 7 處"].firstMatch.waitForExistence(timeout: 10), "沒有分好")
+        checkControlsOnScreen(app, ["開始補錄", "重錄", "補這 7 處", "取消補錄"])
+        shot(app, "screen-24-patch-eight")
     }
 
     /// 漏講五處：先列三處，點「還有 2 處」全部展開，每處都有補錄鍵；收起又回到三處。

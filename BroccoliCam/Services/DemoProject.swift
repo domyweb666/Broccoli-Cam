@@ -151,17 +151,20 @@ enum DemoProject {
                     reference: nil, referenceFace: nil)
     }
 
-    /// 一次補三處（-debugDemoProject patches，搭配 -debugFakePatch YES 才錄得起來）。
-    static var threePatches: [PatchTarget] {
-        fiveMisses.filter { !$0.heard }.prefix(3).map { item in
+    /// 一次補三處（-debugDemoProject patches，搭配 -debugFakePatch YES 才錄得起來）。-debugPatchCount 8 改成八處。
+    static var manyPatches: [PatchTarget] {
+        let wanted: Int = UserDefaults.standard.integer(forKey: "debugPatchCount")
+        let count: Int = wanted > 0 ? wanted : 3
+        let missed = fiveMisses.filter { !$0.heard }
+        return (count > missed.count ? fiveMisses : missed).prefix(count).map { item in
             PatchTarget(projectID: UUID(), lineIDs: [], sentence: item.text, before: nil, after: nil,
                         match: .standard(mirrored: false, look: LookParams(), lookEnabled: false, stabilization: .off),
                         reference: nil, referenceFace: nil)
         }
     }
 
-    /// 照著稿子做一份錄完檢查：heard 是 false 的句子沒講到。每個字 0.2 秒、句子之間停 0.6 秒。
-    static func report(_ parts: [(text: String, heard: Bool)]) -> TakeReport {
+    /// 照著稿子編出聽到的字：heard 是 false 的句子沒講到。每個字 0.2 秒、句子之間停 0.6 秒。
+    static func hearing(_ parts: [(text: String, heard: Bool)]) -> TakeHearing {
         var words: [CaptionWord] = []
         var cursor: Double = 0.5
         for part in parts where part.heard {
@@ -171,9 +174,13 @@ enum DemoProject {
             }
             cursor += 0.6
         }
-        let hearing = TakeHearing(words: words, failed: [], engine: "示範", onDevice: true,
-                                  fileLength: cursor, from: 0, to: cursor)
-        return TakeReport(script: parts.map(\.text).joined(separator: "\n"), hearing: hearing, maxChars: 16)
+        return TakeHearing(words: words, failed: [], engine: "示範", onDevice: true,
+                           fileLength: cursor, from: 0, to: cursor)
+    }
+
+    /// 照著稿子做一份錄完檢查。
+    static func report(_ parts: [(text: String, heard: Bool)]) -> TakeReport {
+        TakeReport(script: parts.map(\.text).joined(separator: "\n"), hearing: hearing(parts), maxChars: 16)
     }
 
     /// 漏講五處、每處都隔著一句有講到的（-debugDemoProject misses）。
@@ -548,7 +555,7 @@ private final class CreatorFrames {
 /// materials 先做一支示範專案、另存整支和剪出來的 4 段（收藏一段）再開素材頁，一共 6 格，
 /// achievements 先記幾次錄影、剪一剪、字幕、一鍵整理、補錄、匯出再開成就頁（6 張貼紙），
 /// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
-/// patch 直接開補錄畫面（整篇漏講的長稿），patches 是一次補三處，misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
+/// patch 直接開補錄畫面（整篇漏講的長稿），patches 是一次補三處（-debugPatchCount 改處數），misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
 struct DemoProjectView: View {
     let mode: String
     @State private var projectID: UUID?
@@ -558,9 +565,9 @@ struct DemoProjectView: View {
     /// 放成 State，重畫時才是同一份。
     @State private var longPatch = DemoProject.longPatch
     @State private var misses = DemoProject.missesEntry
-    @State private var threePatches = DemoProject.threePatches
-    /// 補錄畫面交出來幾處。
-    @State private var handed: Int?
+    @State private var manyPatches = DemoProject.manyPatches
+    /// 補錄畫面交出來的。
+    @State private var handed: [PatchTake]?
     @StateObject private var checker = TakeChecker()
 
     var body: some View {
@@ -572,9 +579,13 @@ struct DemoProjectView: View {
                 PatchRecorderView(targets: [longPatch]) { _ in }
             } else if mode == "patches" {
                 if let handed {
-                    Text("收到 \(handed) 處").foregroundStyle(.white)
+                    VStack {
+                        Text("收到 \(handed.count) 處")
+                        Text("共 \(Set(handed.map(\.url)).count) 支影片")
+                    }
+                    .foregroundStyle(.white)
                 } else {
-                    PatchRecorderView(targets: threePatches) { takes in handed = takes.count }
+                    PatchRecorderView(targets: manyPatches) { takes in handed = takes }
                 }
             } else if mode == "misses" {
                 TakeCheckCard(entries: [misses], sendsAudioOut: false, onOpen: { _, _ in }, onPatch: { _ in },

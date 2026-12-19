@@ -259,7 +259,7 @@ struct TakeCheckCard: View {
     }
 }
 
-/// 「一次補錄 N 處」：像分段錄影，一處接一處錄，錄完一起插進影片。完成頁和剪一剪頁都用。
+/// 「一次補錄 N 處」：按一次錄影照順序唸完，App 自己切開、各自插回原本的位置。完成頁和剪一剪頁都用。
 struct PatchAllButton: View {
     let count: Int
     let action: () -> Void

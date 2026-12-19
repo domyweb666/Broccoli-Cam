@@ -10,6 +10,8 @@ struct PatchTarget: Identifiable {
     let lineIDs: [UUID]
     /// 要講的那句。
     let sentence: String
+    /// sentence 是由哪幾句接起來的。一次補錄拿聽到的字對稿子時，一句一行才對得準。
+    var lines: [String] = []
     /// 前一句、後一句（講了的）。沒有是 nil。
     let before: String?
     let after: String?
@@ -18,6 +20,9 @@ struct PatchTarget: Identifiable {
     let reference: UIImage?
     /// 那一格裡臉在哪（0…1、原點左上，成品的方向）。沒找到是 nil，補錄畫面就不畫框線。
     let referenceFace: CGRect?
+
+    /// 對稿子用的字，一句一行。
+    var script: String { lines.isEmpty ? sentence : lines.joined(separator: "\n") }
 }
 
 /// 一次補錄要錄的幾處，照影片的先後。只補一處就只有一個。
@@ -30,9 +35,11 @@ struct PatchJob: Identifiable {
 struct PatchTake {
     let target: PatchTarget
     let url: URL
+    /// 只用這個檔的哪一段（秒）。一支錄完好幾處時，幾處共用一個檔；nil 是整個檔。
+    var range: ClosedRange<Double>?
 }
 
-/// 一次補好幾處時錄到哪、哪幾處錄好了。跟分段錄影一樣：留用就跳到下一處還沒錄的，可以前後換、可以重錄換掉。
+/// 不能自動分段、一處一處錄時錄到哪、哪幾處錄好了。跟分段錄影一樣：留用就跳到下一處還沒錄的，可以前後換、可以重錄換掉。
 struct PatchProgress: Equatable {
     let count: Int
     private(set) var index = 0
@@ -108,6 +115,7 @@ enum PatchFlow {
             }
         }
         return PatchTarget(projectID: project.id, lineIDs: chosen.map(\.id), sentence: sentence,
+                           lines: chosen.map { $0.scriptText ?? $0.text },
                            before: neighbours.before, after: neighbours.after, match: match,
                            reference: reference, referenceFace: face)
     }
@@ -148,13 +156,10 @@ enum PatchFlow {
         }.value
     }
 
-    /// 錄好的那段放進專案資料夾、插進專案。回插好的專案和復原用的快照；插不進去會丟錯，專案不動。
-    /// 沒有存檔：存檔由呼叫的那一頁自己做（各頁的存法不一樣）。
-    static func insert(recorded: URL, into project: CaptionProject, lineIDs: [UUID]) async throws
-        -> (project: CaptionProject, snapshot: PatchSnapshot) {
-        guard let firstID = lineIDs.first else { throw PatchError.noLine }
-        let name = "patch-\(Int(Date().timeIntervalSince1970))-\(firstID.uuidString.prefix(6)).mov"
-        let destination: URL = CaptionStore.shared.url(name, in: project.id)
+    /// 錄好的檔搬進專案資料夾，回檔名。
+    private static func store(_ recorded: URL, in projectID: UUID, lineID: UUID) throws -> String {
+        let name = "patch-\(Int(Date().timeIntervalSince1970))-\(lineID.uuidString.prefix(6)).mov"
+        let destination: URL = CaptionStore.shared.url(name, in: projectID)
         let files = FileManager.default
         if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
         do {
@@ -162,43 +167,66 @@ enum PatchFlow {
         } catch {
             try files.copyItem(at: recorded, to: destination)
         }
-        do {
-            let length: Double = try await AVURLAsset(url: destination).load(.duration).seconds
-            let timeline = try await CaptionBridge.timeline(project)
-            var next: CaptionProject = project
-            guard length.isFinite, length > 0.2,
-                  let snapshot = next.applyPatch(file: name, length: length, for: lineIDs,
-                                                 offsets: timeline.offsets, durations: timeline.durations) else {
-                throw PatchError.unreadable
-            }
-            return (next, snapshot)
-        } catch {
-            try? files.removeItem(at: destination)
-            throw error
+        return name
+    }
+
+    /// 已經在專案資料夾裡的檔（或其中一段）插進專案。回插好的專案和復原用的快照；插不進去會丟錯，專案不動。
+    /// 沒有存檔：存檔由呼叫的那一頁自己做（各頁的存法不一樣）。
+    private static func insert(file: String, range: ClosedRange<Double>?, into project: CaptionProject,
+                               lineIDs: [UUID]) async throws -> (project: CaptionProject, snapshot: PatchSnapshot) {
+        let length: Double
+        if let range {
+            length = range.upperBound - range.lowerBound
+        } else {
+            length = try await AVURLAsset(url: CaptionStore.shared.url(file, in: project.id)).load(.duration).seconds
         }
+        let timeline = try await CaptionBridge.timeline(project)
+        var next: CaptionProject = project
+        guard length.isFinite, length > 0.2,
+              let snapshot = next.applyPatch(file: file, range: range, length: length, for: lineIDs,
+                                             offsets: timeline.offsets, durations: timeline.durations) else {
+            throw PatchError.unreadable
+        }
+        return (next, snapshot)
     }
 
     /// 錄好的幾處一處一處插進去。有一處插不進去就跳過，其他照插。snapshots 照插的先後，復原從最後一個開始退。
+    /// 幾處共用同一個檔時只搬一次。
     static func insert(takes: [PatchTake], into project: CaptionProject) async
         -> (project: CaptionProject, snapshots: [PatchSnapshot], error: Error?) {
         var current: CaptionProject = project
         var snapshots: [PatchSnapshot] = []
         var problem: Error?
+        var stored: [URL: String] = [:]
         for take in takes {
             do {
-                let made = try await insert(recorded: take.url, into: current, lineIDs: take.target.lineIDs)
+                guard let firstID = take.target.lineIDs.first else { throw PatchError.noLine }
+                let file: String
+                if let known = stored[take.url] {
+                    file = known
+                } else {
+                    file = try store(take.url, in: project.id, lineID: firstID)
+                    stored[take.url] = file
+                }
+                let made = try await insert(file: file, range: take.range, into: current, lineIDs: take.target.lineIDs)
                 current = made.project
                 snapshots.append(made.snapshot)
             } catch {
                 problem = error
             }
         }
+        // 搬進來卻一處都沒插成的檔不留著。
+        for file in stored.values { discard(file, unlessUsedBy: current) }
         return (current, snapshots, problem)
     }
 
-    /// 復原之後，補錄那段的檔案沒有人用了，收掉。
-    static func discardFile(of snapshot: PatchSnapshot) {
-        let url: URL = CaptionStore.shared.url(snapshot.patch.file, in: snapshot.projectID)
-        try? FileManager.default.removeItem(at: url)
+    /// 復原之後，補錄那段的檔案沒有人用了就收掉。project 是復原之後的專案，裡面還有別處在用同一個檔就留著。
+    static func discardFile(of snapshot: PatchSnapshot, unlessUsedBy project: CaptionProject) {
+        discard(snapshot.patch.file, unlessUsedBy: project)
+    }
+
+    private static func discard(_ file: String, unlessUsedBy project: CaptionProject) {
+        guard !project.usesFile(file) else { return }
+        try? FileManager.default.removeItem(at: CaptionStore.shared.url(file, in: project.id))
     }
 }

@@ -575,7 +575,7 @@ final class FinishModel: ObservableObject {
                 do {
                     try await save(made.project, backup: true)
                 } catch {
-                    for snapshot in made.snapshots { PatchFlow.discardFile(of: snapshot) }
+                    for snapshot in made.snapshots { PatchFlow.discardFile(of: snapshot, unlessUsedBy: latest) }
                     throw error
                 }
                 // 先記好復原要的，再換專案（換專案時會檢查還能不能復原）。
@@ -624,7 +624,7 @@ final class FinishModel: ObservableObject {
                     beforeTidy = (cuts: cuts, sound: before.sound)
                 }
                 project = current
-                PatchFlow.discardFile(of: snapshot)
+                PatchFlow.discardFile(of: snapshot, unlessUsedBy: current)
                 sound.sync(current)
                 reloadPreview()
                 show("復原了")
