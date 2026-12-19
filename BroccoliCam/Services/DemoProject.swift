@@ -384,11 +384,14 @@ enum DemoProject {
                     try appendFrame(videoIndex, pool: pool, adaptor: adaptor, writer: writer)
                 }
                 videoIndex += 1
+                // 這條寫完就馬上說。不說的話寫檔器會一直等它的下一筆，另一條也不收，兩邊互等。
+                if videoIndex == frames { video.markAsFinished() }
                 wrote = true
             }
             if audioIndex < frames, audio.isReadyForMoreMediaData {
                 try appendAudio(audioIndex, perFrame: perFrame, spans: spans, format: format, to: audio, writer: writer)
                 audioIndex += 1
+                if audioIndex == frames { audio.markAsFinished() }
                 wrote = true
             }
             if wrote {
@@ -396,12 +399,10 @@ enum DemoProject {
             } else {
                 idle += 1
                 // CI 的模擬器很忙時會停很久（第二次開 App 時 10 秒就放棄過），放寬到 60 秒。
-                if idle > 30000 { throw DemoError(reason: "寫檔器一直不收資料") }
+                if idle > 30000 { throw DemoError(reason: "寫檔器一直不收資料（畫面 \(videoIndex)、聲音 \(audioIndex)／\(frames)）") }
                 try await Task.sleep(nanoseconds: 2_000_000)
             }
         }
-        video.markAsFinished()
-        audio.markAsFinished()
         writer.endSession(atSourceTime: CMTime(value: CMTimeValue(frames), timescale: fps))
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? DemoError(reason: "沒寫完") }

@@ -104,6 +104,8 @@ final class ExportPipelineTests: XCTestCase {
                     throw writer.error ?? TestError(reason: "畫面寫不進去")
                 }
                 videoIndex += 1
+                // 這條寫完就馬上說。不說的話寫檔器會一直等它的下一筆，另一條也不收，兩邊互等。
+                if videoIndex == frames { video.markAsFinished() }
                 wrote = true
             }
             if audioIndex < frames, audio.isReadyForMoreMediaData {
@@ -120,6 +122,7 @@ final class ExportPipelineTests: XCTestCase {
                     throw writer.error ?? TestError(reason: "聲音寫不進去")
                 }
                 audioIndex += 1
+                if audioIndex == frames { audio.markAsFinished() }
                 wrote = true
             }
             if wrote {
@@ -127,14 +130,13 @@ final class ExportPipelineTests: XCTestCase {
             } else {
                 idle += 1
                 if idle > 15000 {
+                    print("[匯出測試] 卡在畫面 \(videoIndex)、聲音 \(audioIndex)／\(frames)")
                     writer.cancelWriting()
                     throw TestError(reason: stalled)
                 }
                 try await Task.sleep(nanoseconds: 2_000_000)
             }
         }
-        video.markAsFinished()
-        audio.markAsFinished()
         writer.endSession(atSourceTime: CMTime(value: CMTimeValue(frames), timescale: 30))
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? TestError(reason: "沒寫完") }
