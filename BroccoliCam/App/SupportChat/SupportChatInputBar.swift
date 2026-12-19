@@ -62,6 +62,7 @@ struct SupportChatInputBar: View {
         PhotosPicker(selection: $pickedItem, matching: .images) {
             Image(systemName: "paperclip")
                 .font(.title3)
+                .dynamicTypeSize(...SupportChatMetric.iconTypeCap)
                 .foregroundStyle(style.textSecondary)
                 .frame(width: SupportChatMetric.touch, height: SupportChatMetric.touch)
                 .contentShape(Rectangle())
@@ -99,6 +100,7 @@ struct SupportChatInputBar: View {
         Button(action: onSend) {
             Image(systemName: "arrow.up")
                 .font(.body.weight(.semibold))
+                .dynamicTypeSize(...SupportChatMetric.iconTypeCap)
                 .foregroundStyle(canSend ? style.onAccent : style.textDisabled)
                 .frame(width: SupportChatMetric.touch, height: SupportChatMetric.touch)
                 .background(canSend ? style.accent : style.surfaceMuted, in: Circle())
@@ -121,6 +123,7 @@ struct SupportChatInputBar: View {
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title3)
+                    .dynamicTypeSize(...SupportChatMetric.iconTypeCap)
                     .foregroundStyle(style.textSecondary)
                     .frame(width: SupportChatMetric.touch, height: SupportChatMetric.touch)
                     .contentShape(Rectangle())

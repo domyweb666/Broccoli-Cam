@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 「我的回報」清單頁：最上面「回報新問題」，下面分「處理中」「已處理」兩區，每列一張工單。
 /// 點一列進那張的對話頁；按「回報新問題」開一個空的對話頁，第一則送出後官網才開那張工單。
-/// 每次出現在畫面上撈一次清單（從對話頁返回也會），開著時不輪詢；可以往下拉重撈
+/// 每次出現在畫面上撈一次清單（從對話頁返回也會），開著時每 10 秒重撈；也可以往下拉
 @MainActor
 struct SupportChatListView: View {
     let config: SupportChatConfig
@@ -11,6 +11,7 @@ struct SupportChatListView: View {
     var onChatVisible: (Bool) -> Void = { _ in }
 
     @State private var tickets: [SupportChatTicket] = []
+    @Environment(\.scenePhase) private var scenePhase
     @State private var phase = SupportChatPhase.loading
     /// 算「今天」「昨天」用的現在時間；每次撈到時更新
     @State private var now = Date()
@@ -52,8 +53,11 @@ struct SupportChatListView: View {
         .navigationTitle(SupportChatText.title)
         .navigationBarTitleDisplayMode(.inline)
         // 每次回到這頁（包括從對話頁返回）重撈一次，各張的新回覆數和設定頁的總數才會對
-        .task {
-            await load()
+        .task(id: scenePhase) {
+            while scenePhase == .active, !Task.isCancelled {
+                await load()
+                try? await Task.sleep(for: SupportChatMetric.listPollInterval)
+            }
         }
     }
 
@@ -146,6 +150,7 @@ struct SupportChatListView: View {
         VStack(spacing: SupportChatMetric.gapL) {
             Image(systemName: "text.bubble")
                 .font(.title)
+                .dynamicTypeSize(...SupportChatMetric.iconTypeCap)
                 .foregroundStyle(style.accent)
                 .frame(width: SupportChatMetric.emptyIcon, height: SupportChatMetric.emptyIcon)
                 .background(style.surface, in: Circle())

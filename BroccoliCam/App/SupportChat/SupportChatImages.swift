@@ -137,7 +137,7 @@ struct SupportChatRemoteImage: View {
         }
     }
 
-    private func placeholder<Inner: View>(@ViewBuilder _ inner: () -> Inner) -> some View {
+    private func placeholder(@ViewBuilder _ inner: () -> some View) -> some View {
         let side = SupportChatMetric.thumbWidth * 0.6
         return inner()
             .frame(width: side, height: side)
@@ -192,6 +192,7 @@ struct SupportChatImageViewer: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.body.weight(.semibold))
+                    .dynamicTypeSize(...SupportChatMetric.iconTypeCap)
                     .foregroundStyle(.white)
                     .frame(width: SupportChatMetric.touch, height: SupportChatMetric.touch)
                     .background(.ultraThinMaterial, in: Circle())

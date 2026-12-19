@@ -11,7 +11,7 @@ enum SupportChatPhase: Equatable {
 
 /// 一張工單的對話頁：沒有訊息時是說明，有訊息時是對話；最下面一排輸入列，鍵盤叫出來時跟著上來。
 /// 從清單點某一張進來時帶那張的 id；按「回報新問題」進來時沒有 id，第一則送出後拿到官網開的那張，就變成那張的對話頁。
-/// 開著時每 20 秒撈一次新訊息，離開畫面或 app 不在前景就停
+/// 開著時每 3 秒撈一次新訊息（安靜 5 分鐘後放慢），離開畫面或 app 不在前景就停
 @MainActor
 struct SupportChatView: View {
     let config: SupportChatConfig
@@ -26,7 +26,11 @@ struct SupportChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var thread = SupportChatThread()
     @State private var phase = SupportChatPhase.loading
-    /// 上方的提示（沒網路、沒送出去的原因）；點一下收起，下次撈成功也會收起
+    /// 上一次撈失敗了：提示只跳一次，撈成功再收起
+    @State private var pollFailed = false
+    /// 最近一次送出或收到訊息，決定多久撈一次
+    @State private var lastActivity = Date()
+    /// 上方的提示（沒網路、沒送出去的原因）；點一下收起，連線恢復、送成功也會收起
     @State private var notice: String?
     @State private var draft = ""
     @State private var attachment: SupportChatAttachment?
@@ -164,6 +168,7 @@ struct SupportChatView: View {
                 VStack(spacing: SupportChatMetric.gapL) {
                     Image(systemName: "text.bubble")
                         .font(.title)
+                        .dynamicTypeSize(...SupportChatMetric.iconTypeCap)
                         .foregroundStyle(style.accent)
                         .frame(width: SupportChatMetric.emptyIcon, height: SupportChatMetric.emptyIcon)
                         .background(style.surface, in: Circle())
@@ -250,14 +255,14 @@ struct SupportChatView: View {
 // MARK: - 撈訊息、送訊息
 
 private extension SupportChatView {
-    /// 先撈一次，之後每 20 秒一次。task 被取消（離開畫面、app 不在前景）迴圈就停
+    /// 先撈一次，之後隔幾秒一次。task 被取消（離開畫面、app 不在前景）迴圈就停
     func poll() async {
         guard scenePhase == .active else {
             return
         }
         await refresh()
         while !Task.isCancelled {
-            try? await Task.sleep(for: SupportChatMetric.pollInterval)
+            try? await Task.sleep(for: SupportChatMetric.pollInterval(lastActivity: lastActivity, failed: pollFailed))
             // 正在送的時候這一輪先不撈，免得同一則在畫面上出現兩次
             if !Task.isCancelled, !thread.isSending {
                 await refresh()
@@ -278,8 +283,14 @@ private extension SupportChatView {
                 ticketNo = ticket.ticketNo
             }
             now = Date()
+            if !page.messages.isEmpty {
+                lastActivity = now
+            }
             phase = .ready
-            notice = nil
+            if pollFailed {
+                notice = nil
+            }
+            pollFailed = false
         } catch {
             let failure = SupportChatError.wrap(error)
             guard failure != .cancelled else {
@@ -287,9 +298,10 @@ private extension SupportChatView {
             }
             if thread.isEmpty, phase != .ready {
                 phase = .failed(failure.userMessage)
-            } else {
+            } else if !pollFailed {
                 show(failure.userMessage)
             }
+            pollFailed = true
         }
     }
 
@@ -304,6 +316,7 @@ private extension SupportChatView {
         draft = ""
         attachment = nil
         now = Date()
+        lastActivity = now
         Task {
             await deliver(item)
         }
@@ -323,6 +336,7 @@ private extension SupportChatView {
                 SupportChatImageCache.store(preview, for: path)
             }
             thread.markSent(clientID: item.clientID, as: message)
+            notice = nil
         } catch {
             thread.markFailed(clientID: item.clientID)
             let failure = SupportChatError.wrap(error)

@@ -57,6 +57,8 @@ enum SupportChatMetric {
     static let tailRadius: CGFloat = 4
     /// 輸入框的圓角
     static let fieldRadius: CGFloat = 20
+    /// 圖示跟著字級放大到這一級為止：外框大小固定，再大會超出圓框
+    static let iconTypeCap = DynamicTypeSize.accessibility1
     /// 第一次打開那頁的圓形圖示
     static let emptyIcon: CGFloat = 64
     /// 輸入列上要送出的圖的預覽
@@ -66,8 +68,16 @@ enum SupportChatMetric {
     static let thumbHeight: CGFloat = 240
     /// 輸入框最多長到幾行，再多就在框裡捲
     static let fieldLines = 5
-    /// 對話頁開著時多久撈一次新訊息
-    static let pollInterval = Duration.seconds(20)
+    /// 清單頁開著時多久重撈一次
+    static let listPollInterval = Duration.seconds(10)
+    /// 對話頁開著時隔多久撈下一次：剛有動靜 3 秒，安靜超過 5 分鐘 10 秒，上一次沒撈到 15 秒
+    static func pollInterval(lastActivity: Date, failed: Bool) -> Duration {
+        if failed {
+            return .seconds(15)
+        }
+        return .seconds(Date().timeIntervalSince(lastActivity) < 300 ? 3 : 10)
+    }
+
     /// 輸入框拿到焦點後等鍵盤升完再捲到底
     static let keyboardDelay = Duration.milliseconds(300)
     /// 捲到底、提示出現的動畫（寫明秒數，不用預設的 0.5 秒）
