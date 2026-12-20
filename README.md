@@ -215,7 +215,7 @@ xcrun xcresulttool export attachments --path TestResults.xcresult --output-path 
 
 兩個 workflow 都在 GitHub Actions 的 macOS runner 上跑，用最新的正式版 Xcode，先 `xcodegen generate` 再編。
 
-- `.github/workflows/ios-check.yml`，Actions 裡叫「編譯檢查（分支）」：push 到檔案裡列的開發分支（目前是 round14-edit-audio、uiux-revamp、round14-combined、redesign-1212、redesign-1213、game-ux-1220），或在 Actions 頁手動跑。編模擬器版和真機版 Release，在模擬器跑單元測試和畫面截圖測試，截圖上傳成 artifact `screenshots`，編譯紀錄是 `build-logs`。Swift 警告只要有一條就算失敗。不簽章、不上傳。
+- `.github/workflows/ios-check.yml`，Actions 裡叫「編譯檢查（分支）」：push 到檔案裡列的開發分支（目前是 round14-edit-audio、uiux-revamp、round14-combined、redesign-1212、redesign-1213、game-ux-1220、support-ai-notice），或在 Actions 頁手動跑。編模擬器版和真機版 Release，在模擬器跑單元測試和畫面截圖測試，截圖上傳成 artifact `screenshots`，編譯紀錄是 `build-logs`。Swift 警告只要有一條就算失敗。不簽章、不上傳。
 - `.github/workflows/ios.yml`，Actions 裡叫「iOS」：push 到 `main`、在 Actions 頁手動跑，或任何分支 push 時最新那筆 commit 訊息含 `[testflight]`，才會跑。先不簽章編一次，再用 App Store Connect API 金鑰自動簽章、封存，上傳到 TestFlight。
 
 發 TestFlight 的步驟：
