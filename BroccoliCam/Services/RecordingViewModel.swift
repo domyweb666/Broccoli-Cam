@@ -101,6 +101,8 @@ final class RecordingViewModel: ObservableObject {
         }
     }
     @Published private(set) var elapsed: TimeInterval = 0
+    /// 停錄打勾：使用者按停，錄影鍵變綠底白勾，檔案存好再留一下（StopMark）。
+    @Published private(set) var stopMark = StopMark()
     /// 錄前檢查找到問題時的小卡。按「照樣錄」或「我改一下」就收掉。
     @Published private(set) var precheck: PrecheckCard?
     /// 這一條錄影中跟讀跟丟了（辨識一直對不上或開不起來，提詞已改回固定速度）。跟讀鈕換成外框樣子，點一下重跟。
@@ -133,6 +135,8 @@ final class RecordingViewModel: ObservableObject {
     }
     @Published private(set) var currentIndex = 0
     @Published private(set) var takes: [Int: SegmentTake] = [:]
+    /// 剛按了留用的是哪一段，分段列那一顆珠子亮一下。只有按留用才設，重開 App 放回段落時不亮。
+    @Published private(set) var keptPulse: KeptPulse?
     /// 剛錄完、還沒決定留用或重錄的那一段。
     @Published private(set) var pending: SegmentTake? {
         didSet {
@@ -968,6 +972,7 @@ final class RecordingViewModel: ObservableObject {
         }
         switch phase {
         case .idle:
+            stopMark.clear()
             lockedAngle = deviceAngle
             // 分段錄影：每一段的擺法要一樣，不然接起來會有一段是倒的。
             if isSegmented, !takes.isEmpty, let first = takesLandscape, first != (lockedAngle != 0) {
@@ -990,7 +995,7 @@ final class RecordingViewModel: ObservableObject {
         case .countdown:
             cancelCountdown()
         case .recording:
-            stopRecording()
+            stopRecording(byUser: true)
         case .starting, .finishing:
             break
         }
@@ -1047,7 +1052,7 @@ final class RecordingViewModel: ObservableObject {
         case .countdown:
             cancelCountdown()
         case .recording, .starting:
-            stopRecording()
+            stopRecording(byUser: false)
         case .idle, .finishing:
             break
         }
@@ -1071,6 +1076,7 @@ final class RecordingViewModel: ObservableObject {
             replacedID = trashSession(part)
         }
         takes[index] = take
+        keptPulse = KeptPulse(index: index, serial: (keptPulse?.serial ?? 0) + 1)
         takesLandscape = lockedAngle != 0
         pending = nil
         prompter.reset()
@@ -1556,6 +1562,7 @@ final class RecordingViewModel: ObservableObject {
     // MARK: - 錄影
 
     private func beginRecording() {
+        stopMark.clear()
         phase = .starting
         elapsed = 0
         // 先記下要寫哪個檔、是哪一段，存好了相機才開錄。錄到一半被滑掉，下次才找得回來。
@@ -1581,7 +1588,9 @@ final class RecordingViewModel: ObservableObject {
         }
     }
 
-    private func stopRecording() {
+    /// byUser：使用者自己按停的才打勾，進背景、來電不算。
+    private func stopRecording(byUser: Bool) {
+        stopMark.stopped(byUser: byUser)
         phase = .finishing
         prompter.pause()
         camera?.stopRecording()
@@ -1675,6 +1684,7 @@ final class RecordingViewModel: ObservableObject {
         }
         activeFile = nil
         phase = .idle
+        markSaved(damaged: damaged)
         recordings.removeAll { $0.file == url.lastPathComponent }
         AchievementStore.shared.recordTake(url)
         var notes: [String] = []
@@ -1692,6 +1702,15 @@ final class RecordingViewModel: ObservableObject {
                                notice: notice, firstSound: firstSound, lastSound: lastSound))
             // 跟隨會從目前讀到的位置開始，下一次重錄要從頭。
             prompter.reset()
+        }
+    }
+
+    /// 檔案收好了：好好錄完的，勾再留一下才收掉；受損的馬上收。
+    private func markSaved(damaged: Bool) {
+        guard stopMark.finished(damaged: damaged) else { return }
+        let run = stopMark.run
+        DispatchQueue.main.asyncAfter(deadline: .now() + StopMark.hold) { [weak self] in
+            self?.stopMark.expire(run: run)
         }
     }
 
@@ -1981,6 +2000,7 @@ final class RecordingViewModel: ObservableObject {
     private func recordingFailed(_ url: URL, _ reason: String) {
         if url.lastPathComponent == activeFile {
             activeFile = nil
+            stopMark.clear()
             phase = .idle
             recordingError = reason
         }

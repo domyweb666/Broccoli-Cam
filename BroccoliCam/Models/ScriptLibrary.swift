@@ -498,8 +498,21 @@ enum ScriptTextFile {
 extension ScriptLibrary {
     /// 測試用（只在模擬器版）：啟動參數 -debugDemoScript time（講時間的那篇）或 outline（同一篇的提綱，行首「・」），
     /// 就把那篇放到最上面、設成使用中；同標題的已經有了就換成它。給商店截圖擺稿子用。
+    /// 再加 -debugDemoSegments YES：段落之間的空行換成分段線、打開分段錄影，給分段列的截圖用。
+    /// 這兩樣只改記憶體裡的，不存檔，下一個測試打開時還是原本的稿子和設定。
     fileprivate func useDemoScript() {
         guard let demo = DemoProject.script(named: UserDefaults.standard.string(forKey: "debugDemoScript")) else { return }
+        if UserDefaults.standard.bool(forKey: "debugDemoSegments") {
+            let mark: String = "\n" + ScriptSegments.dividerText + "\n"
+            let item = ScriptItem(title: demo.title, body: demo.body.replacingOccurrences(of: "\n\n", with: mark))
+            items.insert(item, at: 0)
+            activeID = item.id
+            syncScript()
+            settings.segmentedRecording = true
+            // 上面那行會存起來，拿掉，只留這一次。
+            UserDefaults.standard.removeObject(forKey: "segmentedRecording")
+            return
+        }
         if let index = items.firstIndex(where: { $0.title == demo.title }) {
             items[index].body = demo.body
             activeID = items[index].id

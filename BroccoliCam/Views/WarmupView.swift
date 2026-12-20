@@ -75,6 +75,8 @@ struct WarmupLayer: View {
     let onSkip: () -> Void
     let onRecord: () -> Void
     let onClose: () -> Void
+    /// 四步都做完，到「暖好了」那一頁：聆聽者點一次頭。開著「減少動態效果」就不叫。
+    let onDone: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -107,6 +109,9 @@ struct WarmupLayer: View {
             topBar
         }
         .accessibilityAddTraits(.isModal)
+        .onChange(of: model.isDone) { _, done in
+            if done && !reduceMotion { onDone() }
+        }
     }
 
     private var topBar: some View {
