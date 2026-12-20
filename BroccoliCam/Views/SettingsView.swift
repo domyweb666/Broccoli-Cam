@@ -7,6 +7,8 @@ struct SettingsView: View {
     @ObservedObject private var achievements = AchievementStore.shared
     @EnvironmentObject private var camera: CameraService
     @Environment(\.dismiss) private var dismiss
+    /// 多米回了幾則還沒讀，所有回報加起來（App 回到前景時問官網、清單頁撈到時加總，SupportChatUnread 存的）
+    @AppStorage(SupportChatSetup.unreadKey) private var supportUnread = 0
     /// 主畫面有錄好、還沒接起來的段落。
     var hasTakes = false
     /// 要打開「上次沒存的影片」清單（設定頁先收起來，主畫面再打開）。nil 就不列這一項。
@@ -71,7 +73,35 @@ struct SettingsView: View {
             recordingSection
             micSection
             subtitleSection
+            supportSection
             advancedSection
+        }
+    }
+
+    /// 支援對話：寫意見、附截圖給多米，回覆出現在同一頁。花椰菜相機原本沒有回饋入口，放在進階前面。
+    /// 點進去是「我的回報」清單，再點一張（或「回報新問題」）才是對話頁。這款沒有自畫的分頁列，不用藏
+    @ViewBuilder
+    private var supportSection: some View {
+        if let chat = SupportChatSetup.config {
+            Section {
+                NavigationLink {
+                    SupportChatListView(config: chat, style: SupportChatSetup.style)
+                } label: {
+                    HStack {
+                        Label(SupportChatText.title, systemImage: "bubble.left")
+                        Spacer()
+                        if supportUnread > 0 {
+                            Text(SupportChatText.unreadBadge(supportUnread))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+            } header: {
+                Text("支援")
+            } footer: {
+                Text(SupportChatText.settingsFooter)
+            }
         }
     }
 

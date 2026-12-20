@@ -1,0 +1,148 @@
+import SwiftUI
+
+// 支援對話：使用者在 app 裡寫意見、附截圖給多米，多米在官網後台回覆，回覆出現在同一頁。
+// 這個資料夾自成一包，不用 app 自己的型別：app 代號、官網網址、顏色、字型都由外面傳進來。
+// 搬到別款 app 的做法見同一層的 README.md；API 契約在官網 repo 的 docs/支援對話-API.md
+
+/// 每款 app 一份：官網白名單裡的 app 代號、官網網址、app 顯示名
+struct SupportChatConfig: Sendable {
+    /// 官網白名單裡的 app 代號，例如 doujian
+    let appSlug: String
+    /// 官網網址，例如 https://domyweb.org（結尾不帶斜線）
+    let baseURL: URL
+    /// app 顯示名，例如 豆鍵
+    let appName: String
+}
+
+/// 畫面用的顏色和字型，由 app 從自己的設計代號傳進來；這包不寫死色碼和字級
+struct SupportChatStyle {
+    let canvas: Color
+    let surface: Color
+    let surfaceMuted: Color
+    let separator: Color
+    let fieldBorder: Color
+    let accent: Color
+    let onAccent: Color
+    let textPrimary: Color
+    let textSecondary: Color
+    let textDisabled: Color
+    let destructive: Color
+    /// 第一次打開那頁的標題、清單頁沒有回報時的標題
+    let titleFont: Font
+    /// 訊息、輸入框
+    let bodyFont: Font
+    /// 時間、日期、「多米」、狀態小字
+    let footnoteFont: Font
+}
+
+/// 這包自己的間距與尺寸。數值都落在全家的刻度（4／8／12／16／24／32／48）上，觸控目標 44
+enum SupportChatMetric {
+    static let touch: CGFloat = 44
+    static let gapXS: CGFloat = 4
+    static let gapS: CGFloat = 8
+    static let gapM: CGFloat = 12
+    static let gapL: CGFloat = 16
+    static let gapXL: CGFloat = 24
+    static let gapXXL: CGFloat = 32
+    /// 泡泡離另一邊至少留這麼寬，一眼看得出是誰說的
+    static let bubbleInset: CGFloat = 48
+    /// 清單頁的卡片、「回報新問題」按鈕的圓角
+    static let cardRadius: CGFloat = 14
+    /// 「回報新問題」按鈕的高度
+    static let primaryHeight: CGFloat = 52
+    /// 「1 則新回覆」小標籤的高度
+    static let pillHeight: CGFloat = 24
+    /// 泡泡、縮圖的圓角；靠說話那一側的下角收小
+    static let radius: CGFloat = 16
+    static let tailRadius: CGFloat = 4
+    /// 輸入框的圓角
+    static let fieldRadius: CGFloat = 20
+    /// 圖示跟著字級放大到這一級為止：外框大小固定，再大會超出圓框
+    static let iconTypeCap = DynamicTypeSize.accessibility1
+    /// 第一次打開那頁的圓形圖示
+    static let emptyIcon: CGFloat = 64
+    /// 輸入列上要送出的圖的預覽
+    static let previewSide: CGFloat = 64
+    /// 訊息裡的縮圖最大寬高
+    static let thumbWidth: CGFloat = 200
+    static let thumbHeight: CGFloat = 240
+    /// 輸入框最多長到幾行，再多就在框裡捲
+    static let fieldLines = 5
+    /// 清單頁開著時多久重撈一次
+    static let listPollInterval = Duration.seconds(10)
+    /// 對話頁開著時隔多久撈下一次：剛有動靜 3 秒，安靜超過 5 分鐘 10 秒，上一次沒撈到 15 秒
+    static func pollInterval(lastActivity: Date, failed: Bool) -> Duration {
+        if failed {
+            return .seconds(15)
+        }
+        return .seconds(Date().timeIntervalSince(lastActivity) < 300 ? 3 : 10)
+    }
+
+    /// 輸入框拿到焦點後等鍵盤升完再捲到底
+    static let keyboardDelay = Duration.milliseconds(300)
+    /// 捲到底、提示出現的動畫（寫明秒數，不用預設的 0.5 秒）
+    static let motion = Animation.smooth(duration: 0.25)
+}
+
+/// 這包畫面上的字
+enum SupportChatText {
+    static let title = "支援對話"
+    static let emptyTitle = "有話直接跟多米說"
+    static let emptyBody = "哪裡壞了、哪裡看不懂、想要什麼功能，寫在這裡就好。"
+        + "多米會親自看，回覆也會出現在這一頁。"
+    static let emptyNote = "送出時會附上 app 版本、iOS 版本和機型，方便找問題。"
+        + "不用留名字，也不用留信箱。"
+    static let placeholder = "寫下你的想法"
+    static let replier = "多米"
+    static let sending = "傳送中"
+    static let sent = "已送出"
+    static let failed = "沒送出去，點一下重試"
+    static let attach = "附上截圖"
+    static let removeAttachment = "拿掉這張圖"
+    static let attachmentPreview = "要附上的截圖"
+    static let send = "傳送"
+    static let close = "關閉"
+    static let retryLoad = "再試一次"
+    static let image = "截圖"
+    static let openImageHint = "放大來看"
+    static let imageFailed = "圖片讀不出來，點一下再試"
+    static let pickFailed = "這張圖讀不進來，換一張試試。"
+    static let tooLong = "超過 4000 字了，分成兩則傳。"
+    static let dismissNotice = "點一下收起"
+    static let settingsFooter = "多米回覆之後，下次打開 app 這一列會亮起來。"
+
+    // 「我的回報」清單頁
+    static let newTicket = "回報新問題"
+    static let sectionOpen = "處理中"
+    static let sectionResolved = "已處理"
+    static let waitingReply = "等多米回覆"
+    static let answered = "多米回覆了"
+    static let resolvedHint = "點進去還能接著寫"
+    static let listFooter = "不同的問題分開寫，多米比較好追。同一件事想補充，點進原本那一則接著寫就好。"
+    static let listEmptyBody = "哪裡壞了、哪裡看不懂、想要什麼功能，按上面的「回報新問題」寫給多米。"
+        + "多米會親自看，回覆會出現在這裡。"
+    /// 文字最多幾個字（官網的上限）
+    static let maxLength = 4000
+
+    static func unreadBadge(_ count: Int) -> String {
+        "\(count) 則新回覆"
+    }
+
+    /// 清單每列、對話頁標題前面的編號
+    static func ticketNumber(_ number: Int) -> String {
+        "#\(number)"
+    }
+
+    /// 對話頁標題：已經有編號的是「回報 #2」，還沒送出第一則的是「回報新問題」
+    static func ticketTitle(_ number: Int?) -> String {
+        guard let number else {
+            return newTicket
+        }
+        return "回報 " + ticketNumber(number)
+    }
+
+    /// 給語音朗讀的泡泡內容
+    static func spoken(_ text: String, mine: Bool) -> String {
+        (mine ? "你說：" : "\(replier)說：") + text
+    }
+}
