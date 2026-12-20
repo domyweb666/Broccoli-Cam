@@ -6,7 +6,7 @@ struct UpdateNoticeHost: ViewModifier {
     let style: UpdateNoticeStyle
     let canShow: Bool
     /// 新功能頁蓋滿首頁時給 true、收掉給 false。首頁拿來停掉音量鍵、藍牙鍵這些看不到的操作；上方的小卡不算
-    let onCover: (Bool) -> Void
+    var onCover: (Bool) -> Void = { _ in }
 
     private var item: UpdateNoticeItem? {
         canShow ? center.waiting : nil

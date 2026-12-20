@@ -52,7 +52,7 @@ App Store 審查時跑的也是 sandbox，審查員看得到這一區。
    - `UpdateNoticeStyle` 的顏色和字型。
 3. 複製 `App/WhatsNew.swift`，把內容清空。
 4. App 啟動時呼叫 `center.launch()`，它馬上回來，不擋畫面。單元測試和 UI 測試時不要呼叫，免得連網。
-5. 首頁最外層掛 `UpdateNoticeHost(center:style:canShow:)`，`canShow` 只在首頁沒事的時候給 `true`。
+5. 首頁最外層掛 `UpdateNoticeHost(center:style:canShow:onCover:)`，`canShow` 只在首頁沒事的時候給 `true`。首頁有實體鍵、藍牙鍵這類看不到的操作時才要傳 `onCover`，新功能頁蓋滿畫面時把它們停掉。
 6. 設定頁放 `UpdateNoticeToggleRow(center:)`，Form 最下面放 `UpdateNoticeTestSection(center:)`，最外層掛 `UpdateNoticeTestHost(center:style:)`。
 7. `PrivacyInfo.xcprivacy` 要有 UserDefaults 的 `CA92.1`。隱私權政策如果寫了「不連網」，要補上這一項。
 8. 用 XcodeGen 的話，在 `project.yml` 把 `UpdateNotice/README.md` 排除，不然會被當成資源放進 app。
