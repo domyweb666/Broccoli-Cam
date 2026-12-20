@@ -79,10 +79,12 @@ enum UpdateNoticeSetup {
 extension View {
     /// 掛在主畫面（RecordingView）的最外層。canShow 只在首頁安靜時給 true：
     /// 沒在錄影、倒數、暖身，也沒有完成頁或任何彈出頁打開。
-    /// 變成 true 時有等著的就顯示；變成 false 馬上收掉，沒看完的下次變 true 再顯示
+    /// 變成 true 時有等著的就顯示；變成 false 馬上收掉，沒看完的下次變 true 再顯示。
+    /// onCover：新功能頁蓋滿畫面時給 true，收掉給 false。不要拿它去算 canShow，頁面會自己把自己收掉
     @MainActor
-    func updateNotice(canShow: Bool) -> some View {
-        modifier(UpdateNoticeHost(center: UpdateNoticeSetup.center, style: UpdateNoticeSetup.style, canShow: canShow))
+    func updateNotice(canShow: Bool, onCover: @escaping (Bool) -> Void) -> some View {
+        modifier(UpdateNoticeHost(center: UpdateNoticeSetup.center, style: UpdateNoticeSetup.style,
+                                  canShow: canShow, onCover: onCover))
     }
 
     /// 掛在設定頁的最外層，測試開關叫出來的提示直接蓋在設定頁上

@@ -5,15 +5,32 @@ struct UpdateNoticeHost: ViewModifier {
     @ObservedObject var center: UpdateNoticeCenter
     let style: UpdateNoticeStyle
     let canShow: Bool
+    /// 新功能頁蓋滿首頁時給 true、收掉給 false。首頁拿來停掉音量鍵、藍牙鍵這些看不到的操作；上方的小卡不算
+    let onCover: (Bool) -> Void
+
+    private var item: UpdateNoticeItem? {
+        canShow ? center.waiting : nil
+    }
+
+    private var isCovering: Bool {
+        if case .whatsNew = item {
+            return true
+        }
+        return false
+    }
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .top) {
-            UpdateNoticeLayer(item: canShow ? center.waiting : nil,
-                              appName: center.logic.config.appName,
-                              style: style,
-                              isAnimated: canShow,
-                              onFinish: { center.finish($0) })
-        }
+        content
+            .overlay(alignment: .top) {
+                UpdateNoticeLayer(item: item,
+                                  appName: center.logic.config.appName,
+                                  style: style,
+                                  isAnimated: canShow,
+                                  onFinish: { center.finish($0) })
+            }
+            .onChange(of: isCovering, initial: true) { _, covering in
+                onCover(covering)
+            }
     }
 }
 

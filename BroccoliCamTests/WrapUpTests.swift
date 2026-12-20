@@ -128,6 +128,11 @@ final class WrapUpTests: XCTestCase {
         XCTAssertEqual(facts.items, [.takes, .patched])
         XCTAssertEqual(facts.value(.patched), "3 句")
         XCTAssertEqual(made.patchedLineIDs([snapshot]), Set(missing.map(\.id)))
+        // 校對頁把補錄的句子併進前一句，對不到自己的句子了，還是算救回一句。
+        let patchedIDs = Set(missing.map(\.id))
+        var merged = made
+        merged.lines.removeAll { patchedIDs.contains($0.id) }
+        XCTAssertEqual(WrapUp(takes: 1, project: merged, sound: nil).value(.patched), "1 句")
 
         let last = try XCTUnwrap(made.lines.first { $0.id == missing[2].id })
         made.cuts = [CaptionCut(start: last.start, end: last.end, reason: .manual, lineID: last.id)]

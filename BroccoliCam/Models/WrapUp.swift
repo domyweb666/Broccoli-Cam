@@ -44,9 +44,21 @@ struct WrapUp: Equatable {
         removed = hasCuts ? summary.removed : 0
         let gone: Set<UUID> = project.cutLineIDs
         patched = project.patches.reduce(0) { total, patch in
-            total + project.patchedLines(of: patch).filter { !gone.contains($0.id) }.count
+            let lines: [CaptionLine] = project.patchedLines(of: patch)
+            // 校對頁把補錄那句併進前一句之後，對不到自己的句子：那一段沒有整段剪掉就算一句。
+            if lines.isEmpty { return total + (Self.isGone(patch, in: project) ? 0 : 1) }
+            return total + lines.filter { !gone.contains($0.id) }.count
         }
         pending = ExportPlan.captionsBlocked(project) ? ExportPlan.pendingCount(project) : 0
+    }
+
+    /// 補錄那一段整段都被剪掉了。
+    private static func isGone(_ patch: CaptionPatch, in project: CaptionProject) -> Bool {
+        let timeline: EditTimeline = project.editTimeline
+        guard !timeline.isIdentity else { return false }
+        let slack: Double = 1 / EditTimeline.timescale
+        let end: Double = patch.time + patch.length
+        return timeline.removed.contains { $0.start <= patch.time + slack && end <= $0.end + slack }
     }
 
     /// 要列的幾列，照順序。

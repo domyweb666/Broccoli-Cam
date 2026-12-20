@@ -41,6 +41,8 @@ struct RecordingView: View {
     @State private var overlayHeight: CGFloat = 0
     /// 錄前暖身正在跑（按了「暖身」才有）。
     @State private var warmup: WarmupModel?
+    /// 更新後的「新功能」頁蓋滿畫面。這時音量鍵、藍牙鍵都不算數；不能放進 remoteActive，isQuiet 也看它，頁面會自己收掉。
+    @State private var noticeCovers = false
 
     private enum AfterSheet {
         case open(String)
@@ -53,7 +55,10 @@ struct RecordingView: View {
         presented
             .statusBarHidden(true)
             .persistentSystemOverlays(.hidden)
-            .updateNotice(canShow: isQuiet)
+            .updateNotice(canShow: isQuiet) { covering in
+                noticeCovers = covering
+                updateHardwareEnabled()
+            }
     }
 
     /// 主畫面安靜、沒有東西蓋著，可以出更新提示。條件照 startWarmup，再加各種視窗和面板。
@@ -760,7 +765,7 @@ struct RecordingView: View {
 
     /// 藍牙踏板、翻頁器。有東西蓋在主畫面上的時候放掉，才不會搶走打字。
     private var remoteCatcher: some View {
-        RemoteKeyCatcher(isActive: remoteActive) { key in
+        RemoteKeyCatcher(isActive: remoteActive && !noticeCovers) { key in
             guard let action = settings.remoteBindings.action(for: key) else { return }
             viewModel.perform(action)
         }
@@ -1226,7 +1231,8 @@ struct RecordingView: View {
     }
 
     private func updateHardwareEnabled() {
-        viewModel.hardwareEnabled = !(showScript || showSettings || libraryPage != nil || showModes || showUnsaved || adjusting)
+        viewModel.hardwareEnabled = !(showScript || showSettings || libraryPage != nil || showModes || showUnsaved || adjusting
+            || noticeCovers)
     }
 
     /// 有稿子要唸、又開著語音跟隨，先把辨識權限問完，不要等按了錄影才跳出來。
