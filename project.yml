@@ -22,6 +22,8 @@ targets:
           - PrivacyInfo.xcprivacy
           # 支援對話那一包的說明檔不放進 App
           - "App/SupportChat/README.md"
+          # 更新提示那一包的也是
+          - "App/UpdateNotice/README.md"
       # 隱私清單（App Store 要的 PrivacyInfo.xcprivacy）：明寫成資源，複製到 App 的最外層，
       # 不靠 XcodeGen 認副檔名。用到要寫理由的 API 有增減，記得改這個檔。
       - path: BroccoliCam/PrivacyInfo.xcprivacy

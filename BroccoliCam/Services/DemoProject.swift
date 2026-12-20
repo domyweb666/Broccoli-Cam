@@ -12,7 +12,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、patches、misses、resume。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、patches、misses、resume、updateNotice。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -556,6 +556,7 @@ private final class CreatorFrames {
 /// achievements 先記幾次錄影、剪一剪、字幕、一鍵整理、補錄、匯出再開成就頁（6 張貼紙），
 /// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
 /// patch 直接開補錄畫面（整篇漏講的長稿），patches 是一次補三處（-debugPatchCount 改處數），misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
+/// updateNotice 是更新提示在首頁的樣子（UpdateNoticeDemoView），App Store 的回應是假的，不連網。
 struct DemoProjectView: View {
     let mode: String
     @State private var projectID: UUID?
@@ -575,6 +576,8 @@ struct DemoProjectView: View {
             Color.black.ignoresSafeArea()
             if mode == "home" || (mode == "resume" && screenReady) {
                 RecordingView()
+            } else if mode == "updateNotice" {
+                UpdateNoticeDemoView()
             } else if mode == "patch" {
                 PatchRecorderView(targets: [longPatch]) { _ in }
             } else if mode == "patches" {
@@ -619,7 +622,7 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard mode != "home", !["patch", "patches", "misses"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
+            guard mode != "home", !["patch", "patches", "misses", "updateNotice"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
             do {
                 if mode == "materials" {
                     let made = try await DemoProject.makeFinish()
@@ -650,6 +653,55 @@ struct DemoProjectView: View {
                 problem = error.localizedDescription
             }
         }
+    }
+}
+
+/// 更新提示的示範：假裝剛從 1.1 更新到 1.2，App Store 上已經有 1.3.0，所以新功能頁和新版本卡片都在等。
+/// 下面那顆按鈕切換首頁能不能跳提示（一打開是不能），測試看它會不會馬上收掉、之後再出現。紀錄存在自己的地方，每次重來。
+private struct UpdateNoticeDemoView: View {
+    @StateObject private var center = UpdateNoticeDemoView.makeCenter()
+    @State private var canShow = false
+
+    var body: some View {
+        VStack {
+            Spacer()
+            Button(canShow ? "假裝開始錄影" : "假裝回到首頁") {
+                canShow.toggle()
+            }
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(UpdateNoticeHost(center: center, style: UpdateNoticeSetup.style, canShow: canShow))
+        .task {
+            center.launch()
+        }
+    }
+
+    @MainActor
+    private static func makeCenter() -> UpdateNoticeCenter {
+        let suite = "updateNoticeDemo"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defaults.removePersistentDomain(forName: suite)
+        let records = UpdateNoticeRecords(defaults: defaults, prefix: "demo")
+        records.lastOpenedVersion = "1.1"
+        let config = UpdateNoticeConfig(
+            bundleID: "org.domyweb.broccolicam",
+            country: "tw",
+            appName: "花椰菜相機",
+            keyPrefix: "demo",
+            currentVersion: "1.2",
+            whatsNew: ["1.2": [
+                "分段錄影可以先看剛錄好的那一段，再決定要不要重錄。",
+                "字幕可以直接在影片上拖位置。",
+                "錄前檢查會提醒你臉太暗。"
+            ]],
+            isExistingUser: { true }
+        )
+        let answer = #"{"resultCount":1,"results":[{"version":"1.3.0","trackId":123}]}"#
+        return UpdateNoticeCenter(logic: UpdateNoticeLogic(config: config, records: records,
+                                                           load: { _ in Data(answer.utf8) }))
     }
 }
 #endif

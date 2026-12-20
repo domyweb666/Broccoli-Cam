@@ -9,6 +9,8 @@ struct BroccoliCamApp: App {
     /// ScriptLibrary 要跟畫面用同一個 SettingsStore，而且讀檔時就會寫回 script，
     /// 所以兩個都在這裡先建好，不等到畫面更新時才建。
     init() {
+        // 以前有沒有用過，要在下面兩個寫進任何東西之前先看好（更新提示判斷是不是舊使用者）。
+        _ = UpdateNoticeSetup.usedBefore
         let settings = SettingsStore()
         let library = ScriptLibrary(settings: settings)
         _settings = StateObject(wrappedValue: settings)
@@ -66,8 +68,9 @@ struct RootView: View {
                 library.flush()
             }
         }
-        // App 打開時問一次支援對話有沒有新回覆
+        // App 打開時看有沒有新版本（在背景查，馬上回來），再問一次支援對話有沒有新回覆
         .task {
+            UpdateNoticeSetup.launch()
             await SupportChatSetup.refreshUnread()
         }
     }
