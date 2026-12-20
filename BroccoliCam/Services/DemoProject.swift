@@ -12,7 +12,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、patches、misses、resume、updateNotice。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、patches、misses、resume、updateNotice、support。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -578,6 +578,8 @@ struct DemoProjectView: View {
                 RecordingView()
             } else if mode == "updateNotice" {
                 UpdateNoticeDemoView()
+            } else if mode == "support" {
+                SupportChatDemoView()
             } else if mode == "patch" {
                 PatchRecorderView(targets: [longPatch]) { _ in }
             } else if mode == "patches" {
@@ -622,7 +624,7 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard mode != "home", !["patch", "patches", "misses", "updateNotice"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
+            guard mode != "home", !["patch", "patches", "misses", "updateNotice", "support"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
             do {
                 if mode == "materials" {
                     let made = try await DemoProject.makeFinish()
@@ -652,6 +654,29 @@ struct DemoProjectView: View {
             } catch {
                 problem = error.localizedDescription
             }
+        }
+    }
+}
+
+/// 支援對話的示範：「回報新問題」的空對話頁，還沒同意過說明。
+/// 網址是保留給測試的 .invalid，一定連不到；app 代號也用自己的，就算按了同意也不會送到官網。
+private struct SupportChatDemoView: View {
+    @State private var config = SupportChatDemoView.makeConfig()
+
+    var body: some View {
+        if let config {
+            NavigationStack {
+                SupportChatView(config: config, style: SupportChatSetup.style)
+            }
+        }
+    }
+
+    /// 每次打開都從沒同意過開始。
+    private static func makeConfig() -> SupportChatConfig? {
+        let slug = "support-demo"
+        UserDefaults.standard.removeObject(forKey: SupportChatConsent.storageKey(appSlug: slug))
+        return URL(string: "https://support-demo.invalid").map {
+            SupportChatConfig(appSlug: slug, baseURL: $0, appName: "花椰菜相機")
         }
     }
 }
