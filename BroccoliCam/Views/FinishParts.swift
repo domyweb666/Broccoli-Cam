@@ -12,8 +12,14 @@ struct FinishPreview: View {
     @ObservedObject var clock: CaptionClock
     let isLandscape: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func size(isLandscape: Bool) -> CGSize {
+        isLandscape ? CGSize(width: 320, height: 180) : CGSize(width: 180, height: 320)
+    }
+
     var body: some View {
-        let size: CGSize = isLandscape ? CGSize(width: 320, height: 180) : CGSize(width: 180, height: 320)
+        let size: CGSize = Self.size(isLandscape: isLandscape)
         ZStack(alignment: .bottom) {
             CutPlayerSurface(player: model.player)
             if !model.isPlaying {
@@ -36,6 +42,12 @@ struct FinishPreview: View {
         .accessibilityLabel(model.isPlaying ? "暫停" : "播放")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { model.togglePlay() }
+        // 一鍵整理剪掉的地方變成紙片飛走。放在裁圓角外面，才飛得出預覽；不吃點擊。
+        .overlay {
+            if let show = model.tidyShow, !reduceMotion {
+                CutSlipsView(show: show, size: size)
+            }
+        }
         .frame(maxWidth: .infinity)
     }
 

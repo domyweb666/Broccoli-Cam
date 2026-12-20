@@ -12,6 +12,34 @@ struct CaptionPatch: Codable, Equatable {
     var length: Double
     /// 補錄講的那句（稿子寫的）。
     var script: String
+
+    /// 同一筆補錄。時間會被後面插的往後挪，不能拿來比。
+    func isSame(as other: CaptionPatch) -> Bool {
+        lineID == other.lineID && file == other.file
+    }
+}
+
+/// 剛補錄進來的句子，在剪一剪清單裡走到哪一步：補錄畫面還蓋著時先收著，關掉才展開、亮一下，再淡掉。
+struct FreshPatch: Equatable {
+    enum Stage: Equatable {
+        /// 高度是 0，還看不到。
+        case folded
+        /// 展開了，底色亮著、上面寫「剛補錄」。
+        case lit
+        /// 展開了但不亮（系統開了「減少動態效果」）。
+        case plain
+    }
+
+    /// 補錄畫面最多等幾秒。收到關掉的通知就不等了。
+    static let wait: Double = 2
+    /// 亮多久。
+    static let hold: Double = 2.5
+
+    let ids: Set<UUID>
+    var stage: Stage
+
+    func isFolded(_ id: UUID) -> Bool { stage == .folded && ids.contains(id) }
+    func isLit(_ id: UUID) -> Bool { stage == .lit && ids.contains(id) }
 }
 
 /// 補錄之前的專案，「復原」退回這一份。只記補錄會動到的欄位，其他（樣式、聲音、要不要字幕）不動。
@@ -189,6 +217,30 @@ extension CaptionProject {
             let mine: String = Self.patchKey(patch.script)
             return !mine.isEmpty && (mine.contains(key) || key.contains(mine))
         }
+    }
+
+    /// 補錄那一段講的是哪幾句，照時間排：併成一句的是一句，太長又分回去的是好幾句。
+    /// 切點挪過的時候，後一句可能有一點點落進這段的尾巴，所以連字也要對得上才算。
+    func patchedLines(of patch: CaptionPatch) -> [CaptionLine] {
+        let slack: Double = 0.001
+        let said: String = Self.patchKey(patch.script)
+        return lines.filter { line in
+            if line.id == patch.lineID { return true }
+            guard line.status != .missing, line.start >= patch.time - slack,
+                  line.start < patch.time + patch.length else { return false }
+            let mine: String = Self.patchKey(line.scriptText ?? line.text)
+            return !mine.isEmpty && said.contains(mine)
+        }
+        .sorted { $0.start < $1.start }
+    }
+
+    /// 這次補錄進來的是哪幾句。拿插完之後的補錄紀錄對（哪一句、哪個檔），
+    /// 不用快照裡的時間：同一次在前面又插了別處，那個時間就過時了。
+    func patchedLineIDs(_ snapshots: [PatchSnapshot]) -> Set<UUID> {
+        let mine: [CaptionPatch] = patches.filter { patch in
+            snapshots.contains { $0.patch.isSame(as: patch) }
+        }
+        return Set(mine.flatMap { patchedLines(of: $0) }.map(\.id))
     }
 
     /// 檢查小卡記的是「哪一段影片檔的第幾秒」，換成整支影片的第幾秒。offsets 是每一段在整支影片裡從哪裡開始。

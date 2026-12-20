@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import SwiftUI
 import UIKit
 
 /// 剪一剪清單的一列。留著的句子、剪掉的一段、或被別的剪法整句剪掉的句子。
@@ -55,6 +56,8 @@ final class CutEditorModel: ObservableObject {
     @Published private(set) var playerProblem: String?
     /// 正在準備補錄畫面。
     @Published private(set) var isPreparingPatch = false
+    /// 剛補錄進來的句子，清單裡展開、亮一下。平常是 nil。
+    @Published private(set) var fresh: FreshPatch?
 
     private let store = CaptionStore.shared
     private var video: CaptionVideo?
@@ -64,6 +67,9 @@ final class CutEditorModel: ObservableObject {
     private var loadTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var noteTask: Task<Void, Never>?
+    private var freshTask: Task<Void, Never>?
+    /// 補錄畫面還蓋著。
+    private var isPatchScreenUp = false
     private var recognizeTicket = 0
 
     /// 每一步是改之前的整串剪法。一鍵剪、剪一句、救回、全部救回各算一步。
@@ -157,6 +163,8 @@ final class CutEditorModel: ObservableObject {
         loadTask = nil
         scanTask?.cancel()
         scanTask = nil
+        freshTask?.cancel()
+        fresh = nil
         isScanning = false
         recognizeTicket += 1
         if touched { saveNow(force: true, backup: true) }
@@ -422,7 +430,49 @@ final class CutEditorModel: ObservableObject {
         isPreparingPatch = true
         defer { isPreparingPatch = false }
         player.pause()
-        return await PatchFlow.targets(project: project, groups: groups.map { $0.map(\.id) }, look: look)
+        let targets = await PatchFlow.targets(project: project, groups: groups.map { $0.map(\.id) }, look: look)
+        isPatchScreenUp = !targets.isEmpty
+        return targets
+    }
+
+    /// 補錄畫面關掉了：剛插進來的那句展開。還沒插好的，插好再展開。
+    func patchClosed() {
+        isPatchScreenUp = false
+        if fresh?.stage == .folded { unfoldFresh() }
+    }
+
+    /// 剛補錄的那幾句先收著。補錄畫面還蓋著就等它關掉（最多 2 秒）；已經關了就等清單捲到那裡再展開。
+    private func foldFresh(_ ids: Set<UUID>) {
+        freshTask?.cancel()
+        guard !ids.isEmpty else {
+            fresh = nil
+            return
+        }
+        fresh = FreshPatch(ids: ids, stage: .folded)
+        let wait: Double = isPatchScreenUp ? FreshPatch.wait : 0.1
+        freshTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.unfoldFresh()
+        }
+    }
+
+    /// 展開、亮一下，2.5 秒後淡掉。開了「減少動態效果」就直接出現，不亮。
+    private func unfoldFresh() {
+        guard var next = fresh else { return }
+        freshTask?.cancel()
+        let isPlain: Bool = UIAccessibility.isReduceMotionEnabled
+        next.stage = isPlain ? .plain : .lit
+        withAnimation(isPlain ? nil : .easeOut(duration: 0.35)) {
+            fresh = next
+        }
+        freshTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(FreshPatch.hold * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            withAnimation(isPlain ? nil : .easeOut(duration: 0.5)) {
+                self.fresh = nil
+            }
+        }
     }
 
     /// 補錄好的一段插進影片：放進專案資料夾、切開那一段、後面的句子和剪法往後挪、重開播放器。
@@ -439,6 +489,7 @@ final class CutEditorModel: ObservableObject {
                 undoStack.removeAll()
                 canUndo = false
                 project = made.project
+                foldFresh(made.project.patchedLineIDs(made.snapshots))
                 dirty = true
                 touched = true
                 saveNow(force: true, backup: true)

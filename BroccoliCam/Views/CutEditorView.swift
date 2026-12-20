@@ -99,6 +99,12 @@ struct CutEditorView: View {
         }
     }
 
+    /// 補錄畫面關掉了。
+    private func patchClosed() {
+        model.returnToForeground()
+        model.patchClosed()
+    }
+
     var body: some View {
         lifecycle
             .alert("剪法還沒存成功", isPresented: $askLeave) {
@@ -111,7 +117,7 @@ struct CutEditorView: View {
             .fullScreenCover(isPresented: $previewing) {
                 CutPreviewView(project: model.project)
             }
-            .fullScreenCover(item: $patching, onDismiss: { model.returnToForeground() }) { job in
+            .fullScreenCover(item: $patching, onDismiss: patchClosed) { job in
                 PatchRecorderView(targets: job.targets) { takes in
                     model.addPatches(takes)
                 }
@@ -524,9 +530,37 @@ private struct CutList: View {
     @State private var draft = ""
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                .onChange(of: model.fresh) { _, fresh in
+                    show(fresh, proxy)
+                }
+        }
+        .frame(maxHeight: .infinity)
+        .alert("改字", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            TextField("這句字幕", text: $draft)
+            Button("好") {
+                if let line = editing { model.rename(line.id, to: draft) }
+                editing = nil
+            }
+            Button("取消", role: .cancel) { editing = nil }
+        } message: {
+            Text("改的是字幕上的字，影片不會變。")
+        }
+    }
+
+    /// 剛補錄的那句捲到中間：收著的時候先捲好，展開時再跟著捲一次（補錄畫面還蓋著時捲的可能不算數）。
+    private func show(_ fresh: FreshPatch?, _ proxy: ScrollViewProxy) {
+        guard let fresh, let first = model.rows.first(where: { fresh.ids.contains($0.id) }) else { return }
+        withAnimation(fresh.stage == .lit ? .easeOut(duration: 0.35) : nil) {
+            proxy.scrollTo(first.id, anchor: .center)
+        }
+    }
+
+    private var list: some View {
         let rows: [CutRow] = model.rows
         let missing: [[CaptionLine]] = model.project.missingGroups
-        ScrollView {
+        return ScrollView {
             LazyVStack(spacing: 0) {
                 if !missing.isEmpty {
                     CutMissingSection(groups: missing, onPatch: onPatch)
@@ -557,25 +591,28 @@ private struct CutList: View {
                         .padding(.vertical, 28)
                 }
                 ForEach(rows) { row in
-                    rowView(row)
-                    Rectangle()
-                        .fill(CutLook.fill12)
-                        .frame(height: 0.5)
-                        .padding(.leading, 12)
+                    listed(row)
                 }
             }
         }
-        .frame(maxHeight: .infinity)
-        .alert("改字", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-            TextField("這句字幕", text: $draft)
-            Button("好") {
-                if let line = editing { model.rename(line.id, to: draft) }
-                editing = nil
-            }
-            Button("取消", role: .cancel) { editing = nil }
-        } message: {
-            Text("改的是字幕上的字，影片不會變。")
+    }
+
+    /// 一列加底下的分隔線。剛補錄的還收著時高度是 0，展開時把後面的往下推。
+    private func listed(_ row: CutRow) -> some View {
+        let isFolded: Bool = model.fresh?.isFolded(row.id) ?? false
+        return VStack(spacing: 0) {
+            rowView(row)
+            Rectangle()
+                .fill(CutLook.fill12)
+                .frame(height: 0.5)
+                .padding(.leading, 12)
         }
+        .frame(height: isFolded ? 0 : nil, alignment: .top)
+        .clipped()
+        .opacity(isFolded ? 0 : 1)
+        .allowsHitTesting(!isFolded)
+        .accessibilityHidden(isFolded)
+        .id(row.id)
     }
 
     @ViewBuilder
@@ -583,6 +620,7 @@ private struct CutList: View {
         switch row.kind {
         case .line(let line):
             CutLineRow(line: line, isPlaying: model.playingID == line.id,
+                       isFresh: model.fresh?.isLit(line.id) ?? false,
                        onPlay: { model.play(from: line.start) },
                        onCut: { model.cut(line) })
                 .contextMenu {
@@ -603,10 +641,11 @@ private struct CutList: View {
     }
 }
 
-/// 留著的句子：色條（正在播是藕荷）｜時間碼｜句子｜剪刀。
+/// 留著的句子：色條（正在播是藕荷）｜時間碼｜句子｜剪刀。剛補錄進來的綠底、上面小字「剛補錄」。
 private struct CutLineRow: View {
     let line: CaptionLine
     let isPlaying: Bool
+    let isFresh: Bool
     let onPlay: () -> Void
     let onCut: () -> Void
 
@@ -620,11 +659,18 @@ private struct CutLineRow: View {
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(CutLook.text60)
-                Text(line.text)
-                    .font(.body.weight(isPlaying ? .semibold : .regular))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    if isFresh {
+                        Text("剛補錄")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.good)
+                    }
+                    Text(line.text)
+                        .font(.body.weight(isPlaying ? .semibold : .regular))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -644,6 +690,16 @@ private struct CutLineRow: View {
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
         .frame(minHeight: 60)
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Theme.good.opacity(isFresh ? 0.22 : 0))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Theme.good.opacity(isFresh ? 0.8 : 0), lineWidth: 1)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+        }
     }
 }
 
