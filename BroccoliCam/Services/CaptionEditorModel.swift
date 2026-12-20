@@ -41,14 +41,7 @@ final class CaptionEditorModel: ObservableObject {
         case failed(String)
     }
 
-    enum Photo: Equatable {
-        case idle
-        case saving
-        case saved
-        case failed(String)
-        /// 沒有照片權限，要到設定打開。
-        case denied
-    }
+    typealias Photo = PhotoStep
 
     struct Limits {
         var portrait: Int
@@ -79,8 +72,16 @@ final class CaptionEditorModel: ObservableObject {
     @Published private(set) var has4K = false
     @Published var resolution: CaptionResolution = .hd1080
     @Published private(set) var burn: Burn = .none
-    @Published private(set) var burnPhoto: Photo = .idle
-    @Published private(set) var originalPhoto: Photo = .idle
+    /// 字幕版存到照片。有完成頁那份輸出狀態就跟著寫過去（不是 idle 才寫：重燒時歸零，照片裡舊的那份還在）。
+    @Published private(set) var burnPhoto: Photo = .idle {
+        didSet { if burnPhoto != .idle { output?.captioned = burnPhoto } }
+    }
+    /// 原片存到照片。和完成頁共用：哪一邊存了，另一邊都顯示已存。
+    @Published private(set) var originalPhoto: Photo = .idle {
+        didSet { output?.original = originalPhoto }
+    }
+    /// 從完成頁打開時，完成頁那份輸出狀態。從字幕清單打開的是 nil。
+    let output: OutputStatus?
     /// 存檔沒成功的訊息，存成功就消失。
     @Published var saveError: String?
     /// 沒辨識到的提示被使用者關掉了。
@@ -92,6 +93,14 @@ final class CaptionEditorModel: ObservableObject {
     /// 影片播不出來的訊息。重新載入成功就消失。
     @Published private(set) var playerProblem: String?
     @Published private(set) var isReloading = false
+    /// 預覽畫布的大小（1080 那一級，轉正之後）。樣式頁拖字幕用它換算，和燒出來的比例一樣。還沒載入是 0。
+    @Published private(set) var canvasSize: CGSize = .zero
+    /// 打開時要確認的句子，清單排最前。這次確認了也留在原位，下次打開才重排（研究 21 改善 9）。
+    @Published private(set) var frontIDs: Set<UUID> = []
+    /// 連選中的句子，照清單上的順序。只能往上下相鄰的黃句延伸。空的是沒在連選。
+    @Published private(set) var picked: [UUID] = []
+    /// 用上下鍵或燒錄鍵跳句子時加一，清單就算選的是同一句也捲過去。
+    @Published private(set) var focusTick = 0
 
     private let store = CaptionStore.shared
     private var video: CaptionVideo?
@@ -112,6 +121,11 @@ final class CaptionEditorModel: ObservableObject {
     private var cursor = 0
     private var shiftBase: Snapshot?
 
+    /// 上一次改樣式的時間。連續拉滑桿、拖字幕算一步撤銷。
+    private var styledAt: Date?
+    /// 樣式頁開著：影片裡先不畫字幕，改由畫面上那一層畫。換播放器也要記得。
+    private var captionsHidden = false
+
     private var dirty = false
     /// 開啟之後改過東西。離開前一定再寫一次。
     private var touched = false
@@ -122,15 +136,36 @@ final class CaptionEditorModel: ObservableObject {
     private var scrubTarget: Double?
     private var burnFraction: Double = 0
 
-    init(id: UUID) {
+    init(id: UUID, output: OutputStatus? = nil) {
         self.id = id
+        self.output = output
         project = CaptionProject(id: id, isLandscape: false, duration: 0, clips: [])
+        // 完成頁已經存過的，這裡直接算存過（init 裡不會觸發 didSet）。
+        if let output {
+            if output.original == .saved { originalPhoto = .saved }
+            if output.captioned == .saved { burnPhoto = .saved }
+        }
     }
+
+    /// 燒好畫面的「完成」要直接回完成頁（研究 21 改善 3）。
+    var returnsToDone: Bool { output != nil }
 
     // MARK: - 開和關
 
+    /// 還要確認的，照清單上的順序（都在前段，照時間）。
     var pending: [CaptionLine] { project.lines.filter(\.blocksBurning) }
-    var rest: [CaptionLine] { project.lines.filter { !$0.blocksBurning } }
+    /// 清單前段：打開時黃的（確認了也留著），加上之後才變黃的。照時間。
+    var front: [CaptionLine] { project.lines.filter { frontIDs.contains($0.id) || $0.blocksBurning } }
+    /// 清單後段：其餘照時間。
+    var rest: [CaptionLine] { project.lines.filter { !frontIDs.contains($0.id) && !$0.blocksBurning } }
+    /// 清單上由上到下的順序。
+    var ordered: [CaptionLine] { front + rest }
+    var isPicking: Bool { !picked.isEmpty }
+    /// 選中的是第幾句要確認的（從 1 算）。選中的不是黃的就是 nil。
+    var pendingPosition: Int? {
+        guard let selectedID else { return nil }
+        return pending.firstIndex { $0.id == selectedID }.map { $0 + 1 }
+    }
     var isBurning: Bool {
         switch burn {
         case .running, .hot: return true
@@ -167,6 +202,7 @@ final class CaptionEditorModel: ObservableObject {
         loadTask?.cancel()
         loadTask = nil
         recognizeTicket += 1
+        picked = []
         endShift()
         if touched { saveNow(force: true, backup: true) }
         if isBurning { exporter.cancel() }
@@ -220,6 +256,7 @@ final class CaptionEditorModel: ObservableObject {
                 try await recognize(timeline)
             }
             try await openPlayer()
+            freezeOrder()
             selectedID = selectedID ?? pending.first?.id
             phase = .ready
         } catch {
@@ -290,6 +327,12 @@ final class CaptionEditorModel: ObservableObject {
         saveNow(force: true, backup: isFirst)
     }
 
+    /// 黃的排最前，記下這時候是哪幾句。之後確認了也不重排，下次打開或重新對字幕才重排。
+    private func freezeOrder() {
+        frontIDs = Set(pending.map(\.id))
+        picked = []
+    }
+
     func hideRecognitionProblem() {
         hidesProblem = true
     }
@@ -323,6 +366,7 @@ final class CaptionEditorModel: ObservableObject {
             do {
                 try await recognize(nil, keepsOnFailure: !before.lines.isEmpty, fresh: true)
                 push(before)
+                freezeOrder()
                 selectedID = pending.first?.id
             } catch {
                 if !Task.isCancelled { show(error.localizedDescription) }
@@ -391,6 +435,7 @@ final class CaptionEditorModel: ObservableObject {
         body(&next)
         guard next.lines != before.lines || next.style != before.style else { return }
         typingID = nil
+        styledAt = nil
         push(before)
         commit(next)
     }
@@ -402,7 +447,14 @@ final class CaptionEditorModel: ObservableObject {
         if next.burnedFile != nil, burnContentDiffers(next, project) {
             next.isBurnStale = true
         }
+        // 改之前黃的都留在前段：確認了、隱藏了也停在原位，不跳到下面去。
+        let wasYellow: [UUID] = project.lines.filter(\.blocksBurning).map(\.id)
+        if !frontIDs.isSuperset(of: wasYellow) { frontIDs.formUnion(wasYellow) }
         project = next
+        if !picked.isEmpty {
+            let yellow = Set(next.lines.filter(\.blocksBurning).map(\.id))
+            if picked.contains(where: { !yellow.contains($0) }) { picked = [] }
+        }
         video?.update(lines: next.burnLines, style: next.style)
         scheduleSave()
     }
@@ -428,6 +480,7 @@ final class CaptionEditorModel: ObservableObject {
         guard shiftBase == nil, let last = undoStack.popLast() else { return }
         canUndo = !undoStack.isEmpty
         typingID = nil
+        styledAt = nil
         var next = project
         next.lines = last.lines
         next.style = last.style
@@ -512,12 +565,89 @@ final class CaptionEditorModel: ObservableObject {
         select(next.id)
     }
 
+    /// 上下鍵：跳到清單上的下一句（或上一句）黃的，到底就從頭（從尾）繞回來。
+    func stepPending(forward: Bool) {
+        let left = pending
+        guard !left.isEmpty, !isPicking else { return }
+        let order = ordered
+        var target: CaptionLine?
+        if let selectedID, let here = order.firstIndex(where: { $0.id == selectedID }) {
+            target = forward
+                ? order[(here + 1)...].first(where: \.blocksBurning)
+                : order[..<here].last(where: \.blocksBurning)
+        }
+        guard let next = target ?? (forward ? left.first : left.last) else { return }
+        focusTick += 1
+        select(next.id)
+    }
+
+    // MARK: - 連選
+
+    /// 長按一句黃的開始連選。
+    func startPicking(_ lineID: UUID) {
+        guard phase == .ready, shiftBase == nil, !isBurning,
+              project.lines.first(where: { $0.id == lineID })?.blocksBurning == true else { return }
+        player.pause()
+        typingID = nil
+        picked = [lineID]
+    }
+
+    /// 連選中點一句：頭尾上下相鄰的黃句加進來；點頭或尾那句收掉一句。
+    func togglePick(_ lineID: UUID) {
+        guard let first = picked.first, let last = picked.last else { return }
+        if lineID == first || lineID == last {
+            if picked.count == 1 {
+                picked = []
+            } else if lineID == first {
+                picked.removeFirst()
+            } else {
+                picked.removeLast()
+            }
+            return
+        }
+        let order = ordered
+        guard let top = order.firstIndex(where: { $0.id == first }),
+              let bottom = order.firstIndex(where: { $0.id == last }),
+              let at = order.firstIndex(where: { $0.id == lineID }) else { return }
+        guard order[at].blocksBurning else {
+            show("只能選黃的句子")
+            return
+        }
+        if at == top - 1 {
+            picked.insert(lineID, at: 0)
+        } else if at == bottom + 1 {
+            picked.append(lineID)
+        } else if !picked.contains(lineID) {
+            show("只能接著選上下相鄰的句子")
+        }
+    }
+
+    func cancelPicking() {
+        picked = []
+    }
+
+    /// 連選的一次確認，算一步撤銷。確認完跳到下一句黃的。
+    func confirmPicked() {
+        let ids = Set(picked)
+        guard !ids.isEmpty else { return }
+        let lastStart = project.lines.filter { ids.contains($0.id) }.map(\.start).max() ?? 0
+        picked = []
+        change { project in
+            for index in project.lines.indices where ids.contains(project.lines[index].id) {
+                project.lines[index].isConfirmed = true
+            }
+        }
+        goToNextPending(after: lastStart)
+    }
+
     func split(_ lineID: UUID) {
         guard let line = project.lines.first(where: { $0.id == lineID }) else { return }
         guard let (first, second) = CaptionEditing.split(line, atUTF16: cursor) else {
             show("把游標放在要拆開的地方")
             return
         }
+        // 前段的句子拆開，後半句也留在前段，不會跳到下面去。
+        if frontIDs.contains(lineID) { frontIDs.insert(second.id) }
         change { project in
             guard let index = project.lines.firstIndex(where: { $0.id == lineID }) else { return }
             project.lines[index] = first
@@ -564,8 +694,37 @@ final class CaptionEditorModel: ObservableObject {
         show(result.count == 0 ? "沒有找到" : "換了 \(result.count) 處")
     }
 
+    /// 改樣式。一秒內接著改（拉滑桿、連拖幾下）算同一步撤銷，不然撤銷會被滑桿的每一格塞滿。
     func setStyle(_ style: CaptionStyle) {
-        change { $0.style = style }
+        let now = Date()
+        let continuing: Bool = styledAt.map { now.timeIntervalSince($0) < 1 } ?? false
+        if continuing, shiftBase == nil {
+            guard style != project.style else { return }
+            var next = project
+            next.style = style
+            commit(next)
+        } else {
+            change { $0.style = style }
+        }
+        styledAt = now
+    }
+
+    /// 樣式頁開、關時叫。開著時影片裡不畫字幕，免得和畫面上可以拖的那一句重疊。
+    func hideCaptionsInVideo(_ hidden: Bool) {
+        captionsHidden = hidden
+        video?.setCaptionsHidden(hidden)
+    }
+
+    /// 樣式頁拖曳用的那一句：現在播到的，沒有就用時間最近的一句，畫面上永遠有字可以拖。
+    func captionText(near time: Double) -> String? {
+        let lines = project.burnLines
+        if let current = lines.first(where: { $0.start <= time && time < $0.end }) { return current.text }
+        let nearest = lines.min { distance($0, to: time) < distance($1, to: time) }
+        return nearest?.text
+    }
+
+    private func distance(_ line: CaptionLine, to time: Double) -> Double {
+        time < line.start ? line.start - time : max(0, time - line.end)
     }
 
     // MARK: - 整支平移
@@ -672,8 +831,10 @@ final class CaptionEditorModel: ObservableObject {
         let item: AVPlayerItem = try await video.playerItem()
         try Task.checkCancellation()
         video.update(lines: project.burnLines, style: project.style)
+        video.setCaptionsHidden(captionsHidden)
         self.video = video
         has4K = video.is4K
+        if let size = try? video.pixelSize(.hd1080) { canvasSize = size }
         player.replaceCurrentItem(with: item)
         player.actionAtItemEnd = .pause
         watchPlayer()
@@ -842,9 +1003,14 @@ final class CaptionEditorModel: ObservableObject {
         burn = .running(0)
         burnPhoto = .idle
         saveNow()
-        log("開始燒字幕 \(wanted.label)，\(project.burnLines.count) 句")
-        exporter.start(video: video, lines: project.burnLines, style: project.style,
-                       resolution: wanted, output: store.url(CaptionStore.newBurnedName(), in: id))
+        // 第十四輪：燒錄頁照舊，交給同一條匯出管線時套上剪一剪的剪法和聲音設定，整句被剪掉的句子不燒。
+        // 沒有剪法、聲音沒開時，影片、句子、聲音都跟以前一模一樣。
+        let lines: [CaptionLine] = ExportPlan.captionLines(project)
+        let source: CaptionVideo = project.activeCuts.isEmpty ? video : CaptionBridge.makeEditedVideo(project)
+        log("開始燒字幕 \(wanted.label)，\(lines.count) 句" + (project.activeCuts.isEmpty ? "" : "，套剪法"))
+        exporter.start(video: source, lines: lines, style: project.style,
+                       resolution: wanted, output: store.url(CaptionStore.newBurnedName(), in: id),
+                       sound: project.sound, soundStage: ExportSound.stage(for: project, log: log))
     }
 
     /// 太燙，改成 1080p 從頭燒。
@@ -932,32 +1098,28 @@ final class CaptionEditorModel: ObservableObject {
         PhotoSaver.save(videoAt: url) { [weak self] result in
             guard let self else { return }
             MainActor.assumeIsolated {
-                self.burnPhoto = Self.photo(result)
-                // 燒完的畫面自己會顯示；從選單存的就閃一句。
-                if self.burn == .none { self.tell(self.burnPhoto, saved: "字幕版已存到照片") }
+                // 結果寫在底列的輸出狀態列和燒好畫面上，不再只閃一下。
+                self.burnPhoto = PhotoStep(result)
             }
         }
     }
 
     /// 原片存到照片。多段的在這裡接起來，接好的只放暫存。
+    /// 存過的不再存（完成頁存過的也算）。
     func saveOriginal() {
-        guard originalPhoto != .saving else { return }
+        guard originalPhoto != .saving, originalPhoto != .saved else { return }
         originalPhoto = .saving
         let source = self.project
         Task {
             let result = await Self.exportOriginal(source)
-            originalPhoto = Self.photo(result)
-            if burn == .none { tell(originalPhoto, saved: "原片已存到照片") }
+            originalPhoto = PhotoStep(result)
         }
     }
 
-    private func tell(_ photo: Photo, saved: String) {
-        switch photo {
-        case .saved: show(saved)
-        case .failed(let message): show("沒有存到照片：\(message)")
-        case .denied: show("沒有照片權限，請到「設定」打開")
-        case .idle, .saving: break
-        }
+    /// 沒有照片權限，從「設定」回來之後讓人再按一次。
+    func forgetDenied() {
+        if originalPhoto == .denied { originalPhoto = .idle }
+        if burnPhoto == .denied { burnPhoto = .idle }
     }
 
     private static func exportOriginal(_ project: CaptionProject) async -> Result<Void, Error> {
@@ -982,16 +1144,6 @@ final class CaptionEditorModel: ObservableObject {
             PhotoSaver.save(videoAt: url) { result in
                 continuation.resume(returning: result)
             }
-        }
-    }
-
-    private static func photo(_ result: Result<Void, Error>) -> Photo {
-        switch result {
-        case .success:
-            return .saved
-        case .failure(let error):
-            if let known = error as? PhotoSaveError, case .denied = known { return .denied }
-            return .failed(error.localizedDescription)
         }
     }
 

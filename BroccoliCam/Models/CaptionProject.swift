@@ -117,6 +117,7 @@ struct CaptionStyle: Codable, Equatable {
         }
     }
 
+    /// 字級的三個快速鍵。真正存的是 scale，這裡只是三個常用的值。
     enum Size: String, Codable, CaseIterable, Identifiable {
         case small, medium, large
         var id: String { rawValue }
@@ -127,8 +128,18 @@ struct CaptionStyle: Codable, Equatable {
             case .large: return "大"
             }
         }
+
+        /// 舊版只有這三級。繪製時這三個值會剛好落在舊版的字級上，舊專案字不會變大變小。
+        var scale: Double {
+            switch self {
+            case .small: return 0.84
+            case .medium: return 1
+            case .large: return 1.17
+            }
+        }
     }
 
+    /// 位置的三個快速鍵。直式、橫式的「下」高度不一樣，所以沒拖過時存的是這個，不是比例。
     enum Position: String, Codable, CaseIterable, Identifiable {
         case top, middle, bottom
         var id: String { rawValue }
@@ -141,9 +152,105 @@ struct CaptionStyle: Codable, Equatable {
         }
     }
 
+    /// 拖過的位置：字幕塊的中心，佔畫面寬、高的比例（0 是左邊、上面）。
+    struct Spot: Codable, Equatable {
+        var x: Double
+        var y: Double
+    }
+
+    /// 字級可以調的範圍，中 = 1。原本小 0.84、大 1.17，往兩邊再放一些。
+    static let scaleRange: ClosedRange<Double> = 0.6...1.6
+    /// 字幕框寬度可以調的範圍，1 = 原本的寬（直式畫面寬的 78%、橫式 84%）。
+    static let widthRange: ClosedRange<Double> = 0.5...1.2
+
     var look: Look = .outline
-    var size: Size = .medium
+    /// 字級，中 = 1。
+    var scale: Double = 1
+    /// 沒拖過時用的預設位置。
     var position: Position = .bottom
+    /// 拖過的位置。nil 是照 position 放，直式、橫式各自用原本的高度。
+    var spot: Spot?
+    /// 字幕框寬度（一行最寬多寬），1 = 原本的寬。字放不下會先縮小、再斷成兩行。
+    var width: Double = 1
+
+    init(look: Look = .outline, scale: Double = 1, position: Position = .bottom,
+         spot: Spot? = nil, width: Double = 1) {
+        self.look = look
+        self.scale = Self.clampScale(scale)
+        self.position = position
+        self.spot = spot.map(Self.clampSpot)
+        self.width = Self.clampWidth(width)
+    }
+
+    /// 字級剛好是三個快速鍵之一就回那一個，給按鈕亮燈用。
+    var size: Size? {
+        Size.allCases.first { abs($0.scale - scale) < 0.005 }
+    }
+
+    /// 最接近的快速鍵。存檔時寫給舊版 App 看的。
+    private var nearestSize: Size {
+        Size.allCases.min { abs($0.scale - scale) < abs($1.scale - scale) } ?? .medium
+    }
+
+    /// 位置、大小、寬度回到預設，款式（顏色）留著。
+    mutating func resetLayout() {
+        scale = 1
+        position = .bottom
+        spot = nil
+        width = 1
+    }
+
+    /// 三個值不同就是另一張字幕圖，給繪製的快取當鑰匙。
+    var drawingKey: String {
+        let place: String = spot.map { String(format: "%.4f,%.4f", $0.x, $0.y) } ?? position.rawValue
+        return "\(look.rawValue)|\(String(format: "%.4f", scale))|\(place)|\(String(format: "%.4f", width))"
+    }
+
+    static func clampScale(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, scaleRange.lowerBound), scaleRange.upperBound) : 1
+    }
+
+    static func clampWidth(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, widthRange.lowerBound), widthRange.upperBound) : 1
+    }
+
+    static func clampSpot(_ spot: Spot) -> Spot {
+        func unit(_ value: Double) -> Double { value.isFinite ? min(max(value, 0), 1) : 0.5 }
+        return Spot(x: unit(spot.x), y: unit(spot.y))
+    }
+
+    // MARK: - 存檔
+    //
+    // 舊版只存 look、size、position 三個字串。新版多存 scale、spot、width：
+    // - 讀舊檔：沒有 scale 就照 size 換（小 0.84、中 1、大 1.17，畫出來和舊版同一個字級）；
+    //   沒有 spot 就是 nil，照 position 放，和舊版同一個位置；沒有 width 就是 1，和舊版同寬。
+    // - 寫新檔：照樣寫 size（最接近的那級）和 position，舊版 App 讀得進來，只是看不到拖過的位置。
+    // 任何一欄讀壞了都用預設值，不讓整個專案打不開。
+
+    private enum CodingKeys: String, CodingKey {
+        case look, size, position, scale, spot, width
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        let look: Look = (try? box.decode(Look.self, forKey: .look)) ?? .outline
+        let oldSize: Size = (try? box.decode(Size.self, forKey: .size)) ?? .medium
+        let scale: Double = (try? box.decode(Double.self, forKey: .scale)) ?? oldSize.scale
+        let position: Position = (try? box.decode(Position.self, forKey: .position)) ?? .bottom
+        let spot: Spot? = try? box.decode(Spot.self, forKey: .spot)
+        let width: Double = (try? box.decode(Double.self, forKey: .width)) ?? 1
+        self.init(look: look, scale: scale, position: position, spot: spot, width: width)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(look, forKey: .look)
+        try box.encode(nearestSize, forKey: .size)
+        try box.encode(position, forKey: .position)
+        try box.encode(scale, forKey: .scale)
+        try box.encodeIfPresent(spot, forKey: .spot)
+        try box.encode(width, forKey: .width)
+    }
 }
 
 /// 一段影片聽到的字。時間是影片檔自己的秒數，不管接片怎麼裁都能換算。
@@ -224,6 +331,10 @@ struct CaptionClip: Codable, Equatable {
     var script: String
     /// 錄完檢查時聽到的字。沒有檢查過、舊的專案是 nil。
     var hearing: TakeHearing?
+    /// 錄影當下量到第一次、最後一次有聲音的時間（影片檔自己的秒數）。一鏡到底那支才有，
+    /// 一鍵剪拿來標開頭、結尾空白。沒量到、舊的專案是 nil。
+    var firstSound: Double?
+    var lastSound: Double?
 }
 
 /// 辨識的經過，給畫面提醒和除錯用。
@@ -278,12 +389,97 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     var burnedResolution: CaptionResolution?
     /// 這次燒完之後又改過字幕或樣式。
     var isBurnStale = false
+    /// 剪法：要從成品剪掉哪幾段。時間和 lines 同一個基準（還沒剪的整支影片）。原片不動。
+    /// 「救回」是把那條的 isEnabled 關掉，不刪。
+    var cuts: [CaptionCut] = []
+    /// 聲音設定（匯出時怎麼處理聲音）。原片的聲音不動。
+    var sound = SoundSettings()
+    /// 字幕要做進成品：在完成頁按「字幕」進過校對頁才算。剪輯、一鍵整理為了找句子對出來的字幕不算，
+    /// 不然沒說要字幕的人匯出時也會被燒上去。
+    var wantsCaptions = false
+    /// 補錄之前的片段。補錄會把一段切開、插進新錄的一段，完成頁還是要用原本的片段認出這個專案。
+    /// 沒補錄過是 nil。
+    var originClips: [CaptionClip]?
 
+    /// 認專案用的片段：補錄過用補錄前的。
+    var matchClips: [CaptionClip] { originClips ?? clips }
     var script: String { clips.map(\.script).filter { !$0.isEmpty }.joined(separator: "\n") }
     var pendingCount: Int { lines.filter(\.blocksBurning).count }
     var canBurn: Bool { pendingCount == 0 && lines.contains(where: \.isBurnable) }
     /// 真的會燒上去的句子，照時間排。
     var burnLines: [CaptionLine] {
         lines.filter(\.isBurnable).sorted { $0.start < $1.start }
+    }
+
+    // 存檔的欄位。加新欄位要一起加在這裡和下面的 init(from:)。
+    private enum CodingKeys: String, CodingKey {
+        case id, createdAt, updatedAt, isLandscape, duration, clips, lines, style, recognition
+        case burnedFile, burnedResolution, isBurnStale, cuts
+        case sound, wantsCaptions, originClips
+    }
+}
+
+// MARK: - 讀檔
+
+extension CaptionProject {
+    /// 第十四輪以前的欄位照原本的讀法（少了就整份讀不進來，CaptionStore 會改從備份救）。
+    /// cuts 是後來加的：舊的 project.json 沒有這一欄就是空的，裡面壞掉的那幾條跳過，不連累整個專案。
+    /// 寫檔用系統合成的，所有欄位都會寫。放在 extension 裡，原本逐欄位的 init 才留得住。
+    /// sound、wantsCaptions 是第十四輪第 4 片加的：sound 沒有或讀不懂就是預設（原音）；
+    /// wantsCaptions 沒有的話，有句子就算要字幕（那時只有「加字幕」會對字幕）。
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        let lines: [CaptionLine] = try box.decode([CaptionLine].self, forKey: .lines)
+        let sound: SoundSettings = (try? box.decodeIfPresent(SoundSettings.self, forKey: .sound)) ?? SoundSettings()
+        let wants: Bool = (try? box.decodeIfPresent(Bool.self, forKey: .wantsCaptions)) ?? !lines.isEmpty
+        self.init(
+            id: try box.decode(UUID.self, forKey: .id),
+            createdAt: try box.decode(Date.self, forKey: .createdAt),
+            updatedAt: try box.decode(Date.self, forKey: .updatedAt),
+            isLandscape: try box.decode(Bool.self, forKey: .isLandscape),
+            duration: try box.decode(Double.self, forKey: .duration),
+            clips: try box.decode([CaptionClip].self, forKey: .clips),
+            lines: lines,
+            style: try box.decode(CaptionStyle.self, forKey: .style),
+            recognition: try box.decodeIfPresent(CaptionRecognition.self, forKey: .recognition),
+            burnedFile: try box.decodeIfPresent(String.self, forKey: .burnedFile),
+            burnedResolution: try box.decodeIfPresent(CaptionResolution.self, forKey: .burnedResolution),
+            isBurnStale: try box.decode(Bool.self, forKey: .isBurnStale),
+            cuts: CaptionCut.readList(from: box, forKey: .cuts),
+            sound: sound,
+            wantsCaptions: wants,
+            originClips: (try? box.decodeIfPresent([CaptionClip].self, forKey: .originClips)) ?? nil
+        )
+    }
+}
+
+// MARK: - 剪法
+
+extension CaptionProject {
+    /// 現在有在剪的那幾條。
+    var activeCuts: [CaptionCut] { cuts.filter(\.isEnabled) }
+
+    /// 照現在的剪法算出來的時間軸：剪掉哪些、留下哪些、成品多長、時間怎麼換。
+    /// 用的是存著的 duration；真的剪影片時 VideoStitcher 會用實際的長度再算一次，差別在毫秒以內。
+    var editTimeline: EditTimeline { EditTimeline(duration: duration, cuts: cuts) }
+
+    /// 開或關一條剪法。關掉就是救回，資料留著。找不到這條回 false。
+    @discardableResult
+    mutating func setCut(_ id: UUID, enabled: Bool) -> Bool {
+        guard let index = cuts.firstIndex(where: { $0.id == id }) else { return false }
+        cuts[index].isEnabled = enabled
+        return true
+    }
+
+    /// 全部救回：每一條都關掉，一條都不刪。
+    mutating func restoreAllCuts() {
+        for index in cuts.indices { cuts[index].isEnabled = false }
+    }
+
+    /// 一鏡到底（只有一段、沒裁過）的專案，照錄影時量到的有聲音範圍回開頭空白、結尾空白兩條剪法。
+    /// 分段接成的、沒量到的回空的；那種要用音量另外掃。
+    var silenceCuts: [CaptionCut] {
+        guard clips.count == 1, let clip = clips.first, clip.start == nil, clip.end == nil else { return [] }
+        return CaptionCut.silenceCuts(duration: duration, firstSound: clip.firstSound, lastSound: clip.lastSound)
     }
 }

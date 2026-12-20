@@ -88,17 +88,7 @@ final class SelfViewModel: ObservableObject {
     }
 
     private func tick(face: CGRect?) {
-        var seen: CGRect? = face
-        #if targetEnvironment(simulator)
-        // 測試用：模擬器沒有臉。debugFakeFace 寫 in、out 或 none。錄影中改這個值也會生效。
-        let width: CGFloat = frame.width
-        switch UserDefaults.standard.string(forKey: "debugFakeFace") ?? "" {
-        case "in": seen = CGRect(x: width * 0.35, y: frame.height * 0.35, width: width * 0.3, height: width * 0.3)
-        case "out": seen = CGRect(x: -width * 0.2, y: frame.height * 0.35, width: width * 0.3, height: width * 0.3)
-        case "none": seen = nil
-        default: break
-        }
-        #endif
+        let seen: CGRect? = FaceDetectionService.debugFace(face, frame: frame)
         let inside: Bool = SelfViewGate.isInside(face: seen, frame: frame, upright: upright)
         let hidden: Bool = gate.update(time: ProcessInfo.processInfo.systemUptime, isInside: inside)
         if hidden != isHidden { isHidden = hidden }
@@ -135,6 +125,24 @@ final class FaceDetectionService: ObservableObject {
         }
         clearWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    /// 測試用：模擬器沒有臉。UserDefaults 的 debugFakeFace 寫 in、out 或 none，就換成假的臉；
+    /// 沒寫、或在真機上，原樣回傳。錄影中改這個值也會生效。
+    /// frame 是自己的畫面在「直放的螢幕」上的大小，假的臉也用這個座標，跟真的臉一樣。
+    /// 「不看自己」的判斷和頭像框都走這裡，兩邊才會看到同一張假臉。
+    static func debugFace(_ face: CGRect?, frame: CGSize) -> CGRect? {
+        #if targetEnvironment(simulator)
+        let width: CGFloat = frame.width
+        switch UserDefaults.standard.string(forKey: "debugFakeFace") ?? "" {
+        case "in": return CGRect(x: width * 0.35, y: frame.height * 0.35, width: width * 0.3, height: width * 0.3)
+        case "out": return CGRect(x: -width * 0.2, y: frame.height * 0.35, width: width * 0.3, height: width * 0.3)
+        case "none": return nil
+        default: return face
+        }
+        #else
+        return face
+        #endif
     }
 
     /// 整顆頭（頭髮到下巴）的高寬比。

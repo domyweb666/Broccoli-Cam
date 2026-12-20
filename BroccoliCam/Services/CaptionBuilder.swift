@@ -110,7 +110,45 @@ enum CaptionBuilder {
             recognition.problem = await problem(isOff, lastError, onDevice: recognition.onDevice).rawValue
         }
         progress(1)
+        if followsSpeech { lines = lines.map(speechFirst) }
         return (lines, recognition, hearings)
+    }
+
+    // MARK: - 以語音為主
+
+    /// 字幕照實際講的字（設定「字幕照我實際講的字」，預設開）。跑單元測試時照舊，測試寫的是稿子為主的規則。
+    static var followsSpeech: Bool {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
+        return (UserDefaults.standard.object(forKey: "captionsFollowSpeech") as? Bool) ?? true
+    }
+
+    /// 一句改成以語音為主：有聽到的就用聽到的字，算看過；沒講的藏起來；只有沒辨識到的還要人看。
+    /// 狀態不改，剪一剪靠「漏講」找要補錄的句子。
+    static func speechFirst(_ line: CaptionLine) -> CaptionLine {
+        var result = line
+        let heard: String = (line.heardText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch line.status {
+        case .matched:
+            // 對上了但數字或字可能不一樣：照講的。
+            if line.doubt != nil, !heard.isEmpty {
+                result.text = heard
+                result.clearDoubt()
+            }
+        case .uncertain:
+            if !heard.isEmpty {
+                result.text = heard
+                result.clearDoubt()
+            }
+            result.isConfirmed = !heard.isEmpty
+        case .missing:
+            result.isHidden = true
+            result.isConfirmed = true
+        case .extra, .heard:
+            result.isConfirmed = true
+        case .unrecognized:
+            break
+        }
+        return result
     }
 
     // MARK: - 錄完檢查

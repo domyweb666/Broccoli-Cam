@@ -68,6 +68,8 @@ final class CameraService: NSObject, ObservableObject {
     private let metadataOutput = AVCaptureMetadataOutput()
     /// 音訊一律從這裡出來：錄影、音量、語音跟隨三家共用。
     private let audioDataOutput = AVCaptureAudioDataOutput()
+    /// 麥克風輸入。消除風聲要設在它上面。只在 sessionQueue 碰。
+    private var micInput: AVCaptureDeviceInput?
     private let audioQueue = DispatchQueue(label: "org.domyweb.broccolicam.audio")
     private let audioLevel = AudioLevelTap()
     private let audioTapLock = NSLock()
@@ -164,6 +166,9 @@ final class CameraService: NSObject, ObservableObject {
                        name: UIApplication.didEnterBackgroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(appWillEnterForeground(_:)),
                        name: UIApplication.willEnterForegroundNotification, object: nil)
+        // 從控制中心改完麥克風模式回來，會收到這個；重讀一次給設定頁看。
+        nc.addObserver(self, selector: #selector(appBecameActive(_:)),
+                       name: UIApplication.didBecomeActiveNotification, object: nil)
         // 要先讀過一次溫度狀態，系統才會發通知。
         updateThermalLimit()
         nc.addObserver(self, selector: #selector(thermalStateChanged(_:)),
@@ -296,13 +301,55 @@ final class CameraService: NSObject, ObservableObject {
         }
         router.activate()
         router.applyChoice(recording: false)
+        applyWindNoise()
         micWaitingFor = nil
         publishMicRoute()
     }
 
+    /// 請在 sessionQueue 呼叫，錄影中不要叫。照設定開關消除風聲（iOS 18 起）。
+    /// 是在錄進檔案前就處理掉的，錄完拿不回原本的風聲，所以留開關。
+    private func applyWindNoise() {
+        guard #available(iOS 18.0, *), let input = micInput, input.isWindNoiseRemovalSupported else { return }
+        let wanted = router.preferences.windNoiseRemoval
+        guard input.isWindNoiseRemovalEnabled != wanted else { return }
+        input.isWindNoiseRemovalEnabled = wanted
+        log("消除風聲\(wanted ? "打開" : "關掉")")
+    }
+
+    /// sessionQueue 呼叫。
+    private func windNoiseState() -> WindNoiseState {
+        guard #available(iOS 18.0, *), let input = micInput, input.isWindNoiseRemovalSupported else { return .unavailable }
+        return input.isWindNoiseRemovalEnabled ? .on : .off
+    }
+
+    /// 系統麥克風模式的名字。使用者在控制中心選，app 只能讀。
+    static func micModeLabel(_ mode: AVCaptureDevice.MicrophoneMode) -> String {
+        switch mode {
+        case .standard: return "標準"
+        case .voiceIsolation: return "語音隔離"
+        case .wideSpectrum: return "寬頻譜"
+        @unknown default: return "其他"
+        }
+    }
+
+    /// 現在生效的麥克風模式；跟使用者選的不同時兩個都寫，方便看出這個 app 有沒有吃到。
+    static var micModeText: String {
+        let active = micModeLabel(AVCaptureDevice.activeMicrophoneMode)
+        let preferred = micModeLabel(AVCaptureDevice.preferredMicrophoneMode)
+        return active == preferred ? active : "\(active)（選的是\(preferred)）"
+    }
+
+    /// 叫出系統的麥克風模式選單。app 不能自己切模式，只能請使用者選。
+    func showMicrophoneModes() {
+        log("打開系統麥克風模式選單，現在是 \(Self.micModeText)")
+        AVCaptureDevice.showSystemUserInterface(.microphoneModes)
+    }
+
     /// sessionQueue 呼叫。
     private func publishMicRoute() {
-        let route = router.snapshot(waitingFor: micWaitingFor)
+        var route = router.snapshot(waitingFor: micWaitingFor)
+        route.windNoise = windNoiseState()
+        route.micMode = Self.micModeText
         DispatchQueue.main.async {
             if self.micRoute != route { self.micRoute = route }
         }
@@ -542,6 +589,7 @@ final class CameraService: NSObject, ObservableObject {
                 let input = try AVCaptureDeviceInput(device: mic)
                 if session.canAddInput(input) {
                     session.addInput(input)
+                    micInput = input
                 } else {
                     log("無法加入麥克風輸入")
                 }
@@ -914,7 +962,9 @@ final class CameraService: NSObject, ObservableObject {
             }
         }
         recordingMicName = router.currentInputName
-        log("準備錄影 \(width)x\(height) 音軌\(recorder.hasAudio ? "有" : "無") \(channels) 聲道 · 麥克風 \(recordingMicName ?? "無")")
+        log("準備錄影 \(width)x\(height) 音軌\(recorder.hasAudio ? "有" : "無") \(channels) 聲道 · 麥克風 \(recordingMicName ?? "無")"
+            + " · \(router.snapshot(waitingFor: nil).builtInSource ?? "外接")"
+            + " · 消除風聲 \(windNoiseState().label) · 麥克風模式 \(Self.micModeText)")
         return recorder
     }
 
@@ -1425,6 +1475,10 @@ final class CameraService: NSObject, ObservableObject {
         pipeline.setGPUAllowed(true)
     }
 
+    @objc private func appBecameActive(_ note: Notification) {
+        sessionQueue.async { self.publishMicRoute() }
+    }
+
     @objc private func thermalStateChanged(_ note: Notification) {
         updateThermalLimit()
     }
@@ -1513,6 +1567,7 @@ final class CameraService: NSObject, ObservableObject {
             lines.append(String(format: "左右音量 左 %.1f dB · 右 %.1f dB", perChannel[0], perChannel[1]))
         }
         lines.append("AirPods 收音 \(bluetoothHQText())")
+        lines.append("手機麥克風 \(mic.builtInSource ?? "沒在用") · 消除風聲 \(mic.windNoise.label) · 麥克風模式 \(mic.micMode)")
         let signal: String
         switch meter.micStatus {
         case .ok: signal = "正常"

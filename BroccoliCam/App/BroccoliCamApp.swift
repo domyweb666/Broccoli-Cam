@@ -18,6 +18,7 @@ struct BroccoliCamApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .overlay(alignment: .top) { AchievementToast() }
                 .environmentObject(settings)
                 .environmentObject(library)
                 .environmentObject(camera)
@@ -42,14 +43,16 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            switch camera.authorization {
-            case .authorized:
-                RecordingView()
-            case .unknown:
-                PermissionView(denied: false)
-            case .denied:
-                PermissionView(denied: true)
+            #if targetEnvironment(simulator)
+            // 測試用：-debugDemoProject cut 直接開示範專案的剪一剪頁（CI 的 UI 測試截圖用）。
+            if let mode = DemoProject.mode {
+                DemoProjectView(mode: mode)
+            } else {
+                home
             }
+            #else
+            home
+            #endif
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -58,6 +61,18 @@ struct RootView: View {
                 // 從背景可能直接被滑掉，一離開前景就把腳本寫進檔案。
                 library.flush()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var home: some View {
+        switch camera.authorization {
+        case .authorized:
+            RecordingView()
+        case .unknown:
+            PermissionView(denied: false)
+        case .denied:
+            PermissionView(denied: true)
         }
     }
 }
@@ -78,7 +93,8 @@ struct PermissionView: View {
                     .foregroundStyle(.white)
                 Text(denied
                      ? "目前沒有權限，所以無法錄影。請到「設定」打開相機與麥克風。"
-                     : "花椰菜相機用前鏡頭和麥克風錄下你的口播。畫面與聲音只留在這支手機上。")
+                     // 研究 21 改善 6、40-decisions #8 隱私句甲：只寫每支手機都成立的事。
+                     : "花椰菜相機用前鏡頭和麥克風錄下你的口播。錄的影片存在這支手機上。語音辨識可能會把聲音送到 Apple。")
                     .font(.body)
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -92,7 +108,8 @@ struct PermissionView: View {
                         camera.requestAccess()
                     }
                 } label: {
-                    Text(denied ? "前往設定" : "允許相機與麥克風")
+                    // 系統的權限框接著會跳出來，這顆只寫「繼續」（研究 21 改善 6）。
+                    Text(denied ? "前往設定" : "繼續")
                         .font(.headline)
                         .foregroundStyle(.black)
                         .padding(.horizontal, 28)

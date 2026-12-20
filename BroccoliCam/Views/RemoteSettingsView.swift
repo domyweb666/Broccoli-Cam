@@ -28,8 +28,8 @@ struct RemoteSettingsView: View {
         .onDisappear {
             waiting = nil
         }
-        .alert("還原成預設的按鍵？", isPresented: $confirmReset) {
-            Button("還原預設", role: .destructive) {
+        .alert("改回預設的按鍵？", isPresented: $confirmReset) {
+            Button("改回預設", role: .destructive) {
                 settings.remoteBindings = .standard
             }
             Button("取消", role: .cancel) {}
@@ -98,7 +98,7 @@ struct RemoteSettingsView: View {
 
     private var resetSection: some View {
         Section {
-            Button("還原預設", role: .destructive) {
+            Button("改回預設", role: .destructive) {
                 waiting = nil
                 confirmReset = true
             }

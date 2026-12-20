@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
@@ -36,18 +36,65 @@ targets:
         NSMicrophoneUsageDescription: 需要使用麥克風來錄製你的聲音。
         NSSpeechRecognitionUsageDescription: 需要語音辨識，提詞才能跟著你唸到的地方走、錄完幫你檢查有沒有漏講或講錯，也才能用你的稿子幫影片對出字幕。
         NSPhotoLibraryAddUsageDescription: 需要權限才能把錄好的影片存到照片圖庫。
+        # 素材頁：成品另存到 iCloud Drive 的「花椰菜相機」資料夾；沒有 iCloud 時存在「檔案」App 看得到的文件夾。
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSUbiquitousContainers:
+          iCloud.org.domyweb.broccolicam:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: 花椰菜相機
+            NSUbiquitousContainerSupportedFolderLevels: Any
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.broccolicam
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
+      # iCloud Drive 要先在 Apple Developer 建好容器 iCloud.org.domyweb.broccolicam、App ID 打開 iCloud，
+      # 再加 entitlements（CODE_SIGN_ENTITLEMENTS）。用 API 金鑰自動簽章建不了容器，加了封存會失敗。
+      # 沒有 iCloud 時素材頁的成品存在「檔案」App 看得到的文件夾。
+  # 單元測試。下面 scheme 裡只勾了 test，跑測試（xcodebuild test）才會編；
+  # build 和 archive 不會帶到它，CI 的編譯檢查和上傳 TestFlight 照舊只編 App。
+  BroccoliCamTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: BroccoliCamTests
+    dependencies:
+      - target: BroccoliCam
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.broccolicam.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+  # 畫面截圖測試（XCUITest）。同樣只在 test 編；用模擬器版才有的示範專案（-debugDemoProject cut）打開剪一剪頁，
+  # 每一步截圖留在 xcresult，CI 匯出成 png（artifact：screenshots）。
+  BroccoliCamUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: BroccoliCamUITests
+    dependencies:
+      - target: BroccoliCam
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.broccolicam.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        TEST_TARGET_NAME: BroccoliCam
 schemes:
   BroccoliCam:
     build:
       targets:
         BroccoliCam: all
+        BroccoliCamTests: [test]
+        BroccoliCamUITests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - BroccoliCamTests
+        - BroccoliCamUITests
     archive:
       config: Release

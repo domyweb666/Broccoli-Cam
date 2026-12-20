@@ -12,7 +12,8 @@ struct TakeCheckCard: View {
     var unscripted: Int = 0
     /// 連「還有 N 處」最多幾列。
     var maxRows: Int = 4
-    let onOpen: (TakeCheckEntry, TakeIssue) -> Void
+    /// 點了一處：哪一段、從第幾秒（影片檔的秒數）開始聽。
+    let onOpen: (TakeCheckEntry, Double) -> Void
 
     /// 主畫面上少一列，才不會往上蓋到提詞。
     static let compactRows = 3
@@ -31,7 +32,11 @@ struct TakeCheckCard: View {
         let shown: Int = listed(summary.rows.count, maxRows: maxRows)
         var result: CGFloat = CGFloat(shown) * rowHeight
         if summary.rows.count > shown { result += rowHeight }
-        if summary.rows.isEmpty || summary.isChecking || summary.note != nil { result += statusHeight }
+        let unclearRow: Bool = !summary.isChecking && summary.unclear > 0
+        if unclearRow { result += rowHeight }
+        if summary.isChecking || summary.note != nil || (summary.rows.isEmpty && !unclearRow) {
+            result += statusHeight
+        }
         return result
     }
 
@@ -55,7 +60,7 @@ struct TakeCheckCard: View {
 
     private func issueRow(_ row: TakeCheckSummary.Row) -> some View {
         Button {
-            onOpen(row.entry, row.issue)
+            onOpen(row.entry, row.issue.time)
         } label: {
             TakeIssueLabel(text: row.text, kind: row.issue.kind)
                 .frame(minHeight: Self.rowHeight)
@@ -64,7 +69,7 @@ struct TakeCheckCard: View {
 
     private func moreRow(_ row: TakeCheckSummary.Row, count: Int) -> some View {
         Button {
-            onOpen(row.entry, row.issue)
+            onOpen(row.entry, row.issue.time)
         } label: {
             Text("還有 \(count) 處")
                 .font(.footnote)
@@ -95,6 +100,9 @@ struct TakeCheckCard: View {
                     .foregroundStyle(.yellow)
                     .frame(minHeight: Self.statusHeight)
             }
+            if summary.unclear > 0 {
+                unclearRow(summary)
+            }
             if let skipped = summary.skipped {
                 // 只檢查了幾段，不打綠勾，免得看成整支都沒問題。
                 Label(skipped, systemImage: "minus.circle")
@@ -108,6 +116,46 @@ struct TakeCheckCard: View {
                     .frame(minHeight: Self.statusHeight)
             }
         }
+    }
+}
+
+extension TakeCheckCard {
+    /// 「1 句辨識沒把握 ▶」：整列能點，從那句前 0.5 秒播（研究 21 改善 1）。
+    /// 寫明是辨識沒把握，不一定是講錯，免得為了一句沒問題的話重錄。
+    @ViewBuilder
+    fileprivate func unclearRow(_ summary: TakeCheckSummary) -> some View {
+        let text: String = "\(summary.unclear) 句辨識沒把握"
+        let which: String = summary.unclear == 1 ? "那句" : "第一句"
+        let spoken: String = text + "，點了從" + which + "前 0.5 秒播"
+        if let first = summary.firstUnclear {
+            Button {
+                onOpen(first.entry, first.time)
+            } label: {
+                unclearLabel(text, playable: true)
+            }
+            .accessibilityLabel(spoken)
+        } else {
+            unclearLabel(text, playable: false)
+        }
+    }
+
+    private func unclearLabel(_ text: String, playable: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .frame(width: 22)
+            Text(text)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            if playable {
+                Image(systemName: "play.fill")
+                    .font(.caption)
+            }
+        }
+        .foregroundStyle(.yellow)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 

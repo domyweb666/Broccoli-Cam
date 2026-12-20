@@ -9,6 +9,9 @@ struct CaptionSource: Equatable {
     var script = ""
     /// 錄完檢查時聽到的字，有就不用再辨識一次。
     var hearing: TakeHearing?
+    /// 錄影當下量到的有聲音範圍（影片檔自己的秒數）。一鏡到底那支才有。
+    var firstSound: Double?
+    var lastSound: Double?
 }
 
 /// 字幕專案列表的一列。
@@ -56,6 +59,8 @@ final class CaptionStore: @unchecked Sendable {
     static let burnedPrefix = "burned-"
     /// 還沒燒完的檔名開頭，和 CaptionExporter 的一樣。
     private static let burningPrefix = ".burning-"
+    /// 完成頁「匯出到照片」做出來的成品。一個專案只留最新的一支，下次匯出成功才換掉。
+    static let exportedName = "exported.mov"
 
     /// 寫檔失敗之類的訊息。在這裡的佇列上呼叫，start 之前設好。
     var onLog: ((String) -> Void)?
@@ -164,7 +169,7 @@ final class CaptionStore: @unchecked Sendable {
         let wanted: [String] = sources.map { $0.url.lastPathComponent }
         let scripts: [String] = sources.map { Self.flat($0.script) }
         let found: [CaptionProject] = await candidates(files: wanted) { project in
-            project.clips.map(\.file) == wanted && project.clips.map({ Self.flat($0.script) }) == scripts
+            project.matchClips.map(\.file) == wanted && project.matchClips.map({ Self.flat($0.script) }) == scripts
         }
         guard !found.isEmpty else { return nil }
         if let exact = Self.best(found.filter { Self.sameCuts($0, sources) }) { return exact }
@@ -179,9 +184,9 @@ final class CaptionStore: @unchecked Sendable {
             wantedRanges.append(Self.kept(source.start, source.end, in: span))
         }
         let same: [CaptionProject] = found.filter { project in
-            guard project.clips.count == spans.count else { return false }
-            return project.clips.indices.allSatisfy { index in
-                let clip: CaptionClip = project.clips[index]
+            guard project.matchClips.count == spans.count else { return false }
+            return project.matchClips.indices.allSatisfy { index in
+                let clip: CaptionClip = project.matchClips[index]
                 let range: ClosedRange<Double> = Self.kept(clip.start, clip.end, in: spans[index])
                 return Self.near(range.lowerBound, wantedRanges[index].lowerBound)
                     && Self.near(range.upperBound, wantedRanges[index].upperBound)
@@ -194,7 +199,7 @@ final class CaptionStore: @unchecked Sendable {
     /// 檔名和順序都一樣、總長也一樣，才是同一支。length 讀不到（nil）就只看檔名。
     func existing(takes: [String], length: Double?) async -> CaptionProject? {
         guard !takes.isEmpty else { return nil }
-        let found: [CaptionProject] = await candidates(files: takes) { $0.clips.map(\.file) == takes }
+        let found: [CaptionProject] = await candidates(files: takes) { $0.matchClips.map(\.file) == takes }
         guard let length, length.isFinite else { return Self.best(found) }
         return Self.best(found.filter { abs($0.duration - length) <= 0.5 })
     }
@@ -219,7 +224,7 @@ final class CaptionStore: @unchecked Sendable {
                 }
                 // 讀的時候可能從備份救回來重寫過，時間和大小在讀完之後才記。
                 if let now = self.stamp(id) {
-                    entries[key] = IndexEntry(files: project.clips.map(\.file), modified: now.modified, size: now.size)
+                    entries[key] = IndexEntry(files: project.matchClips.map(\.file), modified: now.modified, size: now.size)
                 } else {
                     entries[key] = nil
                 }
@@ -279,8 +284,8 @@ final class CaptionStore: @unchecked Sendable {
     }
 
     private static func sameCuts(_ project: CaptionProject, _ sources: [CaptionSource]) -> Bool {
-        guard project.clips.count == sources.count else { return false }
-        return zip(project.clips, sources).allSatisfy { clip, source in
+        guard project.matchClips.count == sources.count else { return false }
+        return zip(project.matchClips, sources).allSatisfy { clip, source in
             near(clip.start, source.start) && near(clip.end, source.end)
         }
     }
@@ -317,7 +322,8 @@ final class CaptionStore: @unchecked Sendable {
                 if clips.contains(where: { $0.file == name }) { name = "\(index)-\(name)" }
                 try attach(source.url, to: staging.appendingPathComponent(name))
                 clips.append(CaptionClip(file: name, start: source.start, end: source.end, script: source.script,
-                                         hearing: source.hearing))
+                                         hearing: source.hearing,
+                                         firstSound: source.firstSound, lastSound: source.lastSound))
             }
             let project = CaptionProject(id: id, isLandscape: isLandscape, duration: 0, clips: clips, style: style)
             let data = try Self.encode(project)
@@ -425,7 +431,7 @@ final class CaptionStore: @unchecked Sendable {
         } else {
             let names = (try? manager.contentsOfDirectory(atPath: folder(id).path)) ?? []
             let movies: [String] = names
-                .filter { $0.hasSuffix(".mov") && !$0.hasPrefix(Self.burnedPrefix) && !$0.hasPrefix(".") }
+                .filter { $0.hasSuffix(".mov") && !$0.hasPrefix(Self.burnedPrefix) && !$0.hasPrefix(".") && $0 != Self.exportedName }
                 .sorted()
             guard !movies.isEmpty else { throw CaptionStoreError.videoMissing }
             let clips: [CaptionClip] = movies.map { CaptionClip(file: $0, start: nil, end: nil, script: "") }
@@ -519,11 +525,14 @@ final class CaptionStore: @unchecked Sendable {
         }
     }
 
-    /// 還沒有任何字幕的專案才刪（辨識被取消時用）。
+    /// 還沒有任何字幕、也沒剪過、沒開聲音優化、沒匯出過的專案才刪（辨識被取消時用）。
     func discardIfEmpty(_ id: UUID) async {
         try? await run { () -> Void in
             let project = try self.read(id)
-            guard project.lines.isEmpty, project.recognition == nil, project.burnedFile == nil else { return }
+            // 沒字幕但剪過的也要留，剪法存在這裡；聲音設定、匯出的成品也是。
+            guard project.lines.isEmpty, project.recognition == nil, project.burnedFile == nil,
+                  project.cuts.isEmpty, !project.sound.isOn,
+                  !self.manager.fileExists(atPath: self.url(Self.exportedName, in: id).path) else { return }
             // 有壞掉留底的 project.json，現在這份空的是救回來的，留底裡可能還有改過的字。
             let names = try self.manager.contentsOfDirectory(atPath: self.folder(id).path)
             guard !names.contains(where: { $0.hasPrefix(Self.badPrefix) }) else { return }

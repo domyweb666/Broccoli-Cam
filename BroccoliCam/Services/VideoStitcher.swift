@@ -4,9 +4,12 @@ enum VideoStitchError: LocalizedError {
     case noVideoTrack
     case cannotExport
     case exportFailed(String)
+    /// 照剪法剪完，長度和算出來的對不上。
+    case cannotCut
 
     var errorDescription: String? {
         switch self {
+        case .cannotCut: return "這支影片剪不起來，原片沒有動。"
         case .noVideoTrack: return "有一段影片讀不到畫面。"
         case .cannotExport: return "這支裝置無法輸出接好的影片。"
         case .exportFailed(let reason): return "接片失敗：\(reason)"
@@ -89,6 +92,64 @@ enum VideoStitcher {
             cursor = cursor + range.duration
         }
         return (composition, offsets, durations, transform)
+    }
+
+    // MARK: - 剪法
+
+    /// 套了剪法的時間軸。
+    struct Edited {
+        let composition: AVMutableComposition
+        /// 各段在成品裡的起點、長度（秒）。整段都被剪掉的那一段長度是 0。
+        let offsets: [Double]
+        let durations: [Double]
+        let transform: CGAffineTransform
+        /// 原時間（還沒剪的整支）和成品時間怎麼換。沒剪的話 isIdentity 是 true。
+        let timeline: EditTimeline
+    }
+
+    /// 先照 composition(_:) 把各段排好，再把剪法要剪掉的範圍從整條時間軸拿掉，同一個檔中間可以剪好幾處。
+    /// cuts 的時間是排好之後整支影片的秒數（和字幕句子同一個基準），沒啟用的不算。
+    ///
+    /// - 沒有要剪的（空的、都沒啟用、或剪完太短被 EditTimeline 擋下來）：回來的就是 composition(_:) 那一份，一點都沒動。
+    /// - 畫面和每一條聲音軌一起剪（單聲道、立體聲分開的兩條都會剪到），所以聲音不會跟畫面錯開。
+    /// - 實際剪在哪以回傳的 timeline 為準，字幕要用它換時間。
+    static func composition(_ clips: [Clip], cuts: [CaptionCut]) async throws -> Edited {
+        let built = try await composition(clips)
+        let whole: CMTime = try await built.composition.load(.duration)
+        let length: Double = whole.isNumeric ? whole.seconds : built.durations.reduce(0, +)
+        let timeline = EditTimeline(duration: length, cuts: cuts)
+        guard !timeline.isIdentity, whole.isNumeric else {
+            return Edited(composition: built.composition, offsets: built.offsets, durations: built.durations,
+                          transform: built.transform,
+                          timeline: timeline.isIdentity ? timeline : EditTimeline(duration: length))
+        }
+
+        // 從後面往前剪，前面的時間才不會跟著跑掉。
+        for span in timeline.removed.reversed() {
+            let start = CMTime(seconds: span.start, preferredTimescale: 600)
+            // 剪到片尾的直接用時間軸的結尾，不留一小截。
+            let end: CMTime = span.end >= timeline.duration
+                ? whole : CMTime(seconds: span.end, preferredTimescale: 600)
+            guard end > start else { continue }
+            built.composition.removeTimeRange(CMTimeRange(start: start, end: end))
+        }
+
+        // 剪完的長度要和算出來的一樣，不一樣的話字幕會對不上，寧可不給用。
+        let cut: CMTime = try await built.composition.load(.duration)
+        guard cut.isNumeric, abs(cut.seconds - timeline.outputDuration) <= 0.05 else {
+            throw VideoStitchError.cannotCut
+        }
+
+        var offsets: [Double] = []
+        var durations: [Double] = []
+        for (offset, duration) in zip(built.offsets, built.durations) {
+            let from: Double = timeline.outputTime(for: offset)
+            let to: Double = timeline.outputTime(for: offset + duration)
+            offsets.append(from)
+            durations.append(max(0, to - from))
+        }
+        return Edited(composition: built.composition, offsets: offsets, durations: durations,
+                      transform: built.transform, timeline: timeline)
     }
 
     /// 音軌是幾聲道（1 或 2，讀不到當 1）。
