@@ -153,6 +153,8 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
             return
         }
         #endif
+        // 主畫面停錄那一下剛震完就進來的話，震動還開著。
+        StopHaptics.silence(log: log)
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetoothA2DP])

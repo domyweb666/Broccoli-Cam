@@ -40,6 +40,8 @@ struct SettingsView: View {
                     Text("錄好的段落不會刪掉。再打開分段錄影，就可以接著錄。")
                 }
         }
+        // 測試開關叫出來的更新提示蓋在設定頁上，正式版沒有作用
+        .updateNoticeTests()
     }
 
     private var styledForm: some View {
@@ -74,7 +76,10 @@ struct SettingsView: View {
             micSection
             subtitleSection
             supportSection
+            updateSection
             advancedSection
+            // 測試開關放最下面，只有 Debug 和 TestFlight 看得到
+            UpdateNoticeTestSection(center: UpdateNoticeSetup.center)
         }
     }
 
@@ -102,6 +107,13 @@ struct SettingsView: View {
             } footer: {
                 Text(SupportChatText.settingsFooter)
             }
+        }
+    }
+
+    /// App Store 有新版本時要不要提示。自己一區：跟支援對話放一起的話，那一區下面寫的「這一列」會看不出是哪一列。
+    private var updateSection: some View {
+        Section {
+            UpdateNoticeToggleRow(center: UpdateNoticeSetup.center)
         }
     }
 

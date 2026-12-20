@@ -107,6 +107,7 @@
 - 跟讀、錄完檢查、一鍵整理、剪一剪、字幕要聽懂你講了什麼，用的是 Apple 內建的語音辨識，語言固定是台灣中文（zh-TW）。每次開始辨識前，App 會先問系統這支手機能不能在裝置上辨識中文：能，就指定只在手機上辨識，聲音不會離開手機；不能，聲音會送到 Apple 的伺服器辨識。能不能在裝置上辨識是系統決定的，跟機型、iOS 版本、有沒有下載中文聽寫資料有關。
 - 會送到 Apple 的時候畫面上有寫：錄影中有一行「聲音送 Apple 辨識中」，剪一剪和校對字幕的頁面寫著「聲音會送到 Apple 辨識」。辨識出來的字只存在手機裡的字幕專案。
 - 設定裡的「支援對話」可以寫訊息給我。按傳送時，你寫的字、附的圖，還有 App 版本、iOS 版本、機型代號和語言會送到我的網站 domyweb.org，文字會交給 Anthropic 的 Claude 自動分類。送出過之後，打開 App 會查一次有沒有新回覆。沒送出過訊息，就不會連到我的網站。
+- 打開 App 時，一天最多向 App Store 查一次有沒有新版本，不帶你的任何資料。不想查就到設定關掉「產品更新」。
 
 ## 需求
 
@@ -214,7 +215,7 @@ xcrun xcresulttool export attachments --path TestResults.xcresult --output-path 
 
 兩個 workflow 都在 GitHub Actions 的 macOS runner 上跑，用最新的正式版 Xcode，先 `xcodegen generate` 再編。
 
-- `.github/workflows/ios-check.yml`，Actions 裡叫「編譯檢查（分支）」：push 到檔案裡列的開發分支（目前是 round14-edit-audio、uiux-revamp、round14-combined、redesign-1212、redesign-1213），或在 Actions 頁手動跑。編模擬器版和真機版 Release，在模擬器跑單元測試和畫面截圖測試，截圖上傳成 artifact `screenshots`，編譯紀錄是 `build-logs`。Swift 警告只要有一條就算失敗。不簽章、不上傳。
+- `.github/workflows/ios-check.yml`，Actions 裡叫「編譯檢查（分支）」：push 到檔案裡列的開發分支（目前是 round14-edit-audio、uiux-revamp、round14-combined、redesign-1212、redesign-1213、game-ux-1220），或在 Actions 頁手動跑。編模擬器版和真機版 Release，在模擬器跑單元測試和畫面截圖測試，截圖上傳成 artifact `screenshots`，編譯紀錄是 `build-logs`。Swift 警告只要有一條就算失敗。不簽章、不上傳。
 - `.github/workflows/ios.yml`，Actions 裡叫「iOS」：push 到 `main`、在 Actions 頁手動跑，或任何分支 push 時最新那筆 commit 訊息含 `[testflight]`，才會跑。先不簽章編一次，再用 App Store Connect API 金鑰自動簽章、封存，上傳到 TestFlight。
 
 發 TestFlight 的步驟：

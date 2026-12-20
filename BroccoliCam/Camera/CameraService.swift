@@ -884,6 +884,8 @@ final class CameraService: NSObject, ObservableObject {
             }
             // 分析中動過的曝光和測光先還原。
             self.applyLookToDevice()
+            // 停錄那一下的震動可能還開著，錄影中不准震。
+            StopHaptics.silence(log: { self.log($0) })
             do {
                 let recorder = try self.makeRecorder(turn: turn, url: url)
                 self.pipeline.setRecorder(recorder)

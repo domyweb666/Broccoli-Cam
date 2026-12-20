@@ -34,6 +34,10 @@ final class FinishModel: ObservableObject {
     /// 現在能復原的那一筆。
     var patchUndo: PatchSnapshot? { patchSteps.last?.snapshot }
     @Published private(set) var tidy: Tidy = .idle
+    /// 一鍵整理剛做完那一下：紙片飛走、結算卡的數字往上跳。播完就清掉；沒剪到東西不播。
+    @Published private(set) var tidyShow: TidyShow?
+    /// 剛補好、檢查小卡上要亮一下的那幾筆。
+    @Published private var litPatches: [CaptionPatch] = []
     /// 正在為一鍵整理、聲音建專案或存檔。
     @Published private(set) var isBusy = false
     /// 黃字的問題（一鍵整理、聲音存不進去）。
@@ -67,6 +71,11 @@ final class FinishModel: ObservableObject {
     private var tidyHold: (Bool) -> Void = { _ in }
     private var tidyLog: (String) -> Void = { _ in }
     private var noteTask: Task<Void, Never>?
+    private var showTask: Task<Void, Never>?
+    private var freshTask: Task<Void, Never>?
+    /// 補錄畫面還蓋著，等它關掉才亮的那幾筆。
+    private var waitingPatches: [CaptionPatch] = []
+    private var isPatchScreenUp = false
     private var previewKey: PreviewKey?
     private var previewVideo: CaptionVideo?
     private var previewTask: Task<Void, Never>?
@@ -346,6 +355,7 @@ final class FinishModel: ObservableObject {
                 project = current
                 beforeTidy = before
                 for index in patchSteps.indices { patchSteps[index].tidyCuts = nil }
+                play(TidyShow(began: Date(), slips: CutSlip.make(from: current)))
                 tidy = .done
                 AchievementStore.shared.record(.tidy)
                 sound.sync(current)
@@ -371,6 +381,22 @@ final class FinishModel: ObservableObject {
         }
     }
 
+    /// 播一次剛整理完的那一下，播完自己清掉。一張紙片都沒有就不播。
+    private func play(_ show: TidyShow?) {
+        showTask?.cancel()
+        showTask = nil
+        guard let show, !show.slips.isEmpty else {
+            tidyShow = nil
+            return
+        }
+        tidyShow = show
+        showTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((TidyShow.length + 0.1) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.tidyShow = nil
+        }
+    }
+
     func cancelTidy() {
         tidyTask?.cancel()
     }
@@ -379,6 +405,7 @@ final class FinishModel: ObservableObject {
     func undoTidy() {
         guard tidy == .done, let before = beforeTidy, let id = project?.id, !isBusy else { return }
         isBusy = true
+        play(nil)
         Task {
             do {
                 var current = try await store.open(id)
@@ -469,6 +496,8 @@ final class FinishModel: ObservableObject {
         let at: Double
         let length: Double
         let canUndo: Bool
+        /// 剛補好的，那一列亮一下。
+        let isFresh: Bool
     }
 
     /// 檢查小卡的一處漏講補過了沒。
@@ -476,7 +505,8 @@ final class FinishModel: ObservableObject {
         guard let current = project, let patch = current.patch(for: script) else { return nil }
         let at: Double = current.editTimeline.outputTime(for: patch.time)
         return PatchInfo(script: patch.script, at: at, length: patch.length,
-                         canUndo: patchUndo?.patch.lineID == patch.lineID && patchUndo?.patch.file == patch.file)
+                         canUndo: patchUndo?.patch.isSame(as: patch) ?? false,
+                         isFresh: litPatches.contains { $0.isSame(as: patch) })
     }
 
     /// 預覽進度條上補錄那幾段（0–1）。預覽播的是原片（還沒換成專案）時是空的。
@@ -553,6 +583,7 @@ final class FinishModel: ObservableObject {
             }
             let targets: [PatchTarget] = await PatchFlow.targets(project: current, groups: found, look: look)
             if targets.isEmpty { problem = "補錄畫面打不開，再試一次" }
+            isPatchScreenUp = !targets.isEmpty
             return targets
         } catch {
             if held { hold(false) }
@@ -591,6 +622,7 @@ final class FinishModel: ObservableObject {
                 }
                 patchAfter = (made.project.clips, made.project.lines, made.project.cuts)
                 project = made.project
+                lightUp(made.snapshots.map(\.patch))
                 sound.sync(made.project)
                 reloadPreview()
                 show(made.snapshots.count > 1 ? "補好 \(made.snapshots.count) 處" : "補好了")
@@ -635,8 +667,37 @@ final class FinishModel: ObservableObject {
         }
     }
 
-    /// 補錄畫面關掉了：聲音切回播放，喇叭才有聲音。
+    /// 剛補好的那幾筆要亮一下。補錄畫面還蓋著就等它關掉（最多 2 秒），不然亮完了都沒看到。
+    private func lightUp(_ patches: [CaptionPatch]) {
+        waitingPatches = patches
+        guard isPatchScreenUp else {
+            lightWaiting()
+            return
+        }
+        freshTask?.cancel()
+        freshTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(FreshPatch.wait * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.lightWaiting()
+        }
+    }
+
+    private func lightWaiting() {
+        guard !waitingPatches.isEmpty else { return }
+        litPatches = waitingPatches
+        waitingPatches = []
+        freshTask?.cancel()
+        freshTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(FreshPatch.hold * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.litPatches = []
+        }
+    }
+
+    /// 補錄畫面關掉了：剛補好的亮一下；聲音切回播放，喇叭才有聲音。
     func patchClosed() {
+        isPatchScreenUp = false
+        lightWaiting()
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .moviePlayback)
@@ -750,6 +811,8 @@ final class FinishModel: ObservableObject {
     func teardown() {
         player.pause()
         tidyTask?.cancel()
+        play(nil)
+        freshTask?.cancel()
         previewTask?.cancel()
         sound.cancel()
     }

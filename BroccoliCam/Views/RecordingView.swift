@@ -7,6 +7,7 @@ struct RecordingView: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: ScriptLibrary
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var viewModel = RecordingViewModel()
     @StateObject private var orientation = OrientationMonitor()
     @StateObject private var companion = CompanionModel()
@@ -19,6 +20,8 @@ struct RecordingView: View {
     /// 主畫面直放時的「素材」「成就」。
     @State private var libraryPage: LibraryPage?
     @State private var showModes = false
+    /// 點了比例小標跳出來的說明。放在這裡不放 StatusRow，更新提示才知道它開著。
+    @State private var showRatioInfo = false
     @State private var showLook = false
     /// 提詞框調整模式（拖位置、改大小、字級）。錄影中不能進。
     @State private var adjusting = false
@@ -38,6 +41,8 @@ struct RecordingView: View {
     @State private var overlayHeight: CGFloat = 0
     /// 錄前暖身正在跑（按了「暖身」才有）。
     @State private var warmup: WarmupModel?
+    /// 更新後的「新功能」頁蓋滿畫面。這時音量鍵、藍牙鍵都不算數；不能放進 remoteActive，isQuiet 也看它，頁面會自己收掉。
+    @State private var noticeCovers = false
 
     private enum AfterSheet {
         case open(String)
@@ -50,6 +55,18 @@ struct RecordingView: View {
         presented
             .statusBarHidden(true)
             .persistentSystemOverlays(.hidden)
+            .updateNotice(canShow: isQuiet) { covering in
+                noticeCovers = covering
+                updateHardwareEnabled()
+            }
+    }
+
+    /// 主畫面安靜、沒有東西蓋著，可以出更新提示。條件照 startWarmup，再加各種視窗和面板。
+    private var isQuiet: Bool {
+        guard scenePhase == .active, remoteActive, !viewModel.isBusy, viewModel.pending == nil,
+              viewModel.precheck == nil, !viewModel.isCaptionEditing else { return false }
+        // afterSheet：一頁正在收、下一頁等著打開，中間那一下不算安靜。
+        return warmup == nil && !showLook && !showRatioInfo && afterSheet == nil
     }
 
     /// 版面：預覽、控制列、側邊的快速開關、橫放時的側邊列、畫面優化面板。
@@ -122,7 +139,8 @@ struct RecordingView: View {
                 WarmupLayer(model: warmup,
                             onSkip: { endWarmup() },
                             onRecord: { endWarmup(thenRecord: true) },
-                            onClose: { endWarmup() })
+                            onClose: { endWarmup() },
+                            onDone: { companion.nodOnce() })
                     .transition(.opacity)
                     .zIndex(19)
             }
@@ -747,7 +765,7 @@ struct RecordingView: View {
 
     /// 藍牙踏板、翻頁器。有東西蓋在主畫面上的時候放掉，才不會搶走打字。
     private var remoteCatcher: some View {
-        RemoteKeyCatcher(isActive: remoteActive) { key in
+        RemoteKeyCatcher(isActive: remoteActive && !noticeCovers) { key in
             guard let action = settings.remoteBindings.action(for: key) else { return }
             viewModel.perform(action)
         }
@@ -818,6 +836,19 @@ struct RecordingView: View {
                 // 剛錄完一段，留用／重錄的按鈕在面板底下，把面板收起來。
                 if waiting { showLook = false }
             }
+    }
+
+    /// 好好錄完、檔案存好了：震一下、聆聽者點一次頭。另外包一層，上面那串再長編譯器會算不完。
+    private var stopObserved: some View {
+        observed
+            .onChange(of: viewModel.stopMark.saves) { _, _ in stopSaved() }
+    }
+
+    private func stopSaved() {
+        guard scenePhase == .active, !reduceMotion else { return }
+        let service: CameraService = camera
+        companion.nodOnce()
+        StopHaptics.success { service.log($0) }
     }
 
     /// 和稿子、提詞有關的監聽。
@@ -938,7 +969,7 @@ struct RecordingView: View {
 
     /// 上次沒存的影片、收著的段落、最近丟掉。開 App 不再跳視窗問，主畫面提示條按「處理」才打開（研究 21 改善 2）。
     private var unsavedPresented: some View {
-        observed
+        stopObserved
             .sheet(isPresented: $showUnsaved, onDismiss: runAfterSheet) {
                 UnsavedSheet(viewModel: viewModel,
                              onOpen: { file in afterSheet = .open(file) },
@@ -1075,7 +1106,8 @@ struct RecordingView: View {
                   sideways: uiAngle != 0,
                   showsMode: uiAngle != 0,
                   style: style,
-                  showModes: $showModes)
+                  showModes: $showModes,
+                  showRatioInfo: $showRatioInfo)
     }
 
     private var segmentBar: some View {
@@ -1199,7 +1231,8 @@ struct RecordingView: View {
     }
 
     private func updateHardwareEnabled() {
-        viewModel.hardwareEnabled = !(showScript || showSettings || libraryPage != nil || showModes || showUnsaved || adjusting)
+        viewModel.hardwareEnabled = !(showScript || showSettings || libraryPage != nil || showModes || showUnsaved || adjusting
+            || noticeCovers)
     }
 
     /// 有稿子要唸、又開著語音跟隨，先把辨識權限問完，不要等按了錄影才跳出來。
@@ -1747,7 +1780,7 @@ private struct StatusRow: View {
     /// 膠囊的底：橫放照舊、直放 B 版狀態排實心、直放 A 版疊在預覽上黑 50%。
     var style: StatusChipStyle = .plain
     @Binding var showModes: Bool
-    @State private var showRatioInfo = false
+    @Binding var showRatioInfo: Bool
 
     private var timeText: String {
         let now = Self.format(elapsed)
@@ -2138,6 +2171,12 @@ private struct ControlBar: View {
         !viewModel.isBusy && viewModel.pending == nil
     }
 
+    /// 等決定留不留、接片中，錄影鍵變淡不能按。停錄的勾還在時先不變淡（.plain 一停用就會自己變暗），
+    /// 這時候按了也沒事，primaryTapped 會擋。
+    private var dimsRecord: Bool {
+        (viewModel.pending != nil || viewModel.isMerging) && !viewModel.stopMark.isShown
+    }
+
     var body: some View {
         if compact {
             buttons
@@ -2179,15 +2218,15 @@ private struct ControlBar: View {
                 BarSlot()
             }
 
-            RecordButton(phase: viewModel.phase) {
+            RecordButton(phase: viewModel.phase, isDone: viewModel.stopMark.isShown, angle: angle) {
                 viewModel.primaryTapped(
                     countdown: settings.countdown,
                     autoPrompt: settings.autoStartPrompter && settings.usesPrompter
                 )
             }
             .frame(maxWidth: .infinity)
-            .disabled(viewModel.pending != nil || viewModel.isMerging)
-            .opacity(viewModel.pending != nil || viewModel.isMerging ? 0.35 : 1)
+            .disabled(dimsRecord)
+            .opacity(dimsRecord ? 0.35 : 1)
 
             if compact {
                 // 「模式」：打開拍攝模式選單（原本膠囊列上的模式膠囊搬來這裡），圖示跟著現在看稿的方式換。
@@ -2223,6 +2262,7 @@ private struct ControlBar: View {
 /// 分段錄影時顯示在控制列上方：目前第幾段、切換段落、剛錄完時選留用或重錄。
 private struct SegmentBar: View {
     @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject var viewModel: RecordingViewModel
     /// 「看這段」原地播的播放器，中鍵跟著它換「暫停」。
     @ObservedObject var player: SegmentPreviewPlayer
@@ -2272,29 +2312,7 @@ private struct SegmentBar: View {
                 .disabled(!canGoBack)
                 .opacity(canGoBack ? 1 : 0.3)
 
-                HStack(spacing: 6) {
-                    Text("第 \(viewModel.currentIndex + 1)／\(viewModel.pieces.count) 段")
-                        .font(.subheadline.weight(.semibold))
-                    if showsEstimate {
-                        Text(estimateText)
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.7))
-                            .monospacedDigit()
-                    }
-                    if viewModel.currentHasTake && viewModel.pending == nil {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.good)
-                    }
-                    if let note = viewModel.currentCheckNote {
-                        // 錄好了的勾不可以讓人以為檢查過。
-                        Text(note)
-                            .font(.footnote)
-                            .foregroundStyle(.yellow)
-                    }
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                positionArea
 
                 Button {
                     viewModel.step(1)
@@ -2372,6 +2390,56 @@ private struct SegmentBar: View {
         .padding(.vertical, 8)
         .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 10)
+    }
+
+    /// 中間那塊：珠子在「第 3／5 段」上面，高度跟兩邊的箭頭一樣，有沒有珠子分段列都一樣高。
+    /// 字放大到珠子放不下就只留字；輔助大字本來就比箭頭高，照字的高度長，不切字。
+    @ViewBuilder
+    private var positionArea: some View {
+        let beads: [SegmentBeads.Bead] = self.beads
+        if beads.isEmpty || typeSize.isAccessibilitySize {
+            positionText
+        } else {
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 2) {
+                    SegmentBeadsRow(beads: beads, pulse: viewModel.keptPulse)
+                    positionText
+                }
+                positionText
+            }
+            .frame(height: 36)
+        }
+    }
+
+    private var beads: [SegmentBeads.Bead] {
+        SegmentBeads(count: viewModel.pieces.count, kept: Set(viewModel.takes.keys),
+                     current: viewModel.currentIndex).beads
+    }
+
+    private var positionText: some View {
+        HStack(spacing: 6) {
+            Text("第 \(viewModel.currentIndex + 1)／\(viewModel.pieces.count) 段")
+                .font(.subheadline.weight(.semibold))
+            if showsEstimate {
+                Text(estimateText)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .monospacedDigit()
+            }
+            if viewModel.currentHasTake && viewModel.pending == nil {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.good)
+            }
+            if let note = viewModel.currentCheckNote {
+                // 錄好了的勾不可以讓人以為檢查過。
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.yellow)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 
     /// 卡片底 --bc-cell #2C2C2E、第二層 --bc-cell-2 #3A3A3C。
@@ -2457,6 +2525,66 @@ private struct SegmentBar: View {
     }
 }
 
+/// 一段一顆的珠子。橫放的側邊列很窄，放不下就整列不畫。旁白念下面那行字就夠了，這裡不念。
+private struct SegmentBeadsRow: View {
+    let beads: [SegmentBeads.Bead]
+    let pulse: KeptPulse?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) {
+                ForEach(beads) { bead in
+                    SegmentBeadView(bead: bead, pulse: pulse)
+                }
+            }
+            Color.clear
+                .frame(width: 0, height: 0)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// 一顆珠子：留用了是實心綠，現在這段是大一點的白圈（留用過的裡面還是綠的），其他是淡圈。
+/// 剛按留用的那顆放大再回來，不擋按鈕；開著「減少動態效果」就直接變綠。
+private struct SegmentBeadView: View {
+    let bead: SegmentBeads.Bead
+    let pulse: KeptPulse?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isBig = false
+
+    private static let size: CGFloat = 7
+    private static let currentSize: CGFloat = 10
+
+    private var ring: Color {
+        if bead.isCurrent { return .white }
+        return bead.isKept ? .clear : .white.opacity(0.45)
+    }
+
+    var body: some View {
+        let side: CGFloat = bead.isCurrent ? Self.currentSize : Self.size
+        let fillSide: CGFloat = bead.isCurrent ? Self.currentSize - 5 : Self.size
+        ZStack {
+            Circle()
+                .fill(bead.isKept ? Theme.good : .clear)
+                .frame(width: fillSide, height: fillSide)
+            Circle()
+                .strokeBorder(ring, lineWidth: bead.isCurrent ? 1.5 : 1)
+                .frame(width: side, height: side)
+        }
+        .frame(width: side, height: Self.currentSize)
+        .scaleEffect(isBig ? 1.7 : 1)
+        .onChange(of: pulse) { _, new in
+            guard !reduceMotion, let new, new.index == bead.index else { return }
+            withAnimation(.easeOut(duration: 0.14)) {
+                isBig = true
+            } completion: {
+                withAnimation(.easeInOut(duration: 0.24)) { isBig = false }
+            }
+        }
+    }
+}
+
 private struct BarButton: View {
     let title: String
     let systemImage: String
@@ -2515,7 +2643,13 @@ private struct BarSlot: View {
 
 private struct RecordButton: View {
     let phase: RecordingViewModel.Phase
+    /// 使用者剛按停：收成綠底白勾，檔案存好再留一下（StopMark）。
+    let isDone: Bool
+    /// 橫放時勾跟著轉正。
+    let angle: Double
     let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isStopShape: Bool {
         switch phase {
@@ -2524,20 +2658,42 @@ private struct RecordButton: View {
         }
     }
 
+    /// 方塊只在錄影那一路；打勾時回到整顆圓。
+    private var isSquare: Bool {
+        isStopShape && !isDone
+    }
+
+    private var motion: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.18)
+    }
+
+    /// 存好之後勾還在，但已經可以再錄，旁白照舊念「開始錄影」。
+    private var label: String {
+        guard isStopShape else { return "開始錄影" }
+        return isDone ? "已停止" : "停止"
+    }
+
     var body: some View {
         Button(action: action) {
             ZStack {
                 Circle()
                     .stroke(.white, lineWidth: 5)
                     .frame(width: 68, height: 68)
-                RoundedRectangle(cornerRadius: isStopShape ? 7 : 27, style: .continuous)
-                    .fill(Theme.record)
-                    .frame(width: isStopShape ? 28 : 54, height: isStopShape ? 28 : 54)
+                RoundedRectangle(cornerRadius: isSquare ? 7 : 27, style: .continuous)
+                    .fill(isDone ? Theme.good : Theme.record)
+                    .frame(width: isSquare ? 28 : 54, height: isSquare ? 28 : 54)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(.white)
+                    .rotationEffect(.degrees(angle))
+                    .scaleEffect(isDone ? 1 : 0.5)
+                    .opacity(isDone ? 1 : 0)
             }
-            .animation(.easeInOut(duration: 0.18), value: isStopShape)
+            .animation(motion, value: isSquare)
+            .animation(motion, value: isDone)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isStopShape ? "停止" : "開始錄影")
+        .accessibilityLabel(label)
     }
 }

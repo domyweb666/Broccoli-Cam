@@ -9,6 +9,7 @@ struct VideoReviewView: View {
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let video: RecordedVideo
     /// 錄完的檢查。
     @ObservedObject var checker: TakeChecker
@@ -232,50 +233,88 @@ struct VideoReviewView: View {
 
     // MARK: - 版面
 
+    private static let pageTop = "pageTop"
+
     private var screen: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 0) {
-                    Text(factsText)
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(CutLook.text72)
-                        .multilineTextAlignment(.center)
-                        .frame(minHeight: 18)
-                    FinishPreview(model: finish, clock: finish.clock, isLandscape: video.isLandscape)
-                        .padding(.top, 10)
-                    if case .failed(let message) = saveState {
-                        problemText(message)
-                    }
-                    checkRow
-                        .padding(.top, 12)
-                    processList
-                        .padding(.top, 12)
-                    captionNotes
-                    primaryButton
-                        .padding(.top, 12)
-                    Text(primaryNote)
-                        .font(.caption)
-                        .foregroundStyle(CutLook.text60)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 6)
-                    secondaryRow
-                        .padding(.top, 4)
-                    if case .failed(let message) = exportState {
-                        problemText(message)
-                    }
-                    subtitleRow
-                        .padding(.top, 4)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content
+                        .id(Self.pageTop)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 20)
-                .padding(.bottom, 24)
+                .onChange(of: finish.tidy) { _, step in
+                    // 整理完回到頁頂，紙片和結算卡才看得到。直接跳，不用動畫，按鈕才不會一邊按一邊跑。
+                    if step == .done { proxy.scrollTo(Self.pageTop, anchor: .top) }
+                }
             }
             .overlay(alignment: .center) {
                 noteBubble
             }
         }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            Text(factsText)
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(CutLook.text72)
+                .multilineTextAlignment(.center)
+                .frame(minHeight: 18)
+            FinishPreview(model: finish, clock: finish.clock, isLandscape: video.isLandscape)
+                .padding(.top, 10)
+            if case .failed(let message) = saveState {
+                problemText(message)
+            }
+            wrapUp
+            checkRow
+                .padding(.top, 12)
+            processList
+                .padding(.top, 12)
+            captionNotes
+            if !showsWrapUp {
+                exportArea
+                    .padding(.top, 12)
+            }
+            secondaryRow
+                .padding(.top, 4)
+            if case .failed(let message) = exportState {
+                problemText(message)
+            }
+            subtitleRow
+                .padding(.top, 4)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 24)
+    }
+
+    /// 一鍵整理做完了，出結算卡。按復原就收掉。
+    private var showsWrapUp: Bool { finish.tidy == .done && finish.project != nil }
+
+    /// 收工結算卡。「匯出到照片」搬進卡片裡，同一時間只有一顆。
+    @ViewBuilder
+    private var wrapUp: some View {
+        if showsWrapUp {
+            WrapUpCard(takes: WrapUp.takeCount(video), project: finish.project, sound: finish.sound,
+                       show: reduceMotion ? nil : finish.tidyShow) {
+                exportArea
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    /// 主要動作和底下那行說明。
+    private var exportArea: some View {
+        VStack(spacing: 6) {
+            primaryButton
+            Text(primaryNote)
+                .font(.caption)
+                .foregroundStyle(CutLook.text60)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func problemText(_ message: String) -> some View {

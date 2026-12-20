@@ -5,6 +5,7 @@ import XCTest
 /// settings 設定頁（最上面是成就卡，往下捲兩次截到底）。素材頁另外截一張字放大（XXL）的。
 /// 錄前檢查的小卡用 home 加 -debugPrecheck（假裝量到背光和太吵），按錄影鍵等小卡出來，一般字級和大字各一張。
 /// 錄前暖身用 home 按「暖身」，呼吸那步和最後一頁各截一張。
+/// 更新提示用 updateNotice（首頁的樣子）和 settings 最下面的測試開關，一般字級和最大字級各截。
 /// 截圖檔名 screen- 開頭。
 final class ScreensUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -273,6 +274,102 @@ final class ScreensUITests: XCTestCase {
         app.swipeUp()
         sleep(1)
         shot(app, "screen-09-settings-bottom")
+    }
+
+    /// 更新提示在首頁：先新功能頁，關掉換新版本卡片；不能跳的時候馬上收掉，沒看完的回來再出現，看過就不再出現。
+    func testUpdateNoticeAtHome() throws {
+        let app = launch("updateNotice")
+        let home = app.buttons["假裝回到首頁"].firstMatch
+        let record = app.buttons["假裝開始錄影"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 30), "示範畫面沒打開")
+        sleep(1)
+        XCTAssertFalse(app.buttons["知道了"].firstMatch.exists, "還不能跳就跳了")
+        home.tap()
+        let gotIt = app.buttons["知道了"].firstMatch
+        XCTAssertTrue(gotIt.waitForExistence(timeout: 5), "沒有先顯示新功能頁")
+        XCTAssertTrue(text(app, "花椰菜相機 1.2").exists, "新功能頁沒有寫版本")
+        sleep(1)
+        shot(app, "screen-25-whats-new")
+        gotIt.tap()
+
+        let later = app.buttons["之後再說"].firstMatch
+        XCTAssertTrue(later.waitForExistence(timeout: 5), "關掉新功能頁，沒有換成新版本卡片")
+        XCTAssertTrue(isGone(gotIt), "新功能頁沒收掉")
+        XCTAssertTrue(text(app, "花椰菜相機 1.3.0 可以更新了").exists, "卡片的版本不對")
+        sleep(1)
+        shot(app, "screen-26-update-card")
+        checkControlsOnScreen(app, ["前往 App Store", "之後再說", "關閉"])
+
+        record.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5), "卡片擋住了底下的按鈕")
+        XCTAssertTrue(isGone(later), "開始錄影了，卡片還在")
+        home.tap()
+        XCTAssertTrue(later.waitForExistence(timeout: 5), "沒看完的卡片沒有再出現")
+        later.tap()
+        XCTAssertTrue(isGone(later), "按了之後再說，卡片沒收掉")
+        record.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        home.tap()
+        XCTAssertTrue(record.waitForExistence(timeout: 5))
+        XCTAssertFalse(later.waitForExistence(timeout: 2), "看過的卡片又出現了")
+    }
+
+    /// 等它從畫面上消失（收掉有一點淡出的時間）。
+    private func isGone(_ element: XCUIElement) -> Bool {
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
+        return XCTWaiter.wait(for: [gone], timeout: 5) == .completed
+    }
+
+    /// 設定頁往下捲，到看得到、按得到為止。
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<20 {
+            if element.exists, element.isHittable { return }
+            app.swipeUp()
+        }
+    }
+
+    /// 設定頁的「產品更新」和最下面的測試開關：按了直接蓋在設定頁上，關得掉。
+    private func checkUpdateTests(_ app: XCUIApplication, shots: [String]) {
+        XCTAssertTrue(app.buttons["完成"].firstMatch.waitForExistence(timeout: 30), "設定頁沒打開")
+        let toggle = app.switches["產品更新"].firstMatch
+        scrollTo(toggle, in: app)
+        XCTAssertTrue(toggle.exists, "設定頁沒有「產品更新」")
+        let update = app.buttons["模擬有新版本"].firstMatch
+        scrollTo(update, in: app)
+        XCTAssertTrue(update.isHittable, "找不到「模擬有新版本」")
+        shot(app, shots[0])
+        update.tap()
+        XCTAssertTrue(app.buttons["前往 App Store"].firstMatch.waitForExistence(timeout: 5), "按了沒有反應")
+        sleep(1)
+        shot(app, shots[1])
+        checkControlsOnScreen(app, ["前往 App Store", "之後再說", "關閉"])
+        let later = app.buttons["之後再說"].firstMatch
+        later.tap()
+        XCTAssertTrue(isGone(later), "卡片關不掉")
+
+        let updated = app.buttons["模擬剛更新完"].firstMatch
+        scrollTo(updated, in: app)
+        updated.tap()
+        let gotIt = app.buttons["知道了"].firstMatch
+        XCTAssertTrue(gotIt.waitForExistence(timeout: 5), "沒有顯示新功能頁")
+        sleep(1)
+        shot(app, shots[2])
+        checkControlsOnScreen(app, ["知道了", "關閉"])
+        gotIt.tap()
+        XCTAssertTrue(isGone(gotIt), "新功能頁關不掉")
+        XCTAssertTrue(updated.waitForExistence(timeout: 5), "關掉之後沒有回到設定頁")
+    }
+
+    func testUpdateNoticeInSettings() throws {
+        checkUpdateTests(launch("settings"), shots: ["screen-27-settings-update", "screen-28-settings-update-card",
+                                                     "screen-29-settings-whats-new"])
+    }
+
+    func testUpdateNoticeLargeText() throws {
+        let app = launch("settings", ["-UIPreferredContentSizeCategoryName",
+                                      "UICTContentSizeCategoryAccessibilityXXXL"])
+        checkUpdateTests(app, shots: ["screen-30-settings-update-large", "screen-31-update-card-large",
+                                      "screen-32-whats-new-large"])
     }
 
     /// 按錄影鍵，等錄前檢查的小卡。清單剛開時還在讀，錄影鍵會先不理人，沒出來就再按一次。

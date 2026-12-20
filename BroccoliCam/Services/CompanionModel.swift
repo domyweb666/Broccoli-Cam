@@ -69,6 +69,12 @@ final class CompanionModel: ObservableObject {
         cancelPendingExpecting()
     }
 
+    /// 停錄存好、暖身做完時點一次頭，跟講話無關。沒開「有人聽」就沒事；播放器正在忙也就算了，不補。
+    func nodOnce() {
+        guard timer != nil else { return }
+        _ = onReaction?(.nod)
+    }
+
     private func setInstant(_ value: Bool) {
         instant = value
         reactor.reset()

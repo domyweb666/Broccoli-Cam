@@ -26,6 +26,7 @@ struct TakeCheckCard: View {
     var patchLocked = false
     /// 完成頁按了「還有 N 處」：全部列出來，每一處漏講都有自己的補錄鍵。
     @State private var showsAll = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 主畫面上少一列，才不會往上蓋到提詞。
     static let compactRows = 3
@@ -140,6 +141,7 @@ struct TakeCheckCard: View {
     }
 
     /// 補好的一處：綠勾「補好了「…」」，下面小字插在哪、多長，右邊「復原」（只有最後一次補的能復原）。
+    /// 剛補好的底色亮一下再淡掉；開了「減少動態效果」就不亮。
     private func patchedRow(_ row: TakeCheckSummary.Row, _ info: FinishModel.PatchInfo) -> some View {
         let title: String = (row.entry.title.map { $0 + " " } ?? "") + "補好了「\(row.issue.script)」"
         let detail: String = "插在 \(CutTime.position(info.at))，長 \(String(format: "%.1f", info.length)) 秒"
@@ -179,6 +181,12 @@ struct TakeCheckCard: View {
         }
         .padding(.vertical, 6)
         .frame(minHeight: Self.rowHeight)
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Theme.good.opacity(info.isFresh && !reduceMotion ? 0.24 : 0))
+                .padding(.horizontal, -6)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: info.isFresh)
+        }
     }
 
     /// 「還有 N 處」。完成頁（能補錄）點了就地展開；主畫面位置不夠，點了打開播放視窗看全部。
