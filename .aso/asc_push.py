@@ -46,8 +46,8 @@ VERSION_FIELDS = ("description", "keywords", "promotionalText", "supportUrl", "m
 # 少了這些就不准 --apply（送審一定要有）
 REQUIRED = ("name", "keywords", "description", "supportUrl", "privacyPolicyUrl")
 
-# 年齡分級問卷的答案。花椰菜相機：拍口播影片的相機＋提詞＋字幕，沒有網頁、廣告、帳號、聊天、
-# 分享給其他使用者的功能，所以全部答「沒有」。App 加了這類功能（或多米判斷不同）就改這裡再跑。
+# 年齡分級問卷的答案。花椰菜相機：拍口播影片的相機＋提詞＋字幕，沒有網頁、廣告、帳號、
+# 使用者之間的聊天或分享（支援對話只寫給開發者），所以全部答「沒有」。App 加了這類功能（或多米判斷不同）就改這裡再跑。
 NONE_FIELDS = ("alcoholTobaccoOrDrugUseOrReferences", "contests", "gamblingSimulated", "gunsOrOtherWeapons",
                "horrorOrFearThemes", "matureOrSuggestiveThemes", "medicalOrTreatmentInformation",
                "profanityOrCrudeHumor", "sexualContentGraphicAndNudity", "sexualContentOrNudity",
