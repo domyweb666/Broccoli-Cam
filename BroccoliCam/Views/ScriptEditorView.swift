@@ -164,6 +164,12 @@ private struct ScriptEditorContent: View {
             Divider()
                 .padding(.horizontal, textInset)
             ScriptSegmentChips(durations: stats.durations, inset: textInset)
+            // 內文空著才出現，有字就收起來，不佔打字的地方。
+            if text.isEmpty {
+                ScriptTemplateStrip(inset: textInset) { template in
+                    apply(template)
+                }
+            }
             Group {
                 if reading {
                     ScriptReadingView(text: text, fontSize: fontSize, inset: textInset) {
@@ -377,6 +383,20 @@ private struct ScriptEditorContent: View {
         view.insertText(lead + ScriptSegments.dividerText + "\n")
     }
 
+    /// 把範本填進內文。標題空著就順便用範本的名字；按錯了底部可以復原。
+    private func apply(_ template: ScriptTemplate) {
+        let oldTitle: String = title
+        let oldText: String = text
+        text = template.body
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            title = template.name
+        }
+        undo = UndoNote("已套用範本") {
+            title = oldTitle
+            text = oldText
+        }
+    }
+
     private func stage() {
         guard sync.title != title || sync.body != text else { return }
         sync.title = title
@@ -513,6 +533,42 @@ private struct ScriptSegmentChips: View {
             }
             .padding(.vertical, 6)
         }
+    }
+}
+
+/// 內文空著時，標題下面那一排範本。按一顆就把那份架構填進內文。
+private struct ScriptTemplateStrip: View {
+    let inset: CGFloat
+    let onPick: (ScriptTemplate) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Text("範本")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                ForEach(ScriptTemplates.all) { template in
+                    Button {
+                        onPick(template)
+                    } label: {
+                        Text(template.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .background(Color.white.opacity(0.10), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("套用範本：" + template.name)
+                    .accessibilityIdentifier("script-template-" + template.id)
+                }
+            }
+            .padding(.horizontal, inset)
+        }
+        .padding(.vertical, 6)
     }
 }
 

@@ -19,6 +19,8 @@ struct ScriptListView: View {
     @State private var showImporter = false
     @State private var importError: String?
     @State private var pendingDelete: ScriptItem?
+    /// 這次按「新增」開的那篇。沒打字就返回的話收掉；以前就有的稿子被清空不算，不會自動刪。
+    @State private var freshID: UUID?
 
     // body 拆成幾層（列表、工具列、彈出視窗），串太長編譯器會算不完。
     var body: some View {
@@ -33,7 +35,13 @@ struct ScriptListView: View {
             path.removeAll { !ids.contains($0.id) }
             if ids.count < 2 { editMode = .inactive }
         }
+        // 從編輯頁回到列表。
+        .onChange(of: path) { _, new in
+            if new.isEmpty { discardFresh() }
+        }
+        // 在編輯頁直接把整張 sheet 拉掉也算返回。
         .onDisappear {
+            discardFresh()
             library.flush()
         }
     }
@@ -225,7 +233,15 @@ struct ScriptListView: View {
     private func addScript() {
         editMode = .inactive
         let id = library.add()
+        freshID = id
         path = [ScriptRoute(id: id, startsFocused: true)]
+    }
+
+    /// 剛新增的那篇還是空白就刪掉。列表原本是空的時，它會被設成使用中，留著主畫面就沒有提詞。
+    private func discardFresh() {
+        guard let id = freshID else { return }
+        freshID = nil
+        library.discardIfBlank(id)
     }
 
     private func duplicate(_ item: ScriptItem) {
