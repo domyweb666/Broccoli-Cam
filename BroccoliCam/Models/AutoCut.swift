@@ -75,6 +75,8 @@ enum AutoCut {
     /// 重講：多講的那句至少要有幾個字。
     static let retakeShortest: Int = 2
     /// 一句裡面字和字之間的停頓要不要剪。先不剪：最小單位是一句或兩句之間的空白。
+    /// 句子裡每個字的時間是照辨識到的詞平均分的，不夠準，自動剪容易吃到字。
+    /// 口頭禪（FillerWords）會剪到句子中間，那是使用者自己聽過、勾了才剪的，不走這裡。
     static let cutsInsideLine = false
     /// 再按一次一鍵剪時，兩條剪法的頭、尾各差不到這麼多秒就算同一處（之前救回的維持救回）。
     static let samePlace: Double = 0.5

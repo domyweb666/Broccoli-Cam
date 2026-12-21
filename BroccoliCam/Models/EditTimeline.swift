@@ -264,6 +264,7 @@ struct EditTimeline: Equatable {
     /// - 整句落在剪掉範圍裡的拿掉。
     /// - 部分重疊的夾短；句子中間被剪掉一塊的，長度扣掉那一塊。夾完不到 shortestLine 秒的也拿掉。
     /// - 句子裡每個詞的時間、標出來的那個字的時間一起換；整個詞被剪掉的拿掉。
+    /// - 詞被剪掉超過一半的，句子的字也跟著拿掉那幾個字（spokenText，在 FillerWords.swift）。
     /// - 原本就沒有長度的句子（例如漏講的）落在剪掉範圍裡才拿掉，其他只換時間。
     /// 沒剪的時候原樣回傳。句子的 id 不變。
     func lines(_ lines: [CaptionLine]) -> [CaptionLine] {
@@ -282,6 +283,9 @@ struct EditTimeline: Equatable {
                 return CaptionWord(text: word.text, start: start, end: end)
             }
             result.doubtTime = line.doubtTime.map { outputTime(for: $0) }
+            // 句子中間的詞被剪掉（口頭禪），字幕上對應的字也拿掉。整句的詞都沒了就照舊留原本的字。
+            let spoken: String = spokenText(of: line)
+            if !spoken.isEmpty { result.text = spoken }
             return result
         }
     }
