@@ -52,7 +52,7 @@ final class PatchOneTake: ObservableObject {
             }
             guard granted else { return false }
         }
-        return SystemCaptionRecognizer() != nil
+        return await CaptionBuilder.hasEngine()
     }
 
     // MARK: - 唸到哪一處

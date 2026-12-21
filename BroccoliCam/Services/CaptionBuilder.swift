@@ -272,9 +272,17 @@ enum CaptionBuilder {
 
     // MARK: - 引擎
 
+    /// 這支手機現在有沒有引擎可以辨識。不問權限。
+    static func hasEngine() async -> Bool {
+        if SystemCaptionRecognizer() != nil { return true }
+        return await CaptionEngines.modern() != nil
+    }
+
     private enum Engine {
         case off
         case system(CaptionRecognizing)
+        /// iOS 26 的新引擎。fallback 是舊引擎：新的沒聽成就整段換它重聽，舊的現在不能用是 nil。
+        case modern(CaptionRecognizing, fallback: CaptionRecognizing?)
         #if targetEnvironment(simulator)
         case fake(Set<String>)
         #endif
@@ -293,7 +301,10 @@ enum CaptionBuilder {
             }
             #endif
             guard await authorize() else { throw SubtitleError.notAuthorized }
-            if let recognizer = SystemCaptionRecognizer() { return .system(recognizer) }
+            let system: SystemCaptionRecognizer? = SystemCaptionRecognizer()
+            // 新引擎要查得到台灣中文、模型也裝好了才有；沒有就和以前一樣只用舊引擎。
+            if let modern = await CaptionEngines.modern() { return .modern(modern, fallback: system) }
+            if let system { return .system(system) }
             return .off
         }
 
@@ -354,12 +365,16 @@ enum CaptionBuilder {
         var lower = 0.0
         var upper = item.duration
         let available: CaptionRecognizing?
+        var fallback: CaptionRecognizing?
 
         switch engine {
         case .off:
             available = nil
         case .system(let system):
             available = system
+        case .modern(let modern, let legacy):
+            available = modern
+            fallback = legacy
         #if targetEnvironment(simulator)
         case .fake(let scenario):
             available = FakeCaptionRecognizer(script: item.clip.script, start: start, duration: item.duration,
@@ -388,12 +403,46 @@ enum CaptionBuilder {
                 return hearing
             }
         }
-        guard let recognizer = available else {
+        guard let first = available else {
             var hearing = Hearing()
             hearing.failed = [0...max(0, item.duration)]
             return hearing
         }
 
+        var recognizer: CaptionRecognizing = first
+        // 新引擎可能要換舊引擎重聽，聽成了才報進度，進度條不會倒退。
+        var swept = try await sweep(first, asset: asset, start: start, lower: lower, upper: upper,
+                                    hasScript: hasScript, reports: fallback == nil, tick: tick)
+        if let legacy = fallback {
+            let isFailed: Bool = swept.error != nil || swept.chunks.contains(where: { $0.heardTo == nil })
+            let count: Int = swept.chunks.reduce(0) { $0 + $1.words.count }
+            if CaptionEngines.needsLegacy(failed: isFailed, wordCount: count) {
+                let again = try await sweep(legacy, asset: asset, start: start, lower: lower, upper: upper,
+                                            hasScript: hasScript, reports: true, tick: tick)
+                // 新引擎順利聽完只是沒有字、舊引擎反而出錯，就留新引擎的（當成沒人講話）。
+                if again.error == nil || isFailed {
+                    recognizer = legacy
+                    swept = again
+                }
+            } else {
+                tick(upper)
+            }
+        }
+
+        var hearing = Hearing()
+        hearing.words = spliced(swept.chunks)
+        hearing.failed = gaps(swept.chunks, lower: lower, upper: upper)
+        hearing.error = swept.error
+        hearing.info = recognizer.info
+        hearing.start = start
+        hearing.fileLength = span?.upperBound ?? 0
+        return hearing
+    }
+
+    /// 用一個引擎把 lower 到 upper 聽完，引擎一次聽不了那麼長就切塊。reports 關掉就不報進度。
+    private static func sweep(_ recognizer: CaptionRecognizing, asset: AVAsset, start: Double, lower: Double,
+                              upper: Double, hasScript: Bool, reports: Bool,
+                              tick: (Double) -> Void) async throws -> (chunks: [Chunk], error: Error?) {
         var chunks: [Chunk] = []
         var failures = 0
         var lastError: Error?
@@ -412,19 +461,11 @@ enum CaptionBuilder {
                 if let error = heard.error { lastError = error }
             }
             chunks.append(chunk)
-            tick(end)
+            if reports { tick(end) }
             if end >= upper - 0.05 { break }
             cursor = max(cursor + 1, end - overlap)
         }
-
-        var hearing = Hearing()
-        hearing.words = spliced(chunks)
-        hearing.failed = gaps(chunks, lower: lower, upper: upper)
-        hearing.error = lastError
-        hearing.info = recognizer.info
-        hearing.start = start
-        hearing.fileLength = span?.upperBound ?? 0
-        return hearing
+        return (chunks, lastError)
     }
 
     private static func moved(_ heard: HeardWord, by offset: Double) -> HeardWord {
