@@ -98,7 +98,12 @@ final class CaptionEditorModel: ObservableObject {
     /// 打開時要確認的句子，清單排最前。這次確認了也留在原位，下次打開才重排（研究 21 改善 9）。
     @Published private(set) var frontIDs: Set<UUID> = []
     /// 連選中的句子，照清單上的順序。只能往上下相鄰的黃句延伸。空的是沒在連選。
-    @Published private(set) var picked: [UUID] = []
+    @Published private(set) var picked: [UUID] = [] {
+        // 連選不管從哪裡收掉，拖曳也跟著結束，清單才不會一直鎖著不能捲。
+        didSet { if picked.isEmpty, dragAnchor != nil { dragAnchor = nil } }
+    }
+    /// 長按之後手指沒放、拖著選的起點。nil 是沒在拖。
+    @Published private(set) var dragAnchor: UUID?
     /// 用上下鍵或燒錄鍵跳句子時加一，清單就算選的是同一句也捲過去。
     @Published private(set) var focusTick = 0
     /// 清單上要不要列出不燒的句子。改錯字時那些句子礙眼，預設收起來。
@@ -122,6 +127,8 @@ final class CaptionEditorModel: ObservableObject {
     /// 游標在第幾個字元（UTF-16）。
     private var cursor = 0
     private var shiftBase: Snapshot?
+    /// 這次拖曳已經提醒過「只能選黃的」，卡在同一個地方不要一直跳。
+    private var dragBlocked = false
 
     /// 上一次改樣式的時間。連續拉滑桿、拖字幕算一步撤銷。
     private var styledAt: Date?
@@ -169,6 +176,8 @@ final class CaptionEditorModel: ObservableObject {
     /// 清單上由上到下的順序。
     var ordered: [CaptionLine] { front + rest }
     var isPicking: Bool { !picked.isEmpty }
+    /// 手指還按著在拖選。這時候清單不捲動，上下滑是選句子。
+    var isDragPicking: Bool { dragAnchor != nil }
     /// 選中的是第幾句要確認的（從 1 算）。選中的不是黃的就是 nil。
     var pendingPosition: Int? {
         guard let selectedID else { return nil }
@@ -633,6 +642,35 @@ final class CaptionEditorModel: ObservableObject {
 
     func cancelPicking() {
         picked = []
+    }
+
+    /// 長按之後手指沒放：從這句開始拖著選。已經在連選就不重來，照舊用點的接。
+    func beginDragPick(_ lineID: UUID) {
+        guard !isPicking else { return }
+        startPicking(lineID)
+        guard picked == [lineID] else { return }
+        dragBlocked = false
+        dragAnchor = lineID
+    }
+
+    /// 手指拖到這一句：選起點到這句，往回拖就退掉。中間碰到不是黃的就停在它前面，和用點的一樣不能跳著選。
+    func dragPick(to lineID: UUID) {
+        guard let dragAnchor else { return }
+        let order: [CaptionLine] = ordered
+        let canPick: [Bool] = order.map(\.blocksBurning)
+        guard let anchor = order.firstIndex(where: { $0.id == dragAnchor }),
+              let current = order.firstIndex(where: { $0.id == lineID }),
+              let span = CaptionDragSelect.span(anchor: anchor, current: current, canPick: canPick) else { return }
+        let next: [UUID] = order[span.lower...span.upper].map(\.id)
+        if next != picked { picked = next }
+        if span.isBlocked, !dragBlocked { show("只能選黃的句子") }
+        dragBlocked = span.isBlocked
+    }
+
+    /// 手指放開。選到的留著，可以再用點的接，或按確認。
+    func endDragPick() {
+        dragBlocked = false
+        if dragAnchor != nil { dragAnchor = nil }
     }
 
     /// 連選的一次確認，算一步撤銷。確認完跳到下一句黃的。
@@ -1190,6 +1228,31 @@ final class CaptionEditorModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.note = nil
         }
+    }
+}
+
+/// 連選拖曳選到哪幾句。只算清單上的第幾格，不碰畫面，測得到。
+enum CaptionDragSelect {
+    struct Span: Equatable {
+        /// 選到的第一格和最後一格（清單由上到下，頭尾都算）。
+        var lower: Int
+        var upper: Int
+        /// 中間卡到不能選的句子，沒選到手指那一句。
+        var isBlocked: Bool
+    }
+
+    /// anchor：長按的那一格。current：手指現在在哪一格，超出清單就當成頭或尾。canPick：每一格能不能選（黃的才能）。
+    /// 從起點往手指的方向一格一格接，碰到不能選的就停：連選等於一次確認，中間不能夾著沒選到的句子。
+    /// 起點不在清單上或不能選回 nil。
+    static func span(anchor: Int, current: Int, canPick: [Bool]) -> Span? {
+        guard canPick.indices.contains(anchor), canPick[anchor] else { return nil }
+        let target: Int = min(max(current, 0), canPick.count - 1)
+        let step: Int = target >= anchor ? 1 : -1
+        var reach: Int = anchor
+        while reach != target, canPick[reach + step] {
+            reach += step
+        }
+        return Span(lower: min(anchor, reach), upper: max(anchor, reach), isBlocked: reach != target)
     }
 }
 
