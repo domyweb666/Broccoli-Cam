@@ -6,6 +6,7 @@ import XCTest
 /// 錄前檢查的小卡用 home 加 -debugPrecheck（假裝量到背光和太吵），按錄影鍵等小卡出來，一般字級和大字各一張。
 /// 錄前暖身用 home 按「暖身」，呼吸那步和最後一頁各截一張。
 /// 更新提示用 updateNotice（首頁的樣子）和 settings 最下面的測試開關，一般字級和最大字級各截。
+/// 支援對話用 support（網址是假的，連不到官網），只看送出前的說明頁，不按同意；一般字級和最大字級各截。
 /// 截圖檔名 screen- 開頭。
 final class ScreensUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -370,6 +371,61 @@ final class ScreensUITests: XCTestCase {
                                       "UICTContentSizeCategoryAccessibilityXXXL"])
         checkUpdateTests(app, shots: ["screen-30-settings-update-large", "screen-31-update-card-large",
                                       "screen-32-whats-new-large"])
+    }
+
+    /// 支援對話：打字、按傳送，等說明頁出來。回傳輸入框。
+    private func openSupportConsent(_ app: XCUIApplication, typing words: String) -> XCUIElement {
+        let send = app.buttons["傳送"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 30), "支援對話沒打開")
+        XCTAssertTrue(contains(app, "訊息會用 AI 分類").exists, "對話頁沒有寫訊息會用 AI 分類")
+        // 多行的輸入框在不同 iOS 版本可能是 textView 或 textField。
+        let tall = app.textViews.firstMatch
+        let field = tall.exists ? tall : app.textFields.firstMatch
+        field.tap()
+        field.typeText(words)
+        XCTAssertEqual(field.value as? String, words, "字沒打進輸入框")
+        send.tap()
+        XCTAssertTrue(text(app, "送出前先跟你說").waitForExistence(timeout: 5), "還沒同意，沒有先跳說明")
+        sleep(1)
+        return field
+    }
+
+    /// 還沒同意過：按傳送先跳說明頁；按「先不要」什麼都不送，字還在輸入框，再按傳送會再問。
+    func testSupportConsentDecline() throws {
+        let app = launch("support")
+        let words = "字幕跑到畫面外面了"
+        let field = openSupportConsent(app, typing: words)
+        XCTAssertTrue(contains(app, "Anthropic 的 Claude").exists, "沒有寫交給誰")
+        XCTAssertTrue(contains(app, "寫程式用的 AI 工具").exists, "沒有寫找問題時會交給 AI 工具")
+        shot(app, "screen-50-support-consent")
+        checkControlsOnScreen(app, ["同意並送出", "先不要"])
+
+        let decline = app.buttons["先不要"].firstMatch
+        decline.tap()
+        XCTAssertTrue(isGone(decline), "按了先不要，說明頁沒收掉")
+        XCTAssertEqual(field.value as? String, words, "按了先不要，字不見了")
+        XCTAssertFalse(text(app, "傳送中").exists, "沒同意就送了")
+        XCTAssertFalse(text(app, "沒送出去，點一下重試").exists, "沒同意就送了")
+
+        app.buttons["傳送"].firstMatch.tap()
+        XCTAssertTrue(decline.waitForExistence(timeout: 5), "按過先不要，再傳送沒有再問")
+        decline.tap()
+        XCTAssertTrue(isGone(decline), "第二次的說明頁沒收掉")
+    }
+
+    func testSupportConsentLargeText() throws {
+        let app = launch("support", ["-UIPreferredContentSizeCategoryName",
+                                     "UICTContentSizeCategoryAccessibilityXXXL"])
+        _ = openSupportConsent(app, typing: "字幕跑掉了")
+        shot(app, "screen-51-support-consent-large")
+        checkControlsOnScreen(app, ["同意並送出", "先不要"])
+        let last = contains(app, "寫程式用的 AI 工具")
+        scrollTo(last, in: app)
+        XCTAssertTrue(last.isHittable, "字放到最大，最後一段捲不到")
+        let decline = app.buttons["先不要"].firstMatch
+        XCTAssertTrue(decline.isHittable, "字放到最大，按不到先不要")
+        decline.tap()
+        XCTAssertTrue(isGone(decline), "按了先不要，說明頁沒收掉")
     }
 
     /// 按錄影鍵，等錄前檢查的小卡。清單剛開時還在讀，錄影鍵會先不理人，沒出來就再按一次。

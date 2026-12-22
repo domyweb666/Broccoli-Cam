@@ -183,6 +183,8 @@ enum SupportChatError: Error, Equatable {
     case badAttachmentPath
     /// 離開畫面時取消的請求，不用顯示
     case cancelled
+    /// 還沒同意「文字會交給 AI」就要送。畫面會先問，正常走不到這裡
+    case needsConsent
     /// Keychain 存取失敗（OSStatus）
     case keychain(Int32)
 
@@ -197,6 +199,7 @@ enum SupportChatError: Error, Equatable {
         case .unexpected, .badResponse: "出了點問題，等一下再試一次。"
         case .badAttachmentPath: "圖片讀不出來。"
         case .cancelled: ""
+        case .needsConsent: "要先看過說明、按同意才能送出。點一下沒送出去的那則再試一次。"
         case .keychain: "讀不到這支手機存的對話代碼，重開 app 再試一次。"
         }
     }

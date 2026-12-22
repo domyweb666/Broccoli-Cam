@@ -37,6 +37,8 @@ struct SupportChatView: View {
     @State private var pickedItem: PhotosPickerItem?
     @State private var preparingImage = false
     @State private var viewing: SupportChatViewedImage?
+    /// 送出前的關卡：還沒同意「文字會交給 AI」就先打開說明頁
+    @State private var gate: SupportChatSendGate
     /// 算「今天」「昨天」用的現在時間；每次撈到、送出時更新，開著跨過午夜也會對
     @State private var now = Date()
     @FocusState private var typing: Bool
@@ -47,6 +49,7 @@ struct SupportChatView: View {
         self.style = style
         _conversationID = State(initialValue: conversationID)
         _ticketNo = State(initialValue: ticketNo)
+        _gate = State(initialValue: SupportChatSendGate(consent: SupportChatConsent(appSlug: config.appSlug)))
         // 新的一張沒東西好撈，直接顯示說明
         _phase = State(initialValue: conversationID == nil ? .ready : .loading)
     }
@@ -96,6 +99,14 @@ struct SupportChatView: View {
             }
             .fullScreenCover(item: $viewing) { viewed in
                 SupportChatImageViewer(image: viewed.image)
+            }
+            // 往下滑關掉跟按「先不要」一樣：什麼都不送，字和圖留在輸入列
+            .sheet(item: $gate.asking) { _ in
+                SupportChatConsentView(
+                    style: style,
+                    onAgree: agreeAndContinue,
+                    onDecline: { gate.decline() }
+                )
             }
     }
 
@@ -305,11 +316,15 @@ private extension SupportChatView {
         }
     }
 
-    /// 按下傳送：先放上畫面標「傳送中」，清掉輸入框，再送
+    /// 按下傳送：還沒同意就先打開說明頁，字和圖不動。同意過的先放上畫面標「傳送中」，清掉輸入框，再送
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let picked = attachment
         guard !text.isEmpty || picked != nil, text.count <= SupportChatText.maxLength, !waitingForTicket else {
+            return
+        }
+        guard gate.pass(.draft) else {
+            typing = false
             return
         }
         let item = thread.enqueue(text: text, jpeg: picked?.jpeg, preview: picked?.preview, at: Date())
@@ -346,12 +361,28 @@ private extension SupportChatView {
         }
     }
 
+    /// 重送也過一次關卡：說明改版後還沒同意新的，要先問
     func retry(_ clientID: String) {
+        guard gate.pass(.retry(clientID: clientID)) else {
+            typing = false
+            return
+        }
         guard let item = thread.retry(clientID: clientID) else {
             return
         }
         Task {
             await deliver(item)
+        }
+    }
+
+    /// 說明頁按了「同意並送出」：接著做剛才要做的事
+    func agreeAndContinue() {
+        guard let action = gate.agree() else {
+            return
+        }
+        switch action {
+        case .draft: send()
+        case let .retry(clientID): retry(clientID)
         }
     }
 

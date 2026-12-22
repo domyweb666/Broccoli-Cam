@@ -14,6 +14,10 @@ struct SupportChatDraft: Sendable {
 struct SupportChatClient: Sendable {
     let config: SupportChatConfig
     var session = URLSession.shared
+    /// 這款 app 的使用者同意過把文字交給 AI 沒有
+    var hasConsent: @Sendable (String) -> Bool = { SupportChatConsent(appSlug: $0).isGiven }
+    /// 送訊息用的裝置代碼，沒有就產生一串
+    var obtainToken: @Sendable (String) throws -> String = { try SupportChatToken.obtain(appSlug: $0) }
 
     /// 「我的回報」清單，最近有動靜的在前，每張附未讀數（不會標成已讀）。還沒送過訊息時直接回空的
     func tickets() async throws -> [SupportChatTicket] {
@@ -51,9 +55,13 @@ struct SupportChatClient: Sendable {
     }
 
     /// 送一則。conversationID 是 nil 時官網開一張新工單，回應裡的 conversation 就是那張。
-    /// 重送同一個 client_id 時回第一次存的那則（開新工單的那則重送，也不會多開一張）
+    /// 重送同一個 client_id 時回第一次存的那則（開新工單的那則重送，也不會多開一張）。
+    /// 畫面送出前會先問過；這裡再擋一次，沒同意就不產生代碼、不連網
     func send(_ draft: SupportChatDraft, conversationID: String?) async throws -> SupportChatSendResponse {
-        let token = try SupportChatToken.obtain(appSlug: config.appSlug)
+        guard hasConsent(config.appSlug) else {
+            throw SupportChatError.needsConsent
+        }
+        let token = try obtainToken(config.appSlug)
         let request = try SupportChatRequests.send(
             draft,
             conversationID: conversationID,

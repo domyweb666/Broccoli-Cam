@@ -4,6 +4,8 @@
 
 一件問題一張工單。點進去先看到「我的回報」清單：最上面「回報新問題」，下面分「處理中」「已處理」兩區。點一張進那張的對話，按「回報新問題」開一個空的對話頁，送出第一則時官網才開那張工單。
 
+這包由豆鍵、花椰菜相機等幾款 app 共用，每款各有一份複本。改了其中一份，其他 app 要跟著同步。
+
 這個資料夾自成一包，不用 app 自己的型別。app 代號、官網網址、顏色、字型都由外面傳進來，所以可以整個資料夾複製到別款 app。
 
 API 契約在官網 repo 的 `docs/支援對話-API.md`。
@@ -18,6 +20,8 @@ API 契約在官網 repo 的 `docs/支援對話-API.md`。
 | `SupportChatClient.swift` | 五支 API：送訊息、撈某張的訊息、工單清單、查未讀、讀附圖 |
 | `SupportChatRequests.swift` | 組請求：網址、標頭、JSON、multipart |
 | `SupportChatThread.swift` | 對話狀態（合併、重送、分日期）、未讀數、附圖快取 |
+| `SupportChatConsent.swift` | 送出前的同意：記住同意過哪一版說明、決定要不要先問 |
+| `SupportChatConsentView.swift` | 送出前的說明頁 |
 | `SupportChatImages.swift` | 選圖壓成 JPEG、縮圖、帶代碼讀圖、全螢幕看圖 |
 | `SupportChatRows.swift` | 泡泡、訊息列 |
 | `SupportChatInputBar.swift` | 輸入列 |
@@ -27,6 +31,9 @@ API 契約在官網 repo 的 `docs/支援對話-API.md`。
 ## 幾個規則
 
 - 裝置代碼第一次送訊息時才產生，存在 Keychain（`kSecAttrAccessibleAfterFirstUnlock`，不同步到 iCloud，不放 App Group）。還沒送過訊息的人，撈清單、撈訊息、查未讀都不連網。
+- 送出前要先同意文字會交給 AI（App Store 準則 5.1.2(i)）。第一次按傳送時跳出說明頁，按「同意並送出」才送。按「先不要」或往下滑關掉，就不產生代碼、不連網，字和圖留在輸入列。以前送過訊息、沒看過說明的人也會問一次。
+- 同意存在 `UserDefaults.standard`，鍵是 `supportChat.aiConsent.<app 代號>`，值是說明的版本。說明的意思改了，把 `SupportChatConsent.currentVersion` 加 1，每個人下次送出或重送前會再問一次。只改錯字不用加。
+- `SupportChatClient.send` 自己也會查同意，沒同意就丟 `needsConsent`。新增別的送出入口時，先過 `SupportChatSendGate`。
 - 一個代碼可以開好幾張工單。工單清單每次都向官網撈，app 不另外存。
 - 開新工單：送第一則時不帶 `conversation_id`，官網回的 `conversation.id` 就是新的那張，之後在這頁送、撈都帶它。第一則還沒送成功前，傳送鈕按不下去，免得多開一張。
 - 第一則沒送出去，點一下重送，一樣不帶 `conversation_id`、用同一個 `client_id`，官網認得出來，不會多開一張。
@@ -48,7 +55,7 @@ API 契約在官網 repo 的 `docs/支援對話-API.md`。
 3. 設定頁「支援」區放一列，點了推進 `SupportChatListView(config:style:onChatVisible:)`。未讀數用 `@AppStorage(SupportChatUnread.storageKey(appSlug:))` 讀，有數字就顯示 `SupportChatText.unreadBadge(_:)`。
    - `onChatVisible` 在對話頁出現時給 `true`、離開時給 `false`。那款 app 有自己畫的浮動分頁列的話，用它把分頁列藏起來，因為對話頁最下面是輸入列。清單頁本身不藏，底部留空的做法照那款 app 其他推進來的頁（豆鍵是 `.tabBarClearance()`）。
 4. App 打開、回到前景時呼叫 `SupportChatUnread.refresh(config:)`。
-5. 那款 app 的 `PrivacyInfo.xcprivacy` 照豆鍵 `App/PrivacyInfo.xcprivacy` 補上收集的資料類型，App Store Connect 的隱私問卷也要跟著改。
+5. 那款 app 的 `PrivacyInfo.xcprivacy` 照豆鍵 `App/PrivacyInfo.xcprivacy` 補上收集的資料類型，App Store Connect 的隱私問卷也要跟著改。隱私權政策要寫到文字會交給 Anthropic 的 Claude 分類。
 6. 用 XcodeGen 的話，在 `project.yml` 把 `SupportChat/README.md` 排除，不然會被當成資源放進 app。
 
 ## 官網那邊

@@ -59,6 +59,8 @@ enum SupportChatMetric {
     static let fieldRadius: CGFloat = 20
     /// 圖示跟著字級放大到這一級為止：外框大小固定，再大會超出圓框
     static let iconTypeCap = DynamicTypeSize.accessibility1
+    /// 送出前的說明頁，一般字級時佔螢幕高度的幾成
+    static let consentFraction: CGFloat = 0.6
     /// 第一次打開那頁的圓形圖示
     static let emptyIcon: CGFloat = 64
     /// 輸入列上要送出的圖的預覽
@@ -91,6 +93,7 @@ enum SupportChatText {
     static let emptyBody = "哪裡壞了、哪裡看不懂、想要什麼功能，寫在這裡就好。"
         + "多米會親自看，回覆也會出現在這一頁。"
     static let emptyNote = "送出時會附上 app 版本、iOS 版本和機型，方便找問題。"
+        + "訊息會用 AI 分類。"
         + "不用留名字，也不用留信箱。"
     static let placeholder = "寫下你的想法"
     static let replier = "多米"
@@ -110,6 +113,14 @@ enum SupportChatText {
     static let tooLong = "超過 4000 字了，分成兩則傳。"
     static let dismissNotice = "點一下收起"
     static let settingsFooter = "多米回覆之後，下次打開 app 這一列會亮起來。"
+
+    // 第一次送出前的說明頁。意思有改（多交給一家、多交一種資料）時，SupportChatConsent.currentVersion 要加 1
+    static let consentTitle = "送出前先跟你說"
+    static let consentSorting = "你寫的字會送到我的網站，再交給 Anthropic 的 Claude（AI）自動分類，"
+        + "看是問題回報還是功能建議。附的圖不會拿去分類。"
+    static let consentDebugging = "找問題原因的時候，我可能會把這則對話和圖交給寫程式用的 AI 工具看。"
+    static let consentAgree = "同意並送出"
+    static let consentDecline = "先不要"
 
     // 「我的回報」清單頁
     static let newTicket = "回報新問題"
