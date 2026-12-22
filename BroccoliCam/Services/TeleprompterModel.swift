@@ -309,6 +309,9 @@ final class TeleprompterModel: ObservableObject {
         max(0, contentHeight - viewportHeight * 0.35)
     }
 
+    /// 現在這份排版的字有多高。還沒排過是 nil。
+    var textHeight: CGFloat? { cachedLayout?.height }
+
     var isAtEnd: Bool {
         maxOffset > 0 && offset >= maxOffset
     }

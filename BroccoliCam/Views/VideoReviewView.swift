@@ -95,6 +95,8 @@ struct VideoReviewView: View {
     @State private var againAfterExport = false
     /// 要了字幕但還有句子沒確認，按匯出時先問。
     @State private var askBlockedCaptions = false
+    /// 檢查小卡按了「先不處理」。這支影片這次先收著，留一列可以再打開。
+    @State private var isCheckClosed = false
     /// 正在補錄的那一處或幾處（補錄畫面）。
     @State private var patchJob: PatchJob?
 
@@ -381,7 +383,9 @@ struct VideoReviewView: View {
     private var checkRow: some View {
         let entries: [TakeCheckEntry] = checkEntries
         let unscripted: Int = video.isStitched ? max(0, video.takes.count - entries.count) : 0
-        if !entries.isEmpty {
+        if !entries.isEmpty, isCheckClosed {
+            TakeCheckFolded(entries: entries) { isCheckClosed = false }
+        } else if !entries.isEmpty {
             TakeCheckCard(entries: entries, sendsAudioOut: checker.sendsAudioOut,
                           unscripted: unscripted,
                           onOpen: { entry, time in
@@ -396,6 +400,7 @@ struct VideoReviewView: View {
                           onPatchAll: { rows in startPatches(rows) },
                           patched: { issue in finish.patchInfo(for: issue.script) },
                           onUndoPatch: { finish.undoPatch() },
+                          onClose: { isCheckClosed = true },
                           patchLocked: isListLocked || exportTicket != nil)
         }
     }
@@ -424,7 +429,8 @@ struct VideoReviewView: View {
                 hold: { held in checker.hold(.captions, held) },
                 log: { [weak camera] message in camera?.log(message) })
             guard !targets.isEmpty else { return }
-            if targets.count > 1 { checker.hold(.captions, true) }
+            // 補錄時字會跟著聲音走，也要用語音辨識，檢查先讓開。
+            checker.hold(.captions, true)
             patchJob = PatchJob(targets: targets)
         }
     }

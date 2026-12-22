@@ -209,6 +209,43 @@ extension CaptionProject {
         return (before?.text, after?.text)
     }
 
+    /// 這幾句在稿子裡原本的樣子，標點、換行、空行都在。字幕的句子拿掉了標點和換行，直接接起來沒辦法唸。
+    /// 稿子裡找不到（改過字、跨到補錄的段落）就一句一行。
+    func promptText(for lineIDs: [UUID]) -> String {
+        let ids = Set(lineIDs)
+        let said: [String] = lines.filter { ids.contains($0.id) }
+            .sorted { $0.start < $1.start }
+            .map { $0.scriptText ?? $0.text }
+        let plain: String = said.joined(separator: "\n")
+        let whole: String = clips.map(\.script).joined(separator: "\n\n")
+        return Self.passage(of: said.joined(), in: whole) ?? plain
+    }
+
+    /// said 在 script 裡的那一段原文。只比會唸出來的字，標點和空白不算。分段線那幾行拿掉。
+    static func passage(of said: String, in script: String) -> String? {
+        func isKey(_ character: Character) -> Bool { character.isLetter || character.isNumber }
+        let wanted: [Character] = said.filter(isKey)
+        let whole: [Character] = Array(script)
+        let places: [Int] = whole.indices.filter { isKey(whole[$0]) }
+        guard !wanted.isEmpty, places.count >= wanted.count else { return nil }
+        let found: Int? = (0...(places.count - wanted.count)).first { start in
+            wanted.indices.allSatisfy { whole[places[start + $0]] == wanted[$0] }
+        }
+        guard let found else { return nil }
+        // 前面的開引號、後面的句號和關引號一起帶走。
+        let openers: Set<Character> = ["「", "『", "（", "(", "《", "“"]
+        var first: Int = places[found]
+        while first > 0, openers.contains(whole[first - 1]) { first -= 1 }
+        var last: Int = places[found + wanted.count - 1]
+        while last + 1 < whole.count, !isKey(whole[last + 1]), !whole[last + 1].isWhitespace,
+              !openers.contains(whole[last + 1]) { last += 1 }
+        return String(whole[first...last])
+            .components(separatedBy: "\n")
+            .filter { !ScriptSegments.isDivider($0) }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// 這一處漏講補過了沒：補錄講的那句和檢查小卡寫的對得上。
     func patch(for script: String) -> CaptionPatch? {
         let key: String = Self.patchKey(script)

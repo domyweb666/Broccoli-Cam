@@ -22,6 +22,8 @@ struct TakeCheckCard: View {
     var patched: (TakeIssue) -> FinishModel.PatchInfo? = { _ in nil }
     /// 復原最後一次補錄。
     var onUndoPatch: (() -> Void)? = nil
+    /// 完成頁才有：右上角的叉叉，現在不想處理就先收起來。nil 不顯示。
+    var onClose: (() -> Void)? = nil
     /// 正在做別的事，補錄、復原先不給按。
     var patchLocked = false
     /// 完成頁按了「還有 N 處」：全部列出來，每一處漏講都有自己的補錄鍵。
@@ -59,6 +61,7 @@ struct TakeCheckCard: View {
         let few: Int = Self.listed(total, maxRows: maxRows)
         let shown: Int = showsAll ? total : few
         return VStack(alignment: .leading, spacing: 0) {
+            if let onClose { closeRow(onClose) }
             ForEach(Array(summary.rows.prefix(shown))) { row in
                 issueRow(row)
             }
@@ -91,6 +94,28 @@ struct TakeCheckCard: View {
         .padding(.horizontal, 12)
         .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .buttonStyle(.plain)
+    }
+
+    private func closeRow(_ action: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text("錄完檢查")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(CutLook.text72)
+            Spacer(minLength: 4)
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    Text("先不處理")
+                    Image(systemName: "xmark")
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(CutLook.text85)
+                .frame(minHeight: Self.rowHeight)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("先不處理")
+            .accessibilityHint("收起檢查結果，之後可以再打開")
+        }
     }
 
     @ViewBuilder
@@ -264,6 +289,40 @@ struct TakeCheckCard: View {
                     .frame(minHeight: Self.statusHeight)
             }
         }
+    }
+}
+
+/// 檢查小卡收起來之後留的一列：還有幾處，點了再打開。
+struct TakeCheckFolded: View {
+    let entries: [TakeCheckEntry]
+    let action: () -> Void
+
+    private var text: String {
+        let summary = TakeCheckSummary(entries)
+        if summary.isChecking { return "錄完檢查：檢查中" }
+        let count: Int = summary.rows.count + summary.unclear
+        return count > 0 ? "錄完檢查：\(count) 處先不處理" : "錄完檢查"
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(text)
+                    .foregroundStyle(CutLook.text72)
+                Spacer(minLength: 4)
+                Text("打開")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.accent)
+                Image(systemName: "chevron.down")
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+            }
+            .font(.footnote)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

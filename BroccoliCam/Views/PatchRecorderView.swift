@@ -2,7 +2,7 @@ import AVFoundation
 import QuartzCore
 import SwiftUI
 
-/// 補錄畫面：上面是前一句、要講的那句、後一句，中間是前鏡頭，下面重錄、紅色錄影鈕、用這段。
+/// 補錄畫面：上面是要唸的那段（標點、換行照稿子，字跟著聲音走）和它接在哪兩句中間，中間是前鏡頭，下面重錄、紅色錄影鈕、用這段。
 /// 錄的時候照原片的寬高、幀率、鏡像、畫面優化（PatchRecorder）。有原片那一格畫面時，淡淡疊在預覽上給人對位置；
 /// 那一格找得到臉就畫框線，人坐回差不多的位置框線變綠。
 /// 一次補好幾處時只錄一支：全部句子列在上面，照順序一口氣唸完，停了自動分段（PatchOneTake），每一處插回自己的位置。
@@ -17,6 +17,8 @@ struct PatchRecorderView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var recorder: PatchRecorder
     @StateObject private var take = PatchOneTake()
+    /// 一處一處錄（或只補一處）時的提詞，字跟著聲音走。
+    @StateObject private var prompt = PatchPrompt()
     @State private var progress: PatchProgress
     /// 分段沒成功，自己選了一處一處錄。
     @State private var choseSteps = false
@@ -70,6 +72,7 @@ struct PatchRecorderView: View {
             .task { if isMany { await take.check() } }
             .onAppear(perform: appeared)
             .onChange(of: recorder.phase) { _, phase in phaseChanged(phase) }
+            .onChange(of: progress.index) { _, _ in prompt.load(target.promptText) }
             .onDisappear(perform: disappeared)
             .alert(leaveCount > 0 ? "錄好的 \(leaveCount) 處還沒補進影片" : "這支還沒補進影片", isPresented: $askLeave) {
                 if leaveCount > 0 {
@@ -98,13 +101,22 @@ struct PatchRecorderView: View {
         let logger = camera
         let follower = take.follower
         recorder.log = { [weak logger] message in logger?.log(message) }
-        if isMany { recorder.onAudio = { buffer in follower.append(buffer) } }
+        let single = prompt.follower
+        let level = prompt.level
+        // 沒在跟的那一個收到什麼都不做。
+        recorder.onAudio = { buffer in
+            follower.append(buffer)
+            single.append(buffer)
+            level.consume(buffer)
+        }
+        prompt.load(target.promptText)
         recorder.start()
     }
 
     private func disappeared() {
         recorder.stop()
         take.reset()
+        prompt.stop()
         if !handedOver {
             for url in progress.kept.values { try? FileManager.default.removeItem(at: url) }
         }
@@ -114,7 +126,16 @@ struct PatchRecorderView: View {
 
     /// 一支錄完好幾處：開始錄就跟著聽唸到哪，停了就分段。
     private func phaseChanged(_ phase: PatchRecorder.Phase) {
-        guard usesOneTake else { return }
+        guard usesOneTake else {
+            if phase == .recording {
+                let logger = camera
+                prompt.start(voiceFollow: settings.voiceFollow, charsPerMinute: settings.speechRate,
+                             log: { [weak logger] message in logger?.log(message) })
+            } else {
+                prompt.stop()
+            }
+            return
+        }
         switch phase {
         case .recording:
             take.follow(targets.map(\.script))
@@ -203,7 +224,7 @@ struct PatchRecorderView: View {
             } else if isMany {
                 stepper
             } else {
-                Text("補錄一句")
+                Text(target.lines.count > 1 ? "補錄漏講的這一段" : "補錄漏講的這一句")
                     .font(.headline)
                     .foregroundStyle(.white)
             }
@@ -288,7 +309,7 @@ struct PatchRecorderView: View {
         .overlay {
             GeometryReader { geo in
                 VStack(spacing: 0) {
-                    sentenceCard(maxHeight: geo.size.height * Self.cardShare)
+                    card(width: geo.size.width - 24, maxHeight: geo.size.height * Self.cardShare)
                         // 換一處就重來，上一處捲到一半的位置不留著。
                         .id(progress.index)
                         .padding(12)
@@ -305,11 +326,20 @@ struct PatchRecorderView: View {
 
     /// 要講的那張卡片最多佔預覽多高，底下留給臉和框線。
     private static let cardShare: CGFloat = 0.45
-    /// 超過這麼多字就用小一點的字，一次看得到多一點。
-    private static let longText = 40
+    /// 主畫面的字調很大時，這張卡片窄，最多用到這麼大。
+    private static let largestFont: Double = 30
+
+    @ViewBuilder
+    private func card(width: CGFloat, maxHeight: CGFloat) -> some View {
+        if usesOneTake {
+            listCard(maxHeight: maxHeight)
+        } else {
+            promptCard(width: width, maxHeight: maxHeight)
+        }
+    }
 
     /// 放得下就照內容高；放不下（連著漏講好幾句）就固定高度、裡面自己捲。
-    private func sentenceCard(maxHeight: CGFloat) -> some View {
+    private func listCard(maxHeight: CGFloat) -> some View {
         ViewThatFits(in: .vertical) {
             cardText
             ScrollViewReader { proxy in
@@ -330,18 +360,13 @@ struct PatchRecorderView: View {
         .frame(maxHeight: maxHeight, alignment: .top)
     }
 
-    @ViewBuilder
     private var cardText: some View {
-        if usesOneTake {
-            PatchTakeList(rows: takeRows, isFollowing: take.reading != nil)
-        } else {
-            sentenceText
-        }
+        PatchTakeList(rows: takeRows, isFollowing: take.reading != nil)
     }
 
     private var takeRows: [PatchTakeList.Row] {
         targets.indices.map { index in
-            PatchTakeList.Row(text: targets[index].sentence, mark: mark(index))
+            PatchTakeList.Row(text: targets[index].promptText, mark: mark(index))
         }
     }
 
@@ -355,29 +380,62 @@ struct PatchRecorderView: View {
         return index < reading ? .read : .waiting
     }
 
-    private var sentenceText: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let before = target.before {
-                Text("前一句：\(before)")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(2)
+    /// 一處的卡片：先寫「照著唸這段」和多長，再來是會跟著聲音走的稿子，最後寫接在哪兩句中間（那兩句不用唸）。
+    /// 稿子短就照內容高，長的固定高度、自己捲。
+    private func promptCard(width: CGFloat, maxHeight: CGFloat) -> some View {
+        let text: String = target.promptText
+        let size = CGFloat(min(settings.fontSize, Self.largestFont))
+        // 提詞框下面兩成多會漸淡，短句要多留那一截，最後一行才不會被淡掉。
+        let layout: PromptLayout? = prompt.prompter.layout(for: text, width: max(0, width - 28), fontSize: size)
+        let wanted: CGFloat = ((layout?.height ?? 40) + TeleprompterModel.topPadding) / 0.76
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text("照著唸這\(target.lines.count > 1 ? "段" : "句")")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.accent)
+                Spacer(minLength: 4)
+                Text(lengthText(text))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(CutLook.text72)
             }
-            Text(target.sentence)
-                .font((target.sentence.count > Self.longText ? Font.title3 : Font.title2).weight(.bold))
-                .foregroundStyle(.white)
-                .fixedSize(horizontal: false, vertical: true)
-            if let after = target.after {
-                Text("後一句：\(after)")
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 14)
+            TeleprompterView(model: prompt.prompter, text: text, fontSize: size, backgroundOpacity: 0,
+                             onTapOffset: { prompt.jump(to: $0) })
+                .frame(minHeight: 44, maxHeight: wanted)
+            if let place = placeText {
+                Text(place)
                     .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(CutLook.text72)
                     .lineLimit(2)
+                    .padding(.horizontal, 14)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .combine)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxHeight: maxHeight, alignment: .top)
+    }
+
+    /// 「186 字，大約 50 秒」。
+    private func lengthText(_ text: String) -> String {
+        let count: Int = text.filter { $0.isLetter || $0.isNumber }.count
+        let seconds: Int = max(1, Int((Double(count) / max(1, settings.speechRate / 60)).rounded()))
+        return "\(count) 字，大約 \(seconds) 秒"
+    }
+
+    /// 補錄會插在哪。只留靠近接點的那幾個字，長句才不會佔掉稿子的位置。
+    private var placeText: String? {
+        let before: String? = target.before.map { $0.count > 10 ? "…\($0.suffix(10))" : $0 }
+        let after: String? = target.after.map { $0.count > 10 ? "\($0.prefix(10))…" : $0 }
+        switch (before, after) {
+        case let (before?, after?): return "會接在「\(before)」和「\(after)」中間，這兩句不用唸"
+        case let (before?, nil): return "會接在「\(before)」後面，那句不用唸"
+        case let (nil, after?): return "會接在「\(after)」前面，那句不用唸"
+        case (nil, nil): return nil
+        }
     }
 
     @ViewBuilder
@@ -488,8 +546,10 @@ struct PatchRecorderView: View {
         if let notice = recorder.notice { return notice }
         if usesOneTake { return oneTakeHint }
         switch recorder.phase {
-        case .preparing, .recording:
+        case .preparing:
             return nil
+        case .recording:
+            return prompt.isFinished ? "唸完了，按停。" : nil
         case .done:
             return "錄好了。不滿意可以重錄，可以就按「\(isMany ? "留用" : "用這段")」。"
         case .failed(let message):
@@ -500,8 +560,8 @@ struct PatchRecorderView: View {
                 return "現在不能用語音辨識，沒辦法自動分段，先一處一處錄。講上面那句，講完按停。"
             }
             if target.match.isLandscape { return "原片是橫的，手機橫拿再錄。講完按停。" }
-            if guideFace != nil { return "坐回原本的位置，框線變綠就可以開始。" }
-            if target.reference != nil { return "對照淡淡的原片畫面，坐回原本的位置再開始。" }
+            if guideFace != nil { return "淡淡疊著的是剛剛那支影片。坐回一樣的位置，框線變綠就可以開始。" }
+            if target.reference != nil { return "淡淡疊著的是剛剛那支影片。坐回一樣的位置再開始。" }
             return "講上面那句，講完按停。"
         }
     }

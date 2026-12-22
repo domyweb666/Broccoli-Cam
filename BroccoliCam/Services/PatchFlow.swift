@@ -12,6 +12,8 @@ struct PatchTarget: Identifiable {
     let sentence: String
     /// sentence 是由哪幾句接起來的。一次補錄拿聽到的字對稿子時，一句一行才對得準。
     var lines: [String] = []
+    /// 給人照著唸的字：稿子原本的標點、換行、空行都在。對不回稿子時一句一行。
+    var prompt: String = ""
     /// 前一句、後一句（講了的）。沒有是 nil。
     let before: String?
     let after: String?
@@ -20,6 +22,9 @@ struct PatchTarget: Identifiable {
     let reference: UIImage?
     /// 那一格裡臉在哪（0…1、原點左上，成品的方向）。沒找到是 nil，補錄畫面就不畫框線。
     let referenceFace: CGRect?
+
+    /// 畫面上顯示、語音跟著走的字。
+    var promptText: String { prompt.isEmpty ? script : prompt }
 
     /// 對稿子用的字，一句一行。
     var script: String { lines.isEmpty ? sentence : lines.joined(separator: "\n") }
@@ -116,6 +121,7 @@ enum PatchFlow {
         }
         return PatchTarget(projectID: project.id, lineIDs: chosen.map(\.id), sentence: sentence,
                            lines: chosen.map { $0.scriptText ?? $0.text },
+                           prompt: project.promptText(for: lineIDs),
                            before: neighbours.before, after: neighbours.after, match: match,
                            reference: reference, referenceFace: face)
     }

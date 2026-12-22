@@ -146,6 +146,8 @@ enum DemoProject {
     static var longPatch: PatchTarget {
         PatchTarget(projectID: UUID(), lineIDs: [],
                     sentence: GuideScript.body.replacingOccurrences(of: "\n", with: ""),
+                    lines: GuideScript.body.components(separatedBy: "\n").filter { !$0.isEmpty },
+                    prompt: GuideScript.body,
                     before: "先按下面那顆紅色的鍵", after: nil,
                     match: .standard(mirrored: false, look: LookParams(), lookEnabled: false, stabilization: .off),
                     reference: nil, referenceFace: nil)
@@ -566,6 +568,7 @@ struct DemoProjectView: View {
     /// 放成 State，重畫時才是同一份。
     @State private var longPatch = DemoProject.longPatch
     @State private var misses = DemoProject.missesEntry
+    @State private var missesClosed = false
     @State private var manyPatches = DemoProject.manyPatches
     /// 補錄畫面交出來的。
     @State private var handed: [PatchTake]?
@@ -593,9 +596,14 @@ struct DemoProjectView: View {
                     PatchRecorderView(targets: manyPatches) { takes in handed = takes }
                 }
             } else if mode == "misses" {
-                TakeCheckCard(entries: [misses], sendsAudioOut: false, onOpen: { _, _ in }, onPatch: { _ in },
-                              onPatchAll: { _ in })
-                    .padding(16)
+                if missesClosed {
+                    TakeCheckFolded(entries: [misses]) { missesClosed = false }
+                        .padding(16)
+                } else {
+                    TakeCheckCard(entries: [misses], sendsAudioOut: false, onOpen: { _, _ in }, onPatch: { _ in },
+                                  onPatchAll: { _ in }, onClose: { missesClosed = true })
+                        .padding(16)
+                }
             } else if screenReady, mode == "materials" {
                 NavigationStack { MaterialsView(onCaptionEditing: { _ in }) }
             } else if screenReady, mode == "achievements" {
