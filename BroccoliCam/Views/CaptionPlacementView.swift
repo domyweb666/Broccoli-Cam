@@ -90,7 +90,8 @@ struct CaptionPlacementView: View {
             .clipped()
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
-            .gesture(drag(preview: preview, fit: fit).simultaneously(with: pinch))
+            // 拖要排在點前面：點擊容許手指動一小段，排在前面的話短短一拖會被當成點一下，變成播放、字幕沒動。
+            .highPriorityGesture(drag(preview: preview, fit: fit).simultaneously(with: pinch))
             .onChange(of: isAdjusting) { _, now in onAdjusting(now) }
             .accessibilityElement(children: .ignore)
             .accessibilityHidden(isQuiet)

@@ -335,7 +335,10 @@ final class ScreensUITests: XCTestCase {
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<20 {
             if element.exists, element.isHittable { return }
-            app.swipeUp()
+            // 從最左邊的空白起手：swipeUp 從畫面中間起手，剛好按在滑桿上就變成在拉滑桿，頁面不會捲。
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.75))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.35))
+            from.press(forDuration: 0.05, thenDragTo: to)
         }
     }
 

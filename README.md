@@ -37,8 +37,8 @@
 </p>
 <p align="center"><sub>左起：完成頁、剪一剪、聲音面板</sub></p>
 
-- 錄完檢查：每錄完一段，App 在背景把你講的聽一遍、跟稿子對，漏講的句子、講錯的數字、差一個字的地方會列出來，點一條就從那句前面開始播。不想要可以在設定關掉「錄完檢查」。
-- 補錄：漏講的句子旁邊有「補錄」。補錄畫面會寫前一句、要講的這句和後一句，錄好插回原位，後面的句子和剪法跟著往後挪。剪一剪頁最上面也會列出漏講的句子。漏講好幾處時按「一次補錄」，按一次錄影照順序唸完，App 會自己切開、各自插回原位；沒聽到的那句留在清單裡。手機不能做語音辨識時改成一處一處錄。
+- 錄完檢查：每錄完一段，App 在背景把你講的聽一遍、跟稿子對，漏講的句子、講錯的數字、差一個字的地方會列出來，點一條就從那句前面開始播。現在不想處理就按小卡右上角的「先不處理」，會收成一列，點了再打開。不想要可以在設定關掉「錄完檢查」。
+- 補錄：漏講的句子旁邊有「補錄」。補錄畫面用原稿的標點和換行寫出要唸的那一段，錄的時候字跟著聲音走，下面寫會接在哪兩句中間；錄好插回原位，後面的句子和剪法跟著往後挪。剪一剪頁最上面也會列出漏講的句子。漏講好幾處時按「一次補錄」，按一次錄影照順序唸完，App 會自己切開、各自插回原位；沒聽到的那句留在清單裡。手機不能做語音辨識時改成一處一處錄。
 - 一鍵整理：在完成頁按一下，停頓和重講剪掉，聲音優化也一起做完。做完那一列變成「已整理」，按「復原」回到整理前。
 - 剪一剪：句子和剪掉的段落照時間排成一張清單，剪掉的會寫原因（開頭空白、停頓、重講・留後面那次、結尾空白、自己剪的）。「一鍵剪」找的是開頭和結尾的空白、1.2 秒以上的停頓，還有照稿子錄時講錯又重講的那一次。每一句都能自己剪、再救回來，長按可以改字。原片不會動，匯出的時候才真的剪。
 - 找口頭禪：剪一剪清單上面的「找口頭禪」會列出「嗯」「呃」「那個」「然後」「就是」，點字可以試聽，自己勾了才剪，字幕上的字也跟著拿掉。「那個」「然後」常常是正常講話，所以不會自動剪。系統辨識不一定會把「嗯」寫出來，沒列出來不代表沒講。
@@ -216,7 +216,7 @@ xcrun xcresulttool export attachments --path TestResults.xcresult --output-path 
 
 兩個 workflow 都在 GitHub Actions 的 macOS runner 上跑，用最新的正式版 Xcode，先 `xcodegen generate` 再編。
 
-- `.github/workflows/ios-check.yml`，Actions 裡叫「編譯檢查（分支）」：push 到檔案裡列的開發分支（目前是 round14-edit-audio、uiux-revamp、round14-combined、redesign-1212、redesign-1213、game-ux-1220、features-1222、support-ai-notice），或在 Actions 頁手動跑。編模擬器版和真機版 Release，在模擬器跑單元測試和畫面截圖測試，截圖上傳成 artifact `screenshots`，編譯紀錄是 `build-logs`。Swift 警告只要有一條就算失敗。不簽章、不上傳。
+- `.github/workflows/ios-check.yml`，Actions 裡叫「編譯檢查（分支）」：push 到檔案裡列的開發分支（目前是 round14-edit-audio、uiux-revamp、round14-combined、redesign-1212、redesign-1213、game-ux-1220、features-1222、support-ai-notice、ux-1222），或在 Actions 頁手動跑。編模擬器版和真機版 Release，在模擬器跑單元測試和畫面截圖測試，截圖上傳成 artifact `screenshots`，編譯紀錄是 `build-logs`。Swift 警告只要有一條就算失敗。不簽章、不上傳。
 - `.github/workflows/ios.yml`，Actions 裡叫「iOS」：push 到 `main`、在 Actions 頁手動跑，或任何分支 push 時最新那筆 commit 訊息含 `[testflight]`，才會跑。先不簽章編一次，再用 App Store Connect API 金鑰自動簽章、封存，上傳到 TestFlight。
 
 發 TestFlight 的步驟：
