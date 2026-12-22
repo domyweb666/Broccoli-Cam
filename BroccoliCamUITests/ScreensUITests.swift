@@ -277,6 +277,10 @@ final class ScreensUITests: XCTestCase {
     /// 提詞框拉得很低，按「更多」再按「大小」：字級條要按得到，不可以跑到錄影鍵那一排底下。
     func testFontRowWithLowPrompt() throws {
         let frame = "<array><real>0.08</real><real>0.42</real><real>0.84</real><real>0.36</real></array>"
+        // 剛按掉系統的權限詢問，那一輪的 isHittable 不準（按得動卻回報點不到）；先開一次處理完，重開再量。
+        let first = launch("home")
+        dismissPermissionAlerts()
+        first.terminate()
         for camera in ["separated", "overlay"] {
             let app = launch("home", ["-cameraLayout", camera, "-homeLayout", "underPrompt", "-promptFrame", frame])
             dismissPermissionAlerts()
