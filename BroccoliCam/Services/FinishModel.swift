@@ -42,6 +42,15 @@ final class FinishModel: ObservableObject {
     @Published private(set) var isBusy = false
     /// 黃字的問題（一鍵整理、聲音存不進去）。
     @Published var problem: String?
+    /// 一鍵整理時沒聽到講什麼，只剪了空白：完成頁要說，不然看起來像整理好了。nil 是聽到了。
+    @Published private(set) var tidyGap: TidyGap?
+
+    enum TidyGap: Equatable {
+        /// 沒有語音辨識的權限。
+        case notAuthorized
+        /// 沒網路、沒辨識到、出錯。
+        case notHeard
+    }
     /// 閃一下的字（剪完太短之類）。
     @Published private(set) var note: String?
     /// 原片長度（秒）。還沒讀到是 0。
@@ -66,6 +75,13 @@ final class FinishModel: ObservableObject {
     private let store = CaptionStore.shared
     /// 一鍵整理之前的剪法和聲音設定，「復原」退回這一份。
     private var beforeTidy: (cuts: [CaptionCut], sound: SoundSettings)?
+    /// 剛整理完的樣子。跟現在不一樣，就是整理後又自己改過，復原前先問。
+    private var afterTidy: (cuts: [CaptionCut], sound: SoundSettings)?
+
+    var changedSinceTidy: Bool {
+        guard tidy == .done, let project, let after = afterTidy else { return false }
+        return project.cuts != after.cuts || project.sound != after.sound
+    }
     private var tidyTask: Task<Void, Never>?
     /// 一鍵整理要對字幕時叫：true 讓錄完檢查先讓開，false 放行。
     private var tidyHold: (Bool) -> Void = { _ in }
@@ -227,6 +243,25 @@ final class FinishModel: ObservableObject {
         }
     }
 
+    /// 「這支不要字幕」：匯出時不燒，校對好的句子留在專案裡，再按「字幕」就回來。
+    func dropCaptions() {
+        guard !isBusy, !isTidying, let id = project?.id else { return }
+        isBusy = true
+        Task {
+            do {
+                var current = try await store.open(id)
+                current.wantsCaptions = false
+                current.updatedAt = Date()
+                try await save(current, backup: true)
+                project = current
+                show("這支不加字幕了")
+            } catch {
+                problem = "沒有改成功：\(error.localizedDescription)"
+            }
+            isBusy = false
+        }
+    }
+
     /// 按「字幕」進校對頁之前：記下這支要字幕。之後匯出才會燒。寫完才回來，校對頁讀到的就是這一份。
     func markWantsCaptions(_ id: UUID) async {
         guard var current = try? await store.open(id), !current.wantsCaptions else { return }
@@ -312,6 +347,7 @@ final class FinishModel: ObservableObject {
         guard !isTidying, !isBusy else { return }
         tidy = .working(progress: nil)
         problem = nil
+        tidyGap = nil
         player.pause()
         tidyHold = hold
         tidyLog = log
@@ -326,13 +362,15 @@ final class FinishModel: ObservableObject {
                     held = true
                     tidyHold(true)
                     tidy = .working(progress: 0)
-                    if let heard = await recognize(current, known: known, limits: limits) {
+                    let heard = await recognize(current, known: known, limits: limits)
+                    if let heard {
                         current = heard
                         try await save(current, backup: true)
                     }
                     tidyHold(false)
                     held = false
                     try Task.checkCancellation()
+                    if heard == nil { tidyGap = await Self.authorized() ? TidyGap.notHeard : TidyGap.notAuthorized }
                     tidy = .working(progress: nil)
                 }
                 let levels: SoundLevels?
@@ -353,7 +391,9 @@ final class FinishModel: ObservableObject {
                 current.updatedAt = Date()
                 try await save(current, backup: true)
                 project = current
-                beforeTidy = before
+                // 沒聽到、再試一次的，復原要回到第一次整理之前。
+                beforeTidy = beforeTidy ?? before
+                afterTidy = (cuts: current.cuts, sound: current.sound)
                 for index in patchSteps.indices { patchSteps[index].tidyCuts = nil }
                 play(TidyShow(began: Date(), slips: CutSlip.make(from: current)))
                 tidy = .done
@@ -415,6 +455,8 @@ final class FinishModel: ObservableObject {
                 try await save(current, backup: true)
                 project = current
                 beforeTidy = nil
+                afterTidy = nil
+                tidyGap = nil
                 tidy = .idle
                 sound.sync(current)
                 reloadPreview()

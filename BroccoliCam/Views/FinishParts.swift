@@ -103,6 +103,8 @@ struct FinishProcessList: View {
     let tidy: FinishModel.Tidy
     let cut: FinishRowValue
     let sound: FinishRowValue
+    /// 聲音實際處理到哪：還在算、沒成功的時候，不能照樣打勾寫「已優化」。
+    @ObservedObject var soundWork: SoundPolishModel
     let captions: FinishRowValue
     /// 整份清單先不給按（正在建專案、對字幕）。
     let isLocked: Bool
@@ -123,11 +125,24 @@ struct FinishProcessList: View {
             separator
             row(icon: "scissors", label: "剪輯", value: cut, action: onCut)
             separator
-            row(icon: "speaker.wave.2", label: "聲音", value: sound, action: onSound)
+            row(icon: "speaker.wave.2", label: "聲音", value: soundShown, action: onSound)
             separator
             row(icon: "captions.bubble", label: "字幕", value: captions, action: onCaptions)
         }
         .background(CutLook.sheet, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var soundShown: FinishRowValue {
+        guard sound.isDone else { return sound }
+        switch soundWork.state {
+        case .working(let value):
+            let percent: Int = value.isFinite ? Int((min(1, max(0, value)) * 100).rounded()) : 0
+            return FinishRowValue(text: "處理中 \(percent)%", isDone: false)
+        case .failed:
+            return FinishRowValue(text: "沒處理成功，點進來再試", isDone: false)
+        case .idle, .ready:
+            return sound
+        }
     }
 
     private var separator: some View {

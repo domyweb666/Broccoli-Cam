@@ -96,7 +96,7 @@ final class SoundPanelUITests: XCTestCase {
         tree(app, "sound-03-tune-tree")
 
         app.buttons["完成"].firstMatch.tap()
-        expect(app.buttons["聲音：已優化"].firstMatch, "聲音：已優化", timeout: 10)
+        expect(app.buttons["聲音：已優化"].firstMatch, "聲音：已優化", timeout: 90)
         sleep(1)
         shot(app, "sound-05-finish-row")
     }

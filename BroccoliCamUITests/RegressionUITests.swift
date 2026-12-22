@@ -109,6 +109,13 @@ final class RegressionUITests: XCTestCase {
             shot(app, "regress-04-emphasis")
         }
 
+        // 3c. 不用進樣式頁，手指直接在影片上往下拖就能換字幕位置。
+        let place = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        place.press(forDuration: 0.1, thenDragTo: place.withOffset(CGVector(dx: 0, dy: 40)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        sleep(2)
+        shot(app, "regress-05-dragged")
+
         // 4. 回完成頁。字幕列變成已校對。
         back.tap()
         let captioned = buttonStarting(app, "字幕：已校對 ")

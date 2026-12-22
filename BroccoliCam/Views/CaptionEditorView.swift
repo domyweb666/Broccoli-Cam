@@ -280,7 +280,9 @@ struct CaptionEditorView: View {
             ? canvas.height / canvas.width
             : (model.project.isLandscape ? 9.0 / 16.0 : 16.0 / 9.0)
         let natural: CGFloat = size.width * ratio
-        let share: CGFloat = keyboardUp ? 0.30 : (panel == .style ? 0.52 : 0.42)
+        // 還有黃句要看的時候影片小一點，句子和「確認」才露得出來。
+        let list: CGFloat = model.project.pendingCount > 0 ? 0.30 : 0.42
+        let share: CGFloat = keyboardUp ? 0.30 : (panel == .style ? 0.52 : list)
         return max(80, min(natural, size.height * share))
     }
 
@@ -947,7 +949,7 @@ private struct CaptionListHeader: View {
             Spacer(minLength: 8)
             if hidden > 0 {
                 Toggle(isOn: $model.showsHidden) {
-                    Text("顯示不燒的 \(hidden) 句")
+                    Text("看不會出現的 \(hidden) 句")
                         .font(.subheadline)
                         .foregroundStyle(CutLook.text72)
                         .monospacedDigit()
@@ -999,13 +1001,14 @@ private struct CaptionLineList: View {
     }
 
     private var list: some View {
-        List {
+        let gone: Set<UUID> = model.project.cutLineIDs
+        return List {
             // 打開時黃的在前；確認了停在原位，下次打開才重排（研究 21 改善 9）。
             ForEach(model.front) { line in
-                row(line)
+                row(line, gone: gone)
             }
             ForEach(model.rest) { line in
-                row(line)
+                row(line, gone: gone)
             }
         }
         .listStyle(.plain)
@@ -1053,9 +1056,10 @@ private struct CaptionLineList: View {
         model.endDragPick()
     }
 
-    private func row(_ line: CaptionLine) -> some View {
+    private func row(_ line: CaptionLine, gone: Set<UUID>) -> some View {
         CaptionLineRow(
             line: line,
+            isCut: gone.contains(line.id),
             isSelected: model.selectedID == line.id,
             isPlaying: model.playingID == line.id,
             canMerge: model.selectedID == line.id && model.canMerge(line),
@@ -1141,6 +1145,8 @@ private struct CaptionRowFrameReader: View {
 
 private struct CaptionLineRow: View {
     let line: CaptionLine
+    /// 整句被剪輯剪掉了。
+    let isCut: Bool
     let isSelected: Bool
     let isPlaying: Bool
     let canMerge: Bool
@@ -1228,7 +1234,9 @@ private struct CaptionLineRow: View {
             Text("\(CaptionTime.text(line.start)) – \(CaptionTime.text(line.end))")
                 .monospacedDigit()
             if line.isHidden {
-                Text("不燒")
+                Text(line.status == .missing ? "沒講到，不會出現在影片上" : "隱藏了，不會出現在影片上")
+            } else if isCut {
+                Text("剪掉了，不會出現在影片上")
             }
             if line.blocksBurning {
                 Text(statusText)

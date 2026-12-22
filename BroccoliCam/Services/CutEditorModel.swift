@@ -437,6 +437,9 @@ final class CutEditorModel: ObservableObject {
     }
 
     /// 一步：記下改之前的、換上新的、存檔。
+    /// 剪過、但都是自己剪的：還沒用過一鍵剪。
+    var canStillOneTap: Bool { !project.cuts.contains { $0.reason != .manual } }
+
     private func apply(_ cuts: [CaptionCut]) {
         guard cuts != project.cuts else { return }
         if cuts.filter(\.isEnabled).count > project.activeCuts.count { AchievementStore.shared.record(.cut) }

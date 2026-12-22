@@ -95,39 +95,47 @@ struct PermissionView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 18) {
-                Image(systemName: "video.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(Theme.accent)
-                Text(denied ? "需要相機與麥克風權限" : "先開啟相機與麥克風")
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(.white)
-                Text(denied
-                     ? "目前沒有權限，所以無法錄影。請到「設定」打開相機與麥克風。"
-                     // 研究 21 改善 6、40-decisions #8 隱私句甲：只寫每支手機都成立的事。
-                     : "花椰菜相機用前鏡頭和麥克風錄下你的口播。錄的影片存在這支手機上。語音辨識可能會把聲音送到 Apple。")
-                    .font(.body)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                Button {
-                    if denied {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
+            // 小螢幕開最大的字會超出畫面，要捲得到「繼續」。放得下就照樣置中。
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: 18) {
+                        Image(systemName: "video.fill")
+                            .font(.system(size: 44))
+                            .foregroundStyle(Theme.accent)
+                        Text(denied ? "需要相機與麥克風權限" : "先開啟相機與麥克風")
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Text(denied
+                             ? "目前沒有權限，所以無法錄影。請到「設定」打開相機與麥克風。"
+                             // 研究 21 改善 6、40-decisions #8 隱私句甲：只寫每支手機都成立的事。
+                             : "花椰菜相機用前鏡頭和麥克風錄下你的口播。錄的影片存在這支手機上。語音辨識可能會把聲音送到 Apple。")
+                            .font(.body)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                        Button {
+                            if denied {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            } else {
+                                camera.requestAccess()
+                            }
+                        } label: {
+                            // 系統的權限框接著會跳出來，這顆只寫「繼續」（研究 21 改善 6）。
+                            Text(denied ? "前往設定" : "繼續")
+                                .font(.headline)
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 28)
+                                .padding(.vertical, 14)
+                                .background(Theme.accent, in: Capsule())
                         }
-                    } else {
-                        camera.requestAccess()
+                        .padding(.top, 8)
                     }
-                } label: {
-                    // 系統的權限框接著會跳出來，這顆只寫「繼續」（研究 21 改善 6）。
-                    Text(denied ? "前往設定" : "繼續")
-                        .font(.headline)
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 14)
-                        .background(Theme.accent, in: Capsule())
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
                 }
-                .padding(.top, 8)
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
     }

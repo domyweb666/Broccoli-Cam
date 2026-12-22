@@ -9,6 +9,9 @@ struct TakeIssue: Identifiable, Equatable {
         case word
     }
 
+    /// 漏講超過幾個字就算一大段。
+    static let longMissing = 40
+
     let id = UUID()
     let kind: Kind
     /// 稿子寫的。
@@ -21,6 +24,9 @@ struct TakeIssue: Identifiable, Equatable {
     var text: String {
         switch kind {
         case .missing:
+            // 一大段沒錄到的時候只看得到第一行，看不出少了多少，把字數寫出來。
+            let count: Int = script.filter { $0.isLetter || $0.isNumber }.count
+            if count > Self.longMissing { return "漏講一大段（\(count) 字），從「\(script.prefix(8))…」開始" }
             return "漏講「\(script)」"
         case .number, .word:
             guard let heard else { return "稿子 \(script)，沒聽到" }

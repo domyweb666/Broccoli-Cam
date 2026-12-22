@@ -66,6 +66,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(record.waitForExistence(timeout: 30), "沒有補錄的錄影鍵")
         sleep(1)
         shot(app, "screen-16-patch-long")
+        XCTAssertTrue(contains(app, "照著唸這").exists, "沒有說要唸哪一段")
         for name in ["開始補錄", "重錄", "用這段", "取消補錄"] {
             let frame = app.buttons[name].firstMatch.frame
             XCTAssertFalse(frame.isEmpty, "沒有：\(name)")
@@ -208,6 +209,15 @@ final class ScreensUITests: XCTestCase {
         fold.tap()
         XCTAssertTrue(more.waitForExistence(timeout: 5), "沒有收起來")
         XCTAssertEqual(patches.count, 3)
+
+        // 現在不想處理：整張收成一列，點了再打開。
+        app.buttons["先不處理"].firstMatch.tap()
+        let reopen = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "錄完檢查")).firstMatch
+        XCTAssertTrue(reopen.waitForExistence(timeout: 5), "關掉之後沒有留一列可以打開")
+        XCTAssertEqual(patches.count, 0, "關掉之後補錄鍵還在")
+        shot(app, "screen-19b-misses-closed")
+        reopen.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "打不開")
     }
 
     /// 編輯到一半 App 被關掉（而且已經存過照片）：重開有「接著編輯」，按了回到完成頁，剪掉的那段還在。

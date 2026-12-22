@@ -373,7 +373,7 @@ struct MaterialsView: View {
             if tiles.isEmpty {
                 emptyNote(settings.iCloudMaterials
                           ? "還沒有影片。錄完一支、在完成頁匯出後會出現在這裡。"
-                          : "還沒有影片。做到一半的會放在這裡，匯出的在照片裡。\n匯出的也想留一份在這裡，點右上角打開「成品另存一份」。")
+                          : "還沒有影片。開始剪輯或上字幕的會放在這裡，匯出的在照片裡。錄完還沒存的，在設定的「沒存的和最近丟掉的影片」。\n匯出的也想留一份在這裡，點右上角打開「成品另存一份」。")
             } else if found.isEmpty {
                 emptyNote(favoritesOnly ? "這裡還沒有收藏的影片。長按影片可以收藏。" : "這裡沒有影片。")
             } else {

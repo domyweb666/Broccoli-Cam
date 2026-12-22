@@ -67,9 +67,8 @@ struct CaptionPlacementView: View {
         GeometryReader { geo in
             let fit: CGRect = AVMakeRect(aspectRatio: canvas, insideRect: CGRect(origin: .zero, size: geo.size))
             let ratio: CGFloat = fit.width / max(1, canvas.width)
-            let preview: CaptionPreview? = text.flatMap {
-                CaptionRenderer.preview(text: $0, emphasis: emphasis, style: shown, canvas: canvas)
-            }
+            // 平常不畫，播放時才不用每一格都排一次字。
+            let preview: CaptionPreview? = isShown ? makePreview() : nil
             ZStack(alignment: .topLeading) {
                 if portrait, isShown {
                     CaptionSafeZoneShade(fit: fit, strong: isAdjusting)
@@ -103,6 +102,10 @@ struct CaptionPlacementView: View {
             }
         }
         .sensoryFeedback(.alignment, trigger: snapped) { _, now in now }
+    }
+
+    private func makePreview() -> CaptionPreview? {
+        text.flatMap { CaptionRenderer.preview(text: $0, emphasis: emphasis, style: shown, canvas: canvas) }
     }
 
     // MARK: - 畫
@@ -151,7 +154,7 @@ struct CaptionPlacementView: View {
     private func drag(preview: CaptionPreview?, fit: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 3)
             .onChanged { value in
-                guard let preview, fit.width > 0, fit.height > 0 else { return }
+                guard let preview = preview ?? makePreview(), fit.width > 0, fit.height > 0 else { return }
                 let start: CGPoint = dragStart ?? CGPoint(x: preview.block.midX / canvas.width,
                                                           y: preview.block.midY / canvas.height)
                 if dragStart == nil { dragStart = start }
