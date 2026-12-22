@@ -100,8 +100,8 @@ final class SystemCaptionRecognizer: CaptionRecognizing {
         init(_ session: AVAssetExportSession) { self.session = session }
     }
 
-    /// 把影片的一段聲音抽成 m4a，辨識只吃聲音檔。
-    private static func exportAudio(_ asset: AVAsset, range: CMTimeRange) async throws -> URL {
+    /// 把影片的一段聲音抽成 m4a，辨識只吃聲音檔。新引擎也用這個，兩邊的時間才會從同一個地方算起。
+    static func exportAudio(_ asset: AVAsset, range: CMTimeRange) async throws -> URL {
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
             throw CaptionRecognizerError.cannotReadAudio("無法抽出聲音")
         }

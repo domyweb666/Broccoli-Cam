@@ -955,6 +955,8 @@ private struct CaptionLineList: View {
     let keyboardUp: Bool
     /// 整支平移中：點一句照樣跳過去聽，但不能改。
     let isLocked: Bool
+    /// 連選拖曳用的各句位置。不是發佈的，捲動時一直在變也不會讓清單重畫。
+    @State private var drag = CaptionPickDrag()
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -996,7 +998,16 @@ private struct CaptionLineList: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        // 長按之後手指還按著：上下滑是選句子，清單先不捲。放開就恢復。
+        .scrollDisabled(model.isDragPicking)
         .frame(maxHeight: .infinity)
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { drag.bounds = geo.frame(in: .global) }
+                    .onChange(of: geo.frame(in: .global)) { _, frame in drag.bounds = frame }
+            }
+        }
         .sensoryFeedback(.selection, trigger: model.picked.count) { old, now in now > 0 && old != now }
     }
 
@@ -1013,11 +1024,76 @@ private struct CaptionLineList: View {
             emphasizes: model.project.style.emphasize,
             // 只有展開的那句要知道放大哪個詞，其他句不用每次重算。
             emphasis: model.selectedID == line.id ? model.emphasisWord(of: line.id) : nil,
+            drag: drag,
             model: model
         )
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(.white.opacity(0.12))
+    }
+}
+
+/// 連選拖曳：各句在螢幕上的位置，和這次按壓的狀態。
+/// 故意不發佈：捲動時位置一直在變，只有手指拖的時候才來查。
+private final class CaptionPickDrag {
+    /// 清單在螢幕上的範圍。手指拖出清單外就當成在最上面或最下面那一句。
+    var bounds: CGRect = .zero
+    /// 長按成立、手指還沒放開的那一句。
+    var pressing: UUID?
+    /// 手指上一次在哪一句上，換句才去算選取。
+    var hover: UUID?
+    private var frames: [UUID: CGRect] = [:]
+    private var liftedAt: Date?
+
+    func setFrame(_ frame: CGRect, of id: UUID) {
+        frames[id] = frame
+    }
+
+    func removeFrame(of id: UUID) {
+        frames[id] = nil
+    }
+
+    func lifted() {
+        pressing = nil
+        hover = nil
+        liftedAt = Date()
+    }
+
+    /// 長按的手指剛放開：這時候跟著來的點擊不算，不然剛選起來的那句又被點掉。
+    var justLifted: Bool {
+        guard let liftedAt else { return false }
+        return Date().timeIntervalSince(liftedAt) < 0.3
+    }
+
+    /// 這個高度落在哪一句上。落在兩句中間的縫就算比較近的那句。
+    func line(atY y: CGFloat) -> UUID? {
+        let inside: CGFloat = bounds.height > 0 ? min(max(y, bounds.minY), bounds.maxY) : y
+        var best: UUID?
+        var bestGap: CGFloat = .greatestFiniteMagnitude
+        for (id, frame) in frames {
+            let gap: CGFloat = inside < frame.minY ? frame.minY - inside : max(0, inside - frame.maxY)
+            if gap < bestGap {
+                best = id
+                bestGap = gap
+            }
+        }
+        return best
+    }
+}
+
+/// 把這一句在螢幕上的位置報給連選拖曳。捲動時跟著更新，滑出畫面就拿掉。
+private struct CaptionRowFrameReader: View {
+    let id: UUID
+    let drag: CaptionPickDrag
+
+    var body: some View {
+        GeometryReader { geo in
+            Color.clear
+                .onAppear { drag.setFrame(geo.frame(in: .global), of: id) }
+                .onChange(of: geo.frame(in: .global)) { _, frame in drag.setFrame(frame, of: id) }
+                .onDisappear { drag.removeFrame(of: id) }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1036,8 +1112,13 @@ private struct CaptionLineRow: View {
     let emphasizes: Bool
     /// 這句現在放大的詞（自動挑的或自己選的）。沒有是 nil。
     let emphasis: String?
+    /// 連選拖曳共用的那一份：各句的位置、現在按著哪一句。
+    let drag: CaptionPickDrag
     /// 只拿來叫動作，不跟著它重畫。
     let model: CaptionEditorModel
+
+    /// 長按成立、手指還按著。手勢被系統中斷也會自己變回 false。
+    @GestureState private var isPressing: Bool = false
 
     private var isExpanded: Bool { isSelected && !isLocked && !isPicking }
 
@@ -1064,6 +1145,10 @@ private struct CaptionLineRow: View {
         .padding(.vertical, 6)
         .padding(.horizontal, 6)
         .background(rowBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background { CaptionRowFrameReader(id: line.id, drag: drag) }
+        .onChange(of: isPressing) { _, pressing in
+            pressChanged(pressing)
+        }
         .accessibilityAction(named: "從這句開始連選") { startPicking() }
     }
 
@@ -1075,6 +1160,7 @@ private struct CaptionLineRow: View {
     /// 點句子：平常是選這句、跳過去播；連選中是接著選。
     private func tapped() {
         if isPicking {
+            guard !model.isDragPicking, !drag.justLifted else { return }
             model.togglePick(line.id)
         } else {
             model.select(line.id)
@@ -1085,6 +1171,45 @@ private struct CaptionLineRow: View {
     private func startPicking() {
         guard !isLocked, !isPicking, line.blocksBurning else { return }
         CaptionKeyboard.settle { model.startPicking(line.id) }
+    }
+
+    /// 長按之後手指不放直接滑：滑過的黃句都選起來。長按完就放開，和原本一樣只選這一句、再用點的接。
+    /// 長按成立前手指一動，長按就不成立，那是清單在捲，不會進到這裡。
+    private var pickDrag: some Gesture {
+        LongPressGesture(minimumDuration: 0.45)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+            .updating($isPressing) { value, state, _ in
+                if case .second(true, _) = value { state = true }
+            }
+            .onChanged { value in
+                if case .second(true, let moved?) = value { dragMoved(to: moved.location) }
+            }
+    }
+
+    private func pressChanged(_ pressing: Bool) {
+        if pressing {
+            guard !isLocked, !isPicking, line.blocksBurning else { return }
+            drag.pressing = line.id
+            drag.hover = nil
+            CaptionKeyboard.settle {
+                // 等鍵盤的這一輪手指可能已經放開：放開了就只選這一句，不算在拖。
+                if drag.pressing == line.id {
+                    model.beginDragPick(line.id)
+                } else {
+                    model.startPicking(line.id)
+                }
+            }
+        } else if drag.pressing == line.id {
+            drag.lifted()
+            model.endDragPick()
+        }
+    }
+
+    private func dragMoved(to location: CGPoint) {
+        guard model.isDragPicking, drag.pressing == line.id,
+              let over = drag.line(atY: location.y), drag.hover != over else { return }
+        drag.hover = over
+        model.dragPick(to: over)
     }
 
     private var doneMark: some View {
@@ -1117,7 +1242,7 @@ private struct CaptionLineRow: View {
         .foregroundStyle(.white.opacity(0.6))
         .contentShape(Rectangle())
         .onTapGesture(perform: tapped)
-        .onLongPressGesture(minimumDuration: 0.45, perform: startPicking)
+        .gesture(pickDrag)
     }
 
     /// 數字或關鍵的字不一樣，寫出兩邊各是什麼。
@@ -1152,7 +1277,7 @@ private struct CaptionLineRow: View {
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(perform: tapped)
-            .onLongPressGesture(minimumDuration: 0.45, perform: startPicking)
+            .gesture(pickDrag)
             .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
     }
 

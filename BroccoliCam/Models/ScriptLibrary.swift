@@ -28,6 +28,12 @@ struct ScriptItem: Identifiable, Codable, Equatable {
         ScriptItem.shareText(title: title, body: body)
     }
 
+    /// 標題和內文都沒有字（只有空白、換行也算沒有）。
+    var isBlank: Bool {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     static func displayTitle(title: String, body: String) -> String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
@@ -192,6 +198,16 @@ final class ScriptLibrary: ObservableObject {
         commitDrafts()
         items.removeAll { $0.id == id }
         finishStructuralChange()
+    }
+
+    /// 這篇標題和內文都沒有字就刪掉，回傳有沒有刪。按了新增、沒打字就返回時用，不留一篇空白的「未命名」。
+    /// 還在等的草稿先併進來再看，剛打的字才不會被當成空白。
+    @discardableResult
+    func discardIfBlank(_ id: UUID) -> Bool {
+        commitDrafts()
+        guard let found = item(id), found.isBlank else { return false }
+        delete(id)
+        return true
     }
 
     func move(fromOffsets source: IndexSet, toOffset destination: Int) {

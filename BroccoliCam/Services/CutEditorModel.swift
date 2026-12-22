@@ -68,6 +68,8 @@ final class CutEditorModel: ObservableObject {
     private var scanTask: Task<Void, Never>?
     private var noteTask: Task<Void, Never>?
     private var freshTask: Task<Void, Never>?
+    /// 試聽口頭禪，播過那一處就停。
+    private var auditionTask: Task<Void, Never>?
     /// 補錄畫面還蓋著。
     private var isPatchScreenUp = false
     private var recognizeTicket = 0
@@ -91,6 +93,8 @@ final class CutEditorModel: ObservableObject {
 
     /// 點一句從它前面幾秒開始播，跟校對頁「點了從那句前 0.5 秒播」一樣。
     static let leadIn: Double = 0.5
+    /// 試聽口頭禪：那一處講完再多播幾秒才停，聽得到後面接什麼。
+    static let auditionTail: Double = 0.8
 
     init(id: UUID) {
         self.id = id
@@ -103,6 +107,8 @@ final class CutEditorModel: ObservableObject {
     var hasCuts: Bool { !project.activeCuts.isEmpty }
     var summary: CutSummary { project.cutSummary }
     var timeline: EditTimeline { project.editTimeline }
+    /// 找到的口頭禪（照現在的字幕找，每次重算）。
+    var fillers: [FillerWords.Candidate] { project.fillers }
 
     /// 清單：句子和剪掉的段落照時間排。救回的剪法不列（那句變回留著的）。
     /// 漏講的句子（時間是猜的、沒有講）不列；沒有字的也不列。
@@ -164,6 +170,7 @@ final class CutEditorModel: ObservableObject {
         scanTask?.cancel()
         scanTask = nil
         freshTask?.cancel()
+        auditionTask?.cancel()
         fresh = nil
         isScanning = false
         recognizeTicket += 1
@@ -381,6 +388,47 @@ final class CutEditorModel: ObservableObject {
         apply(next.cuts)
     }
 
+    // MARK: - 口頭禪
+
+    /// 勾或不勾一處口頭禪。勾了是多一條自己剪的剪法，救回、復原跟剪一句一樣。
+    /// 剪完太短、或會多吃到旁邊的字就不剪。
+    func setFiller(_ candidate: FillerWords.Candidate, cut: Bool) {
+        guard phase == .ready, !isScanning else { return }
+        if cut, !FillerWords.isSafe(candidate, in: project.cuts, duration: project.duration) {
+            show("這裡先不剪：剪了會太短，或吃到旁邊的字")
+            return
+        }
+        apply(FillerWords.toggled(candidate, on: cut, in: project.cuts))
+    }
+
+    /// 一次勾好幾處，算一步（復原一次全部回來）。不安全的那幾處跳過。
+    func cutFillers(_ candidates: [FillerWords.Candidate]) {
+        guard phase == .ready, !isScanning else { return }
+        var next: [CaptionCut] = project.cuts
+        var skipped: Int = 0
+        for candidate in candidates {
+            if FillerWords.isSafe(candidate, in: next, duration: project.duration) {
+                next = FillerWords.toggled(candidate, on: true, in: next)
+            } else {
+                skipped += 1
+            }
+        }
+        apply(next)
+        if skipped > 0 { show("有 \(skipped) 處先不剪：剪了會太短，或吃到旁邊的字") }
+    }
+
+    /// 試聽一處：從前面 0.5 秒播到講完再多一點就停。播的是原片，勾了也聽得到那一聲。
+    func audition(_ candidate: FillerWords.Candidate) {
+        guard phase == .ready else { return }
+        play(from: candidate.start)
+        let length: Double = Self.leadIn + max(0, candidate.end - candidate.start) + Self.auditionTail
+        auditionTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.player.pause()
+        }
+    }
+
     /// 復原上一步。可以一直按到開啟這一頁的時候。
     func undo() {
         guard !isScanning, let last = undoStack.popLast() else { return }
@@ -543,11 +591,13 @@ final class CutEditorModel: ObservableObject {
 
     /// 點一列：從那裡前 0.5 秒開始播。
     func play(from time: Double) {
+        auditionTask?.cancel()
         seek(to: time - Self.leadIn)
         player.play()
     }
 
     func togglePlay() {
+        auditionTask?.cancel()
         if isPlaying {
             player.pause()
             return
@@ -557,6 +607,7 @@ final class CutEditorModel: ObservableObject {
     }
 
     func pause() {
+        auditionTask?.cancel()
         player.pause()
     }
 

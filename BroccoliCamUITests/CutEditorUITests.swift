@@ -135,6 +135,29 @@ final class CutEditorUITests: XCTestCase {
         expect(text(app, "剪一剪"), "關掉成品回到剪一剪", timeout: 10)
     }
 
+    /// 口頭禪清單。示範專案的字幕一句只有一個詞（整句一個時間）、裡面也沒有口頭禪，
+    /// 所以這裡截得到的只有「沒找到」的樣子；有東西的清單要示範專案給得出每個字的時間才截得到。
+    func testFillerListScreens() throws {
+        let app = launch()
+        expect(text(app, "剪一剪"), "剪一剪", timeout: 420)
+        let entry = button(app, "找口頭禪")
+        expect(entry, "找口頭禪", timeout: 30)
+        // 剛開好頁面的第一下偶爾沒點到（見上面一鍵剪），等按得到再點，沒反應再點一次。
+        let ready = NSPredicate(format: "isHittable == true")
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: entry)], timeout: 30)
+        entry.tap()
+        if !text(app, "這支沒找到口頭禪").waitForExistence(timeout: 20), entry.isHittable {
+            entry.tap()
+        }
+        expect(text(app, "口頭禪"), "口頭禪清單的標題", timeout: 30)
+        expect(text(app, "這支沒找到口頭禪"), "沒找到的說明")
+        shot(app, "cut-12-fillers-empty")
+
+        button(app, "完成").tap()
+        expect(button(app, "一鍵剪"), "關掉清單回到剪一剪", timeout: 10)
+        XCTAssertFalse(button(app, "復原").isEnabled, "只是打開清單，不該多出可以復原的一步")
+    }
+
     /// 系統字級放大到輔助使用的大字，清單要能捲、不爆版。
     func testLargeTextScreens() throws {
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])

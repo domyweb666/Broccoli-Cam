@@ -79,6 +79,8 @@ struct CutEditorView: View {
     @State private var sendsAudioOut = false
     /// 正在補錄的那一處或幾處。
     @State private var patching: PatchJob?
+    /// 口頭禪清單開著。
+    @State private var showsFillers = false
 
     init(projectID: UUID) {
         _model = StateObject(wrappedValue: CutEditorModel(id: projectID))
@@ -121,6 +123,9 @@ struct CutEditorView: View {
                 PatchRecorderView(targets: job.targets) { takes in
                     model.addPatches(takes)
                 }
+            }
+            .sheet(isPresented: $showsFillers) {
+                FillerListView(model: model)
             }
             .tint(Theme.accent)
             .statusBarHidden(true)
@@ -227,7 +232,7 @@ struct CutEditorView: View {
                         model.saveError = nil
                     }
                 }
-                CutList(model: model, onPatch: openPatch)
+                CutList(model: model, onPatch: openPatch, onFillers: openFillers)
                 bottomBar
             }
         }
@@ -369,6 +374,12 @@ struct CutEditorView: View {
     }
 
     // MARK: - 動作
+
+    /// 打開口頭禪清單。正在播的先停，試聽才不會跟它搶。
+    private func openFillers() {
+        model.pause()
+        showsFillers = true
+    }
 
     /// 剪法改了就存；離開前再寫一次，沒寫成功先問。
     private func leave() {
@@ -525,6 +536,8 @@ private struct CutList: View {
     @ObservedObject var model: CutEditorModel
     /// 要補錄的幾處，一處是連著漏掉的幾句。
     let onPatch: ([[CaptionLine]]) -> Void
+    /// 打開口頭禪清單。
+    let onFillers: () -> Void
 
     @State private var editing: CaptionLine?
     @State private var draft = ""
@@ -560,18 +573,25 @@ private struct CutList: View {
     private var list: some View {
         let rows: [CutRow] = model.rows
         let missing: [[CaptionLine]] = model.project.missingGroups
+        // 剪掉的那幾列要認出哪些是口頭禪勾出來的，這裡找一次、每一列共用。
+        let fillers: [FillerWords.Candidate] = model.fillers
         return ScrollView {
             LazyVStack(spacing: 0) {
                 if !missing.isEmpty {
                     CutMissingSection(groups: missing, onPatch: onPatch)
                 }
                 if !rows.isEmpty {
-                    Text("長按句子可以改字")
-                        .font(.caption)
-                        .foregroundStyle(CutLook.text60)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
+                    HStack(alignment: .center, spacing: 8) {
+                        Text("長按句子可以改字")
+                            .font(.caption)
+                            .foregroundStyle(CutLook.text60)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        CaptionTextButton(title: "找口頭禪", action: onFillers)
+                            .padding(.trailing, -8)
+                            .disabled(model.isScanning)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                 }
                 if let reason = model.noLinesReason {
                     VStack(alignment: .leading, spacing: 4) {
@@ -591,17 +611,17 @@ private struct CutList: View {
                         .padding(.vertical, 28)
                 }
                 ForEach(rows) { row in
-                    listed(row)
+                    listed(row, fillers)
                 }
             }
         }
     }
 
     /// 一列加底下的分隔線。剛補錄的還收著時高度是 0，展開時把後面的往下推。
-    private func listed(_ row: CutRow) -> some View {
+    private func listed(_ row: CutRow, _ fillers: [FillerWords.Candidate]) -> some View {
         let isFolded: Bool = model.fresh?.isFolded(row.id) ?? false
         return VStack(spacing: 0) {
-            rowView(row)
+            rowView(row, fillers)
             Rectangle()
                 .fill(CutLook.fill12)
                 .frame(height: 0.5)
@@ -616,7 +636,7 @@ private struct CutList: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: CutRow) -> some View {
+    private func rowView(_ row: CutRow, _ fillers: [FillerWords.Candidate]) -> some View {
         switch row.kind {
         case .line(let line):
             CutLineRow(line: line, isPlaying: model.playingID == line.id,
@@ -632,7 +652,10 @@ private struct CutList: View {
                     }
                 }
         case .cut(let cut, let lines):
-            CutRemovedRow(cut: cut, time: row.time, gone: lines.map(\.text).joined(separator: " "),
+            // 口頭禪勾出來的那條沒有對到句子，標籤和剪掉的字從口頭禪那邊拿。
+            let filler: FillerWords.Candidate? = lines.isEmpty ? fillers.first(where: { $0.isCut(by: cut) }) : nil
+            CutRemovedRow(cut: cut, time: row.time, label: filler == nil ? CutTime.label(cut) : "口頭禪",
+                          gone: filler?.text ?? lines.map(\.text).joined(separator: " "),
                           onPlay: { model.play(from: row.time) },
                           onRestore: { model.restore(cut) })
         case .gone(let line):
@@ -707,13 +730,14 @@ private struct CutLineRow: View {
 private struct CutRemovedRow: View {
     let cut: CaptionCut
     let time: Double
-    /// 這段剪掉的句子，沒有是空字串。
+    /// 原因（CutTime.label）。口頭禪勾出來的寫「口頭禪」。
+    let label: String
+    /// 這段剪掉的句子（口頭禪是那幾個字），沒有是空字串。
     let gone: String
     let onPlay: () -> Void
     let onRestore: () -> Void
 
     var body: some View {
-        let label = CutTime.label(cut)
         HStack(alignment: .center, spacing: 10) {
             CutDashedMark()
                 .frame(width: 4)

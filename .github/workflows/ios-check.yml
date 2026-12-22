@@ -4,7 +4,7 @@ name: 編譯檢查（分支）
 # 截圖測試的圖匯出成 png，上傳成 artifact「screenshots」。
 on:
   push:
-    branches: [round14-edit-audio, uiux-revamp, round14-combined, redesign-1212, redesign-1213, game-ux-1220]
+    branches: [round14-edit-audio, uiux-revamp, round14-combined, redesign-1212, redesign-1213, game-ux-1220, features-1222]
   workflow_dispatch:
 
 concurrency:
