@@ -24,7 +24,8 @@ enum SubtitleError: LocalizedError {
     }
 }
 
-/// 用稿子幫影片做字幕檔（SRT）。怎麼對時、怎麼斷句都在 CaptionBuilder，這裡只負責寫成檔案。
+/// 做字幕檔（SRT）。專案裡已經有句子就照那些句子寫（make(project:)）；還沒有的才用稿子對聲音
+/// （怎麼對時、怎麼斷句都在 CaptionBuilder）。剪過的一律用剪好的時間。
 enum SubtitleMaker {
     struct Result {
         let url: URL
@@ -41,10 +42,53 @@ enum SubtitleMaker {
         let doubtCount: Int
     }
 
+    /// 專案裡的句子直接寫成檔：校對過的字、剪好的時間，不再辨識一次。
+    static func make(project: CaptionProject) throws -> Result {
+        let lines: [CaptionLine] = Self.lines(for: project)
+        guard !lines.isEmpty else { throw SubtitleError.nothingToWrite }
+        return Result(url: try write(SubtitleLines.srt(lines)), cueCount: lines.count,
+                      coverage: project.recognition?.coverage ?? 1,
+                      recognized: project.recognition?.engine != CaptionBuilder.noEngine,
+                      hasFailures: lines.contains { $0.status == .unrecognized && !$0.isConfirmed },
+                      heardCount: lines.filter { $0.status == .extra || $0.status == .heard }.count,
+                      doubtCount: lines.filter { $0.doubt != nil && !$0.isConfirmed }.count)
+    }
+
+    /// 要寫進檔的句子（成品時間）。進過校對頁的照頁面上的寫。
+    /// 句子只是一鍵整理、剪輯順便對出來的，沒辨識到而先藏著的沒有人看過，跟 writable 一樣放回來。
+    static func lines(for project: CaptionProject) -> [CaptionLine] {
+        guard !project.wantsCaptions else { return ExportPlan.subtitleLines(project) }
+        var seen: CaptionProject = project
+        let length: Double = project.duration > 0 ? project.duration : (project.lines.map(\.end).max() ?? 0)
+        seen.lines = writable(project.lines.filter { !$0.isHidden || $0.status == .unrecognized }, duration: length)
+        return ExportPlan.subtitleLines(seen)
+    }
+
+    /// 專案裡的句子能不能直接拿來寫。整支都沒聽到的（時間全是猜的）重新聽一次比較好；
+    /// 補錄過的例外：原片裡沒有補錄那段，重聽會少。
+    static func canUse(_ project: CaptionProject) -> Bool {
+        guard !project.lines.isEmpty else { return false }
+        if project.wantsCaptions || project.isPatched { return true }
+        return project.lines.contains { $0.status != .unrecognized && $0.status != .missing }
+    }
+
+    /// 寫到暫存，回檔案的位置。
+    static func write(_ srt: String) throws -> URL {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("花椰菜相機字幕-\(formatter.string(from: Date())).srt")
+        try? FileManager.default.removeItem(at: url)
+        try srt.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    /// edit 是剪法，剪過的影片時間要跟著往前移；沒剪是 nil。
     /// parts 是接成這支的各段。有的話一段一段對，每段只拿自己的稿子：提綱的重點沒有稿子，
     /// 整支拿一份稿子去對，會配到別段重講的地方。單支、拿不到各段的用 whole。
     static func make(videoURL: URL, whole: [CaptionSource], parts: [CaptionSource], maxChars: Int,
-                     log: @escaping (String) -> Void) async throws -> Result {
+                     edit: EditTimeline? = nil, log: @escaping (String) -> Void) async throws -> Result {
         let duration = try await AVURLAsset(url: videoURL).load(.duration).seconds
         guard duration > 0 else { throw SubtitleError.noAudio }
         let separate: [CaptionBuilder.Clip] = await placed(parts, log: log)
@@ -53,7 +97,10 @@ enum SubtitleMaker {
         let built = try await CaptionBuilder.build(
             clips: clips, maxChars: maxChars, log: log, progress: { _ in }
         )
-        let lines = writable(built.lines, duration: duration)
+        // 整支的長度：有各段的話用各段加起來的。
+        let length: Double = separate.last.map { $0.offset + $0.duration } ?? duration
+        let kept: [CaptionLine] = writable(built.lines, duration: length)
+        let lines: [CaptionLine] = edit?.lines(kept) ?? kept
         guard !lines.isEmpty else { throw SubtitleError.nothingToWrite }
         let hasFailures = !built.recognition.failedRanges.isEmpty
             || built.lines.contains { $0.status == .unrecognized }
@@ -61,13 +108,7 @@ enum SubtitleMaker {
         let coverage = built.recognition.coverage ?? 1
         log(String(format: "字幕 %d 句，對上 %.0f%%", lines.count, coverage * 100))
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let name = "花椰菜相機字幕-\(formatter.string(from: Date())).srt"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        try? FileManager.default.removeItem(at: url)
-        try SubtitleLines.srt(lines).write(to: url, atomically: true, encoding: .utf8)
-        return Result(url: url, cueCount: lines.count, coverage: coverage,
+        return Result(url: try write(SubtitleLines.srt(lines)), cueCount: lines.count, coverage: coverage,
                       recognized: built.recognition.engine != CaptionBuilder.noEngine,
                       hasFailures: hasFailures,
                       heardCount: lines.filter { $0.status == .extra || $0.status == .heard }.count,
@@ -99,7 +140,7 @@ enum SubtitleMaker {
 
     /// 漏講的不進字幕檔；多講的、要確認的都進，剪輯時看得到。
     /// 沒辨識到又塞不下的句子在校對頁先藏著等人看，字幕檔沒有人會看過，漏掉不會有人發現，所以照進。
-    private static func writable(_ lines: [CaptionLine], duration: Double) -> [CaptionLine] {
+    static func writable(_ lines: [CaptionLine], duration: Double) -> [CaptionLine] {
         var result = lines.filter { !($0.isHidden && $0.status == .missing) }
         if result.contains(where: { $0.isHidden }) {
             for index in result.indices { result[index].isHidden = false }

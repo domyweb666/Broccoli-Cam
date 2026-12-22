@@ -77,16 +77,57 @@ enum PromptFrame {
     /// 五顆鈕排得開的寬度（每顆中心距約 60 以上）。
     static let toolbarMinWidth: CGFloat = 300
 
-    /// 工具列放在框正下方；下面放不下就放到框上面。
-    static func toolbarFrame(below rect: CGRect, in size: CGSize) -> CGRect {
+    /// 工具列放在框正下方；下面放不下就放到框上面。上下都放不下就貼著看得到的最下面，蓋住一點框。
+    /// reserved 是預覽下緣被控制列蓋住的高度。
+    static func toolbarFrame(below rect: CGRect, in size: CGSize, reserved: CGFloat = 0) -> CGRect {
         let width: CGFloat = min(max(rect.width, toolbarMinWidth), size.width - edge * 2)
         let half: CGFloat = width / 2
         let midX: CGFloat = min(max(rect.midX, edge + half), size.width - edge - half)
         var top: CGFloat = rect.maxY + 8
-        if top + toolbarHeight > size.height * 0.86, rect.minY - 8 - toolbarHeight >= 4 {
-            top = rect.minY - 8 - toolbarHeight
+        let visible: CGFloat = size.height - reserved - 4
+        if top + toolbarHeight > min(size.height * 0.86, visible) {
+            let above: CGFloat = rect.minY - 8 - toolbarHeight
+            top = above >= 4 ? above : min(top, visible - toolbarHeight)
         }
         return CGRect(x: midX - half, y: top, width: width, height: toolbarHeight)
+    }
+
+    // MARK: - 「更多」第二列和字級條
+
+    /// 工具列、第二列、字級條之間的空隙（30-prototype-spec 1.5：第二列在工具列下 6pt）。
+    static let rowGap: CGFloat = 6
+    /// 字級條連底色的高度。
+    static let fontRowHeight: CGFloat = 54
+
+    /// 第二列和字級條中心的高度。
+    struct ExtraRows: Equatable {
+        let more: CGFloat
+        let font: CGFloat
+    }
+
+    /// 平常排在工具列下面。提詞框拉得很低時下面放不下，字級條會跑出預覽、被錄影鍵那一排蓋住，改排到上面。
+    /// 兩列一起算，按「大小」的時候第二列才不會換位置。
+    /// reserved 是預覽下緣被控制列蓋住的高度。
+    static func extraRows(toolbar: CGRect, prompt: CGRect, moreHeight: CGFloat,
+                          in size: CGSize, reserved: CGFloat) -> ExtraRows {
+        let total: CGFloat = moreHeight + rowGap + fontRowHeight
+        let lowest: CGFloat = size.height - reserved - 4
+        // 從 top 往下排：第二列、字級條。
+        func downward(from top: CGFloat) -> ExtraRows {
+            ExtraRows(more: top + moreHeight / 2, font: top + moreHeight + rowGap + fontRowHeight / 2)
+        }
+        // 從 bottom 往上排：第二列靠近工具列，字級條在它上面。
+        func upward(from bottom: CGFloat) -> ExtraRows {
+            ExtraRows(more: bottom - moreHeight / 2, font: bottom - moreHeight - rowGap - fontRowHeight / 2)
+        }
+        let isAbove: Bool = toolbar.midY < prompt.minY
+        let below: CGFloat = toolbar.maxY + rowGap
+        if !isAbove, below + total <= lowest { return downward(from: below) }
+        // 字的上面有空位就放那裡，調大小時看得到字。
+        let bottom: CGFloat = min(toolbar.minY, prompt.minY) - rowGap
+        if bottom - total >= 4 { return upward(from: bottom) }
+        // 上下都沒空位：蓋在提詞框上，不蓋工具列（「更多」要按得到才收得起來）。
+        return isAbove ? downward(from: below) : upward(from: toolbar.minY - rowGap)
     }
 }
 

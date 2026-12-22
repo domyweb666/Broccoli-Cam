@@ -17,6 +17,11 @@ enum ExportPlan {
         return project.withEmphasis(project.burnLines.filter { !gone.contains($0.id) })
     }
 
+    /// 寫進字幕檔（SRT）的句子：字用專案裡校對過的，時間換成剪好的影片的時間。剪掉的、藏起來的不寫。
+    static func subtitleLines(_ project: CaptionProject) -> [CaptionLine] {
+        project.editTimeline.lines(captionLines(project))
+    }
+
     /// 還擋著字幕的句子：要看過、還沒確認的。整句被剪掉的不算。
     static func pendingCount(_ project: CaptionProject) -> Int {
         let gone: Set<UUID> = project.cutLineIDs

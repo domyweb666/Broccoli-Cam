@@ -252,7 +252,7 @@ struct CutEditorView: View {
                 .minimumScaleFactor(0.7)
             Spacer(minLength: 4)
             CaptionIconButton(icon: "arrow.uturn.backward", label: "復原") { model.undo() }
-                .disabled(!model.canUndo || model.isScanning)
+                .disabled(!model.canUndo || model.isScanning || model.isSwapping)
         }
         .padding(.horizontal, 8)
         .frame(height: 52)

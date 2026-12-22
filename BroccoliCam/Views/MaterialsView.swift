@@ -6,7 +6,9 @@ import SwiftUI
 /// 另存鈕寫同步狀態；iCloud 總開關（CloudSync）關著時只是一顆資料夾圓鈕，不提 iCloud。
 /// 標題和支數放在捲動內容最上面：置中擺在頂端的話，字級調大會跟兩邊的按鈕疊在一起。
 struct MaterialsView: View {
-    /// 校對頁打開／關掉，主畫面要知道（打開時不可以把相機叫起來）。
+    /// 錄完的檢查。完成頁在對字幕時要請它讓開。
+    let checker: TakeChecker
+    /// 完成頁打開／關掉，主畫面要知道（打開時不可以把相機叫起來）。
     var onCaptionEditing: (Bool) -> Void = { _ in }
 
     @EnvironmentObject private var settings: SettingsStore
@@ -16,7 +18,8 @@ struct MaterialsView: View {
     @State private var sort: MaterialsSort = .recent
     @State private var favoritesOnly = false
     @State private var playing: MaterialsFolder.Item?
-    @State private var editing: CaptionTicket?
+    /// 正在編輯的專案，用完成頁打開：剪輯、聲音、字幕、匯出都在那裡。
+    @State private var editing: RecordedVideo?
     @State private var pendingDelete: MaterialsTile?
 
     private let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 3), count: 3)
@@ -27,8 +30,8 @@ struct MaterialsView: View {
             .fullScreenCover(item: $editing, onDismiss: {
                 onCaptionEditing(false)
                 Task { await library.reload() }
-            }) { ticket in
-                CaptionEditorView(projectID: ticket.id)
+            }) { video in
+                VideoReviewView(video: video, checker: checker)
             }
     }
 
@@ -66,7 +69,7 @@ struct MaterialsView: View {
                         .padding(.top, 12)
                     filterRow
                         .padding(.horizontal, 16)
-                        .padding(.top, 16)
+                        .padding(.top, 10)
                     content
                 }
                 .padding(.bottom, 24)
@@ -91,14 +94,19 @@ struct MaterialsView: View {
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            Button("完成") { dismiss() }
-                .font(.body)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .background(Color.white.opacity(0.12), in: Capsule())
-                .buttonStyle(.plain)
-                .fixedSize()
+            Button {
+                dismiss()
+            } label: {
+                Text("完成")
+                    .font(.body)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(Color.white.opacity(0.12), in: Capsule())
+                    .touchArea()
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
             Spacer(minLength: 8)
             NavigationLink {
                 AchievementsView()
@@ -108,6 +116,7 @@ struct MaterialsView: View {
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.12), in: Circle())
+                    .touchArea()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("成就")
@@ -116,8 +125,7 @@ struct MaterialsView: View {
         // 輔助使用的大字會把這一列撐破，字級最大到 xxxLarge。
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.top, 4)
     }
 
     /// 大標題跟著內容捲走，頂端那一列才放得下三顆鈕。
@@ -159,6 +167,7 @@ struct MaterialsView: View {
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.12), in: Circle())
+                    .touchArea()
             }
         }
         .accessibilityLabel(syncSpokenLabel)
@@ -177,6 +186,7 @@ struct MaterialsView: View {
         .padding(.horizontal, 12)
         .frame(height: 36)
         .background(Color.white.opacity(0.12), in: Capsule())
+        .touchArea()
     }
 
     private var syncSpokenLabel: String {
@@ -255,22 +265,25 @@ struct MaterialsView: View {
     }
 
     private func filterLine(showsSortTitle: Bool) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             filterChips
             Spacer(minLength: 4)
             sortMenu(showsTitle: showsSortTitle)
             favoritesButton
         }
+        // 愛心的點擊範圍比圓圈大，往右讓出來，圓圈照舊靠邊對齊。
+        .padding(.trailing, -6)
     }
 
     private var filterTwoLines: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             filterChips
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 sortMenu(showsTitle: true)
                 favoritesButton
             }
+            .padding(.trailing, -6)
         }
     }
 
@@ -311,12 +324,14 @@ struct MaterialsView: View {
             .padding(.horizontal, 10)
             .frame(height: 32)
             .background(Color.white.opacity(0.12), in: Capsule())
+            .touchArea()
         } else {
             Image(systemName: "arrow.up.arrow.down")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
                 .background(Color.white.opacity(0.12), in: Circle())
+                .touchArea()
         }
     }
 
@@ -329,6 +344,7 @@ struct MaterialsView: View {
                 .foregroundStyle(favoritesOnly ? Theme.accent : .white)
                 .frame(width: 32, height: 32)
                 .background(favoritesOnly ? Theme.accent.opacity(0.22) : Color.white.opacity(0.12), in: Circle())
+                .touchArea()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("只看收藏")
@@ -348,7 +364,7 @@ struct MaterialsView: View {
                 .padding(.horizontal, 12)
                 .frame(height: 32)
                 .background(selected ? Theme.accent.opacity(0.22) : Color.clear, in: Capsule())
-                .contentShape(Capsule())
+                .touchArea()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -453,13 +469,13 @@ struct MaterialsView: View {
                 library.problem = CaptionStoreError.videoMissing.localizedDescription
                 return
             }
-            guard entry.project != nil else {
+            guard let project = entry.project, let video = FinishModel.video(for: project) else {
                 library.problem = "這個專案這次讀不到，等一下再試。"
                 Task { await library.reload() }
                 return
             }
             onCaptionEditing(true)
-            editing = CaptionTicket(id: id)
+            editing = video
         }
     }
 
@@ -626,6 +642,14 @@ private struct MaterialsTileView: View {
         if isRemote { parts.append("還在從 iCloud 下載") }
         if isFavorite { parts.append("已收藏") }
         return parts.joined(separator: "，")
+    }
+}
+
+private extension View {
+    /// 看起來一樣大，按得到的範圍至少 44×44。
+    func touchArea() -> some View {
+        frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 

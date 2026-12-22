@@ -894,7 +894,7 @@ private struct CaptionTransport: View {
     @ObservedObject var model: CaptionEditorModel
     @ObservedObject var clock: CaptionClock
 
-    private var duration: Double { max(0.1, model.project.duration) }
+    private var duration: Double { max(0.1, model.playLength) }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -1001,7 +1001,7 @@ private struct CaptionLineList: View {
     }
 
     private var list: some View {
-        let gone: Set<UUID> = model.project.cutLineIDs
+        let gone: Set<UUID> = model.cutIDs
         return List {
             // 打開時黃的在前；確認了停在原位，下次打開才重排（研究 21 改善 9）。
             ForEach(model.front) { line in
@@ -1030,7 +1030,7 @@ private struct CaptionLineList: View {
     /// 長按成立。按在不是黃的句子上就什麼都不做。
     private func pressBegan(at place: CGPoint) {
         guard !isLocked, !model.isPicking, let id = drag.line(atY: place.y),
-              model.project.lines.first(where: { $0.id == id })?.blocksBurning == true else { return }
+              model.pending.contains(where: { $0.id == id }) else { return }
         drag.pressing = id
         drag.hover = nil
         CaptionKeyboard.settle {
@@ -1060,6 +1060,9 @@ private struct CaptionLineList: View {
         CaptionLineRow(
             line: line,
             isCut: gone.contains(line.id),
+            // 跟影片上的播放時間同一個基準，剪過的往前移。
+            start: model.timeline.outputTime(for: line.start),
+            end: model.timeline.outputTime(for: line.end),
             isSelected: model.selectedID == line.id,
             isPlaying: model.playingID == line.id,
             canMerge: model.selectedID == line.id && model.canMerge(line),
@@ -1147,6 +1150,9 @@ private struct CaptionLineRow: View {
     let line: CaptionLine
     /// 整句被剪輯剪掉了。
     let isCut: Bool
+    /// 在剪好的影片裡從第幾秒到第幾秒。
+    let start: Double
+    let end: Double
     let isSelected: Bool
     let isPlaying: Bool
     let canMerge: Bool
@@ -1166,6 +1172,8 @@ private struct CaptionLineRow: View {
     let model: CaptionEditorModel
 
     private var isExpanded: Bool { isSelected && !isLocked && !isPicking }
+    /// 還要人看過。整句剪掉的不用。
+    private var needsLook: Bool { line.blocksBurning && !isCut }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -1181,7 +1189,7 @@ private struct CaptionLineRow: View {
                     collapsedText
                 }
             }
-            if !isExpanded && !isLocked && !isPicking && line.blocksBurning {
+            if !isExpanded && !isLocked && !isPicking && needsLook {
                 confirmButton
             } else if !isExpanded && showsDone {
                 doneMark
@@ -1212,7 +1220,7 @@ private struct CaptionLineRow: View {
 
     /// 長按黃的那句開始連選，只能往上下相鄰的黃句延伸（帳本 #11：連選算確認過）。
     private func startPicking() {
-        guard !isLocked, !isPicking, line.blocksBurning else { return }
+        guard !isLocked, !isPicking, needsLook else { return }
         CaptionKeyboard.settle { model.startPicking(line.id) }
     }
 
@@ -1225,20 +1233,22 @@ private struct CaptionLineRow: View {
     }
 
     private var markColor: Color {
-        if line.blocksBurning { return .yellow }
+        if needsLook { return .yellow }
         return isPlaying ? Theme.accent : Color.white.opacity(0.18)
     }
 
     private var meta: some View {
         HStack(spacing: 8) {
-            Text("\(CaptionTime.text(line.start)) – \(CaptionTime.text(line.end))")
-                .monospacedDigit()
+            if !isCut {
+                Text("\(CaptionTime.text(start)) – \(CaptionTime.text(end))")
+                    .monospacedDigit()
+            }
             if line.isHidden {
                 Text(line.status == .missing ? "沒講到，不會出現在影片上" : "隱藏了，不會出現在影片上")
             } else if isCut {
                 Text("剪掉了，不會出現在影片上")
             }
-            if line.blocksBurning {
+            if needsLook {
                 Text(statusText)
                     .foregroundStyle(.yellow)
             }
@@ -1253,7 +1263,7 @@ private struct CaptionLineRow: View {
     /// 數字或關鍵的字不一樣，寫出兩邊各是什麼。
     @ViewBuilder
     private var doubtNote: some View {
-        if line.blocksBurning, let note = line.doubtNote {
+        if needsLook, let note = line.doubtNote {
             Text(note)
                 .font(.caption)
                 .foregroundStyle(.yellow)
@@ -1277,8 +1287,8 @@ private struct CaptionLineRow: View {
     private var collapsedText: some View {
         Text(line.text.isEmpty ? " " : line.text)
             .font(.body.weight(isPlaying ? .semibold : .regular))
-            .foregroundStyle(.white.opacity(line.isHidden ? 0.4 : 1))
-            .strikethrough(line.isHidden)
+            .foregroundStyle(.white.opacity(line.isHidden || isCut ? 0.4 : 1))
+            .strikethrough(line.isHidden || isCut)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(perform: tapped)
@@ -1310,14 +1320,14 @@ private struct CaptionLineRow: View {
             onBegin: { model.beganTyping(line.id) },
             onEnd: { model.endedTyping() }
         )
-        if line.blocksBurning, line.status == .uncertain,
+        if needsLook, line.status == .uncertain,
            let scriptText = line.scriptText, let heardText = line.heardText {
             choice("用稿子的", scriptText)
             choice("用聽到的", heardText)
         }
         tools
         emphasisPicker
-        if line.blocksBurning {
+        if needsLook {
             CaptionWideButton(title: "確認", icon: "checkmark", prominent: true) {
                 CaptionKeyboard.settle { model.confirm(line.id) }
             }

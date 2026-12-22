@@ -117,6 +117,9 @@ struct VideoReviewView: View {
         case failed(String)
     }
 
+    /// 從素材頁打開的專案：不是剛錄好的，沒有重錄、丟掉、「上次沒存」這些事，關掉就回素材頁。
+    private var isFromMaterials: Bool { video.projectID != nil }
+
     /// 原片或成品存進照片了。以前只有「儲存到照片」一種，判斷重錄、確認框都看這個。
     private var isSaved: Bool { saveState == .saved || exportSaved || video.isInPhotos }
 
@@ -266,12 +269,7 @@ struct VideoReviewView: View {
 
     private var content: some View {
         VStack(spacing: 0) {
-            Text(factsText)
-                .font(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(CutLook.text72)
-                .multilineTextAlignment(.center)
-                .frame(minHeight: 18)
+            factsRow
             FinishPreview(model: finish, clock: finish.clock, isLandscape: video.isLandscape)
                 .padding(.top, 10)
             if case .failed(let message) = saveState {
@@ -294,7 +292,7 @@ struct VideoReviewView: View {
             }
             subtitleRow
                 .padding(.top, 4)
-            if !isSaved {
+            if !isSaved, !isFromMaterials {
                 // 沒存就離開：影片和做到一半的都留著，主畫面的「上次沒存」打開會回到這一頁。
                 CaptionTextButton(title: "先離開，之後再做", action: close)
                     .disabled(isListLocked || saveState == .saving || exportState == .preparing)
@@ -304,8 +302,25 @@ struct VideoReviewView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 20)
+        .padding(.top, isFromMaterials ? 8 : 20)
         .padding(.bottom, 24)
+    }
+
+    /// 最上面一行事實數字。素材頁打開的左邊多一顆關閉。
+    private var factsRow: some View {
+        Text(factsText)
+            .font(.footnote)
+            .monospacedDigit()
+            .foregroundStyle(CutLook.text72)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: isFromMaterials ? 48 : 18)
+            .padding(.horizontal, isFromMaterials ? 48 : 0)
+            .overlay(alignment: .leading) {
+                if isFromMaterials {
+                    CaptionIconButton(icon: "xmark", label: "關閉", action: close)
+                        .disabled(isListLocked || saveState == .saving || exportState == .preparing)
+                }
+            }
     }
 
     /// 一鍵整理做完了，出結算卡。按復原就收掉。
@@ -385,6 +400,8 @@ struct VideoReviewView: View {
 
     /// 接好的看各段，單支就看自己。沒有檢查的不列：全部都沒有是沒開，只有幾段沒有是那幾段沒有稿子。
     private var checkEntries: [TakeCheckEntry] {
+        // 檢查的是剛錄好的那一支，素材頁打開的不列。
+        guard !isFromMaterials else { return [] }
         guard video.isStitched else {
             guard let check = checker.checks[video.url.lastPathComponent] else { return [] }
             return [TakeCheckEntry(title: nil, url: video.url, check: check)]
@@ -661,7 +678,8 @@ struct VideoReviewView: View {
         let video = self.video
         let opened = openedProject
         Task { @MainActor in
-            if let opened, FileManager.default.fileExists(atPath: video.url.path) {
+            // 素材頁打開的就是使用者的專案本身，空的也不收。
+            if let opened, video.projectID == nil, FileManager.default.fileExists(atPath: video.url.path) {
                 await CaptionStore.shared.discardIfEmpty(opened)
             }
             await finish.refresh()
@@ -702,14 +720,20 @@ struct VideoReviewView: View {
         // 完成頁還在算的聲音先停：匯出會自己算（算好存回專案，回來就不用再算）。
         finish.sound.cancel()
         let project = finish.project
-        let plain = !ExportPlan.hasWork(project, captions: captions)
+        // 由好幾段組成的專案沒有現成的一支原片，照匯出成品那條路做。
+        let plain = !ExportPlan.hasWork(project, captions: captions) && !finish.needsJoining
         // 解析度照燒錄的規則：校對頁選過就照那個，沒選過看錄影設定；來源不是 4K 一律 1080p（CaptionExporter 會降）。
         // 720p 錄的也走 hd1080：輸出大小是 min(1, 1080 ÷ 短邊)，只縮不放，成品照原本的 720p。
         let resolution: CaptionResolution = project?.burnedResolution
             ?? (settings.resolution == .uhd4k ? .uhd4K : .hd1080)
+        let model: FinishModel = finish
+        var joiner: (@MainActor () async throws -> URL)?
+        if model.needsJoining { joiner = { try await model.originalFile() } }
         exportTicket = ExportModel.Ticket(projectID: project?.id, original: video.url, captions: captions,
                                           resolution: resolution, isPlain: plain,
-                                          originalSaved: saveState == .saved, script: video.script)
+                                          originalSaved: saveState == .saved, script: video.script,
+                                          makeOriginal: joiner,
+                                          isFromMaterials: isFromMaterials)
     }
 
     private func exportPageClosed() {
@@ -728,13 +752,13 @@ struct VideoReviewView: View {
             VStack(spacing: 0) {
                 originalButton
                 filesButton
-                retakeButton
+                if !isFromMaterials { retakeButton }
             }
         } else {
             HStack(spacing: 0) {
                 originalButton
                 filesButton
-                retakeButton
+                if !isFromMaterials { retakeButton }
             }
         }
     }
@@ -884,18 +908,31 @@ struct VideoReviewView: View {
         let whole: [CaptionSource] = heard(video.wholeSource)
         let parts: [CaptionSource] = video.parts.isEmpty ? [] : heard(video.captionSources)
         let maxChars = Int(settings.subtitleMaxChars)
-        Task {
+        Task { @MainActor in
             do {
-                let result = try await SubtitleMaker.make(videoURL: url, whole: whole, parts: parts,
-                                                          maxChars: maxChars) { message in
-                    camera.log(message)
+                // 剛打開就按的話專案可能還沒讀到。
+                if finish.project == nil { await finish.refresh() }
+                let project: CaptionProject? = finish.project
+                let result: SubtitleMaker.Result
+                let note: String
+                if let project, SubtitleMaker.canUse(project) {
+                    // 句子已經有了：用專案裡的字，不再聽一次。
+                    result = try SubtitleMaker.make(project: project)
+                    note = project.wantsCaptions
+                        ? Self.checkedNote(count: result.cueCount, pending: ExportPlan.pendingCount(project))
+                        : Self.subtitleNote(result, script: script)
+                } else {
+                    result = try await SubtitleMaker.make(videoURL: url, whole: whole, parts: parts,
+                                                          maxChars: maxChars, edit: project?.editTimeline) { message in
+                        camera.log(message)
+                    }
+                    note = Self.subtitleNote(result, script: script)
                 }
                 await MainActor.run {
                     checker.hold(.subtitles, false)
-                    // 這份照原片做，剪過、補錄過的成品配上去會對不上。
-                    let shifted: Bool = finish.project.map { ExportPlan.hasCuts($0) || ExportPlan.hasPatch($0) } ?? false
-                    let warning: String = shifted ? "時間照原片，配剪過的影片會對不上。" : ""
-                    subtitleState = .done(warning + Self.subtitleNote(result, script: script))
+                    // 剪過、補錄過的，檔案的時間跟成品走，拿去配原片會對不上。
+                    let shifted: Bool = project.map { ExportPlan.hasCuts($0) || ExportPlan.hasPatch($0) } ?? false
+                    subtitleState = .done(note + (shifted ? "時間照剪好的影片，請配匯出的成品用，配原片會對不上。" : ""))
                     let file = SharedFile(url: result.url)
                     // 播放視窗或存檔視窗開著，分享選單跳不出來。
                     if playback == nil, exportFile == nil {
@@ -912,6 +949,12 @@ struct VideoReviewView: View {
                 }
             }
         }
+    }
+
+    /// 進過校對頁的：字就是頁面上的那些。
+    private static func checkedNote(count: Int, pending: Int) -> String {
+        let waiting: String = pending > 0 ? "有 \(pending) 句還沒確認，先照現在的字寫。" : ""
+        return "共 \(count) 句，用的是你校對過的字幕。\(waiting)"
     }
 
     private static func subtitleNote(_ result: SubtitleMaker.Result, script: String) -> String {
@@ -946,9 +989,9 @@ struct VideoReviewView: View {
         let previous = exportState
         exportState = .preparing
         finish.pause()
-        let source = video.url
         Task { @MainActor in
             do {
+                let source: URL = try await finish.originalFile()
                 let prepared = try await FileExport.prepare(source)
                 // 存過一次的，這次取消也還是存過。
                 exportState = previous == .exported ? .exported : .idle
@@ -975,7 +1018,24 @@ struct VideoReviewView: View {
 
     private func save() {
         saveState = .saving
-        PhotoSaver.save(videoAt: video.url) { result in
+        guard finish.needsJoining else {
+            saveOriginal(at: video.url)
+            return
+        }
+        // 素材頁打開、由好幾段組成的，先接成一支。
+        Task { @MainActor in
+            do {
+                let joined: URL = try await finish.originalFile()
+                saveOriginal(at: joined)
+            } catch {
+                saveState = .failed(error.localizedDescription)
+                camera.log("原片接不起來：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func saveOriginal(at url: URL) {
+        PhotoSaver.save(videoAt: url) { result in
             switch result {
             case .success:
                 saveState = .saved

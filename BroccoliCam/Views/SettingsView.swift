@@ -379,6 +379,8 @@ struct SettingsView: View {
                           display: "\(Int(settings.subtitleMaxChars)) 字")
         } header: {
             Text("字幕")
+        } footer: {
+            Text("「SRT 每行最多字數」用在還沒對過字幕的影片。對過的，字幕檔照字幕頁的句子寫。")
         }
     }
 

@@ -256,6 +256,47 @@ final class ScreensUITests: XCTestCase {
         shot(app, "screen-03-materials")
     }
 
+    /// 素材頁點「編輯中」：回到完成頁，剪輯、聲音、字幕、匯出都在；沒有重新錄影；關閉回素材頁。
+    func testMaterialsOpensFinishPage() throws {
+        let app = launch("materials")
+        XCTAssertTrue(app.buttons["成就"].firstMatch.waitForExistence(timeout: 180), "素材頁沒打開")
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "編輯中的字幕專案")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 30), "沒有編輯中的專案")
+        tile.tap()
+        XCTAssertTrue(app.buttons["匯出到照片"].firstMatch.waitForExistence(timeout: 30), "沒回到完成頁")
+        XCTAssertTrue(app.buttons["剪輯：還沒剪"].firstMatch.waitForExistence(timeout: 20), "沒有剪輯那一列")
+        XCTAssertFalse(app.buttons["重新錄影"].exists, "素材頁打開的不該能重錄")
+        XCTAssertFalse(app.buttons["先離開，之後再做"].exists, "素材頁打開的不是上次沒存的")
+        sleep(3)
+        shot(app, "screen-60-materials-finish")
+        app.buttons["關閉"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["成就"].firstMatch.waitForExistence(timeout: 20), "關閉沒回到素材頁")
+        XCTAssertTrue(tile.waitForExistence(timeout: 20), "關閉之後專案不見了")
+    }
+
+    /// 提詞框拉得很低，按「更多」再按「大小」：字級條要按得到，不可以跑到錄影鍵那一排底下。
+    func testFontRowWithLowPrompt() throws {
+        let frame = "<array><real>0.08</real><real>0.42</real><real>0.84</real><real>0.36</real></array>"
+        for camera in ["separated", "overlay"] {
+            let app = launch("home", ["-cameraLayout", camera, "-homeLayout", "underPrompt", "-promptFrame", frame])
+            dismissPermissionAlerts()
+            let more = app.buttons["更多工具"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 20), "工具列沒有更多")
+            more.tap()
+            let size = app.buttons["字的大小"].firstMatch
+            XCTAssertTrue(size.waitForExistence(timeout: 10), "第二列沒有大小")
+            size.tap()
+            let bigger = app.buttons["字變大"].firstMatch
+            XCTAssertTrue(bigger.waitForExistence(timeout: 10), "沒有字級條")
+            sleep(1)
+            shot(app, "screen-61-low-prompt-\(camera)")
+            XCTAssertTrue(bigger.isHittable, "字級條被蓋住")
+            let record = app.buttons["開始錄影"].firstMatch
+            XCTAssertLessThan(bigger.frame.maxY, record.frame.minY, "字級條壓到錄影鍵")
+            app.terminate()
+        }
+    }
+
     func testAchievements() throws {
         let app = launch("achievements")
         XCTAssertTrue(text(app, "開錄了").waitForExistence(timeout: 30)

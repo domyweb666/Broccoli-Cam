@@ -161,10 +161,52 @@ final class FinishModel: ObservableObject {
         return nil
     }
 
+    // MARK: - 從素材頁打開的專案
+
+    /// 專案的原片接成一支暫存檔（多段的才要）。關掉完成頁時收掉。
+    private var joinedOriginal: URL?
+
+    /// 把專案當成一支影片打開完成頁。影片檔都在專案的資料夾裡，這裡不搬、不接，也不會刪。
+    /// 補錄過的用補錄之前的片段，跟剛錄完時的原片一樣。
+    nonisolated static func video(for project: CaptionProject) -> RecordedVideo? {
+        let store = CaptionStore.shared
+        let clips: [CaptionClip] = project.matchClips
+        guard let first = clips.first else { return nil }
+        let isWhole: Bool = clips.count == 1 && first.start == nil && first.end == nil
+        var video = RecordedVideo(url: store.url(first.file, in: project.id), script: project.script,
+                                  isLandscape: project.isLandscape)
+        if !isWhole {
+            video.parts = clips.map { clip in
+                RecordedPart(url: store.url(clip.file, in: project.id), start: clip.start, end: clip.end,
+                             script: clip.script)
+            }
+        }
+        if clips.count > 1 { video.projectTakes = clips.map(\.file) }
+        video.projectID = project.id
+        return video
+    }
+
+    /// 原片要先接起來才有一支完整的檔。
+    var needsJoining: Bool { video.projectID != nil && !video.parts.isEmpty }
+
+    /// 原片的檔案。剛錄好的就是那一支；素材頁打開、由好幾段組成的在這裡接好。
+    func originalFile() async throws -> URL {
+        guard needsJoining else { return video.url }
+        if let joinedOriginal { return joinedOriginal }
+        let clips: [VideoStitcher.Clip] = video.parts.map { VideoStitcher.Clip(url: $0.url, start: $0.start, end: $0.end) }
+        let output = FileManager.default.temporaryDirectory
+            .appendingPathComponent("original-\(UUID().uuidString).mov")
+        try await VideoStitcher.stitch(clips, to: output)
+        joinedOriginal = output
+        return output
+    }
+
     // MARK: - 開頁
 
     /// 讀原片長度、找專案、做預覽。重複叫沒關係。
     func start() {
+        // 素材頁打開的：長度和預覽等專案讀到了一起做（refresh）。
+        guard video.projectID == nil else { return }
         if originalLength <= 0 {
             let url = video.url
             Task {
@@ -181,6 +223,14 @@ final class FinishModel: ObservableObject {
     /// 重新找這支影片的專案（校對頁、剪一剪關掉之後）。
     func refresh() async {
         project = await Self.existingProject(for: video)
+        if video.projectID != nil {
+            if let project {
+                originalLength = project.unpatchedDuration
+                if previewLength <= 0 { previewLength = originalLength }
+            } else {
+                problem = "這個專案這次讀不到，等一下再試。"
+            }
+        }
         sound.sync(project)
         reloadPreview()
     }
@@ -190,6 +240,7 @@ final class FinishModel: ObservableObject {
     /// 用同一批影片、同樣的裁切和稿子建過的專案。
     static func existingProject(for video: RecordedVideo) async -> CaptionProject? {
         let store = CaptionStore.shared
+        if let id = video.projectID { return await measured(try? await store.open(id)) }
         if let made = await store.existing(for: video.captionSources) { return made }
         if !video.parts.isEmpty { return await store.existing(for: video.wholeSource) }
         // 重開 App 救回來的接好影片沒有各段的裁切，專案當初是用各段建的，拿段落檔名和總長去對。
@@ -200,10 +251,22 @@ final class FinishModel: ObservableObject {
         return await store.existing(takes: takes, length: length)
     }
 
+    /// 長度還沒算過的專案補算（剛建好、從備份救回來的），畫面上的長度和剪法才對。
+    private static func measured(_ project: CaptionProject?) async -> CaptionProject? {
+        guard let project else { return nil }
+        guard project.duration <= 0, let timeline = try? await CaptionBridge.timeline(project) else { return project }
+        var filled: CaptionProject = project
+        filled.duration = timeline.total
+        if let landscape = timeline.isLandscape { filled.isLandscape = landscape }
+        return filled
+    }
+
     /// 找專案，沒有就建一個（不辨識）。專案是獨立的一份，這支之後存掉或丟掉都不影響。
     static func project(for video: RecordedVideo, sources: [CaptionSource], whole: [CaptionSource],
                         style: CaptionStyle) async throws -> CaptionProject {
         if let made = await existingProject(for: video) { return made }
+        // 素材頁打開的一定有專案，讀不到就說讀不到，不要另外建一份。
+        guard video.projectID == nil else { throw CaptionStoreError.notFound }
         let store = CaptionStore.shared
         do {
             return try await store.create(sources: sources, isLandscape: video.isLandscape, style: style)
@@ -322,7 +385,8 @@ final class FinishModel: ObservableObject {
 
     /// 聲音面板還沒優化時畫的原音波形：有剪法掃剪過的時間軸，沒有就掃原片。
     func loadFreshWave() {
-        guard let current = project, ExportPlan.hasCuts(current) || ExportPlan.hasPatch(current) else {
+        guard let current = project,
+              ExportPlan.hasCuts(current) || ExportPlan.hasPatch(current) || video.projectID != nil else {
             let url = video.url
             Task {
                 let asset = AVURLAsset(url: url)
@@ -770,7 +834,7 @@ final class FinishModel: ObservableObject {
             let lines: [CaptionLine] = ExportPlan.burnsCaptions(current) ? ExportPlan.captionLines(current) : []
             let cuts: [CaptionCut] = ExportPlan.hasCuts(current) ? current.activeCuts : []
             let patched: Bool = ExportPlan.hasPatch(current)
-            guard patched || !cuts.isEmpty || !lines.isEmpty || soundFile != nil else { return nil }
+            guard patched || video.projectID != nil || !cuts.isEmpty || !lines.isEmpty || soundFile != nil else { return nil }
             return PreviewKey(clips: patched ? current.clips : [], cuts: cuts, lines: lines,
                               style: current.style, sound: soundFile)
         }
@@ -852,6 +916,8 @@ final class FinishModel: ObservableObject {
     /// 完成頁關掉了。
     func teardown() {
         player.pause()
+        if let joinedOriginal { try? FileManager.default.removeItem(at: joinedOriginal) }
+        joinedOriginal = nil
         tidyTask?.cancel()
         play(nil)
         freshTask?.cancel()

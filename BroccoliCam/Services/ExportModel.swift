@@ -40,6 +40,10 @@ final class ExportModel: ObservableObject {
         let originalSaved: Bool
         /// 照著唸的稿子，做封面時拿第一句當標題。
         var script: String = ""
+        /// 原片要先接起來才有檔案的（素材頁打開、由好幾段組成），存原片時叫這個。nil 是直接用 original。
+        var makeOriginal: (@MainActor () async throws -> URL)?
+        /// 從素材頁打開的，關掉之後回素材頁，不是再錄一支。
+        var isFromMaterials = false
     }
 
     let ticket: Ticket
@@ -239,7 +243,22 @@ final class ExportModel: ObservableObject {
     func saveOriginal() {
         guard original != .saving, original != .saved else { return }
         original = .saving
-        PhotoSaver.save(videoAt: ticket.original) { [weak self] result in
+        guard let makeOriginal = ticket.makeOriginal else {
+            saveOriginal(at: ticket.original)
+            return
+        }
+        Task { @MainActor [weak self] in
+            do {
+                let url: URL = try await makeOriginal()
+                self?.saveOriginal(at: url)
+            } catch {
+                self?.original = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func saveOriginal(at url: URL) {
+        PhotoSaver.save(videoAt: url) { [weak self] result in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 switch result {
