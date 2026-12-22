@@ -109,6 +109,23 @@ final class RegressionUITests: XCTestCase {
             shot(app, "regress-04-emphasis")
         }
 
+        // 3c. 不用進樣式頁，手指直接在影片上往下拖就能換字幕位置。
+        let place = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        place.press(forDuration: 0.1, thenDragTo: place.withOffset(CGVector(dx: 0, dy: 40)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        sleep(2)
+        shot(app, "regress-05-dragged")
+        expect(button(app, "播放"), "拖字幕被當成點一下，影片播起來了", timeout: 5)
+        // 樣式頁的字幕位置唸得出高度，代表真的搬過；沒搬過的唸的是「下方」這類預設位置。
+        button(app, "樣式").tap()
+        let spot = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "字幕位置")).firstMatch
+        expect(spot, "樣式頁的字幕位置", timeout: 10)
+        let value: String = (spot.value as? String) ?? ""
+        XCTAssertTrue(value.hasPrefix("距離上緣"), "字幕沒有跟著手指動：\(value)")
+        shot(app, "regress-05b-dragged-style")
+        button(app, "完成").tap()
+        expect(back, "收起樣式頁", timeout: 10)
+
         // 4. 回完成頁。字幕列變成已校對。
         back.tap()
         let captioned = buttonStarting(app, "字幕：已校對 ")

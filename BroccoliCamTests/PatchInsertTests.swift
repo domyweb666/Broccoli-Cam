@@ -24,6 +24,25 @@ final class PatchInsertTests: XCTestCase {
         return (project, missing)
     }
 
+    /// 補錄畫面照原稿的標點和換行排，分段線不要，找不到就回 nil。
+    func testPassageKeepsPunctuationAndLines() {
+        let script = "開頭。\n「你有沒有想過，\n時間去哪了？」\n---\n第二段，接著講。\n結尾。"
+        XCTAssertEqual(CaptionProject.passage(of: "你有沒有想過時間去哪了", in: script),
+                       "「你有沒有想過，\n時間去哪了？」")
+        XCTAssertEqual(CaptionProject.passage(of: "時間去哪了第二段接著講", in: script),
+                       "時間去哪了？」\n第二段，接著講。")
+        XCTAssertNil(CaptionProject.passage(of: "稿子裡沒有這句", in: script))
+        XCTAssertNil(CaptionProject.passage(of: "", in: script))
+    }
+
+    /// 漏掉一大段的寫出字數，短的照樣整句寫。
+    func testLongMissingSaysHowMuch() {
+        let short = TakeIssue(kind: .missing, script: "來開啟語音追蹤", heard: nil, time: 1)
+        XCTAssertEqual(short.text, "漏講「來開啟語音追蹤」")
+        let long = TakeIssue(kind: .missing, script: String(repeating: "一二三四五", count: 10), heard: nil, time: 1)
+        XCTAssertEqual(long.text, "漏講一大段（50 字），從「一二三四五一二三…」開始")
+    }
+
     func testFinishPagePatchPutsClipsAndLinesInPlace() throws {
         let made = sample()
         var project = made.project

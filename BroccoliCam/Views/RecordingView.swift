@@ -633,6 +633,7 @@ struct RecordingView: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let id = library.add(body: text)
         library.setActive(id)
+        settings.showScriptAgain()
     }
 
     /// 排法 A 的工具列；按了「更多」底下展開第二列，第二列按了「大小」再多一條字級。
@@ -1030,7 +1031,7 @@ struct RecordingView: View {
             Button("保留已錄的", role: .cancel) { viewModel.declineScriptChange() }
         } message: {
             // 換稿丟掉的段落收進最近丟掉，不是馬上刪。
-            Text("丟掉的段落留在「最近丟掉」\(TakeStore.keepDays) 天。")
+            Text("丟掉的段落留在「最近丟掉」\(TakeStore.keepDays) 天，在設定的「沒存的和最近丟掉的影片」裡。")
         }
         .sheet(isPresented: $showScript, onDismiss: {
             // 打字是延遲併入的，先寫回去再切段，不然會漏最後幾個字。
@@ -1790,12 +1791,14 @@ private struct StatusRow: View {
 
     var body: some View {
         // 每顆膠囊都不折行、不擠扁（fixedSize），放不下就換下一種排法：
-        // 先拿掉「橫拿錄 16:9」那句提示，再把「聲音送 Apple 辨識中」縮成圖示，最後拿掉預估膠囊。
+        // 先拿掉「橫拿錄 16:9」那句提示，再把「聲音送 Apple 辨識中」縮成圖示，再拿掉預估膠囊，最後只留時間和音量。
         ViewThatFits(in: .horizontal) {
             row(hint: true)
             row(hint: false)
             row(hint: false, compactSending: true)
             row(hint: false, compactSending: true, showsEstimate: false)
+            // 錄影中又接了外接麥：只留錄了多久，麥克風不寫名字。
+            row(hint: false, compactSending: true, showsEstimate: false, tight: true)
         }
         .alert(ratioTitle, isPresented: $showRatioInfo) {
             if settings.autoLandscape {
@@ -1809,14 +1812,15 @@ private struct StatusRow: View {
         }
     }
 
-    private func row(hint: Bool, compactSending: Bool = false, showsEstimate: Bool = true) -> some View {
+    private func row(hint: Bool, compactSending: Bool = false, showsEstimate: Bool = true,
+                     tight: Bool = false) -> some View {
         HStack(spacing: style == .plain ? 10 : 8) {
             if phase == .recording || phase == .finishing {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(Theme.record)
                         .frame(width: 8, height: 8)
-                    Text(timeText)
+                    Text(tight ? Self.format(elapsed) : timeText)
                         .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -1831,7 +1835,7 @@ private struct StatusRow: View {
                 sendingLine(compact: compactSending)
             }
 
-            MicIndicator(meter: camera.meter, route: camera.micRoute, style: style)
+            MicIndicator(meter: camera.meter, route: camera.micRoute, style: style, showsName: !tight)
                 .fixedSize()
                 .onLongPressGesture(minimumDuration: 1.0) {
                     settings.showDebug.toggle()
@@ -2089,6 +2093,8 @@ private struct MicIndicator: View {
     let route: MicRoute
     /// 直放新版面跟旁邊膠囊同底；橫放照舊無底。
     var style: StatusChipStyle = .plain
+    /// 位置不夠時不寫外接麥的名字，旁白照樣唸。
+    var showsName = true
 
     private var accessibilityText: String {
         let source = route.kind.isExternal ? "收音用\(route.name)" : "收音用手機麥克風"
@@ -2119,7 +2125,7 @@ private struct MicIndicator: View {
                             .fill(Theme.good)
                             .frame(width: 44 * fraction, height: 4)
                     }
-                if let badge = route.badge {
+                if showsName, let badge = route.badge {
                     Text(badge)
                         .font(.caption2.weight(.semibold))
                         .lineLimit(1)

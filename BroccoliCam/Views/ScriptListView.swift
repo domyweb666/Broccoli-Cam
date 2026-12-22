@@ -241,7 +241,9 @@ struct ScriptListView: View {
     private func discardFresh() {
         guard let id = freshID else { return }
         freshID = nil
-        library.discardIfBlank(id)
+        guard !library.discardIfBlank(id), library.item(id) != nil else { return }
+        // 剛寫好的就是要錄的那篇：直接換過去，不然主畫面還是舊稿。
+        use(id)
     }
 
     private func duplicate(_ item: ScriptItem) {
@@ -249,7 +251,12 @@ struct ScriptListView: View {
     }
 
     private func use(_ item: ScriptItem) {
-        withAnimation { library.setActive(item.id) }
+        use(item.id)
+    }
+
+    private func use(_ id: UUID) {
+        withAnimation { library.setActive(id) }
+        settings.showScriptAgain()
     }
 
     // MARK: - 匯入
@@ -266,6 +273,8 @@ struct ScriptListView: View {
         switch result {
         case .success(let urls):
             library.importFiles(urls) { failed in
+                // 只匯入一篇，就是要用那一篇。
+                if urls.count == 1, failed.isEmpty, let added = library.items.first { use(added.id) }
                 guard !failed.isEmpty else { return }
                 importError = "讀不出文字：" + failed.joined(separator: "、")
             }

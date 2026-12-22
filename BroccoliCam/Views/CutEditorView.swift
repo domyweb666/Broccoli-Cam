@@ -329,6 +329,16 @@ struct CutEditorView: View {
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 120)
                     CaptionWideButton(title: "完成", prominent: true, action: leave)
                 }
+                if model.canStillOneTap {
+                    // 先自己剪了一句，一鍵剪還是找得到。自己剪的會留著。
+                    CaptionTextButton(title: model.isScanning ? "取消一鍵剪" : "一鍵剪掉空白和重講") {
+                        if model.isScanning {
+                            model.cancelOneTap()
+                        } else {
+                            model.oneTap()
+                        }
+                    }
+                }
                 note("原片不會動，隨時能救回")
             } else {
                 CaptionWideButton(title: model.isScanning ? "取消" : "一鍵剪", icon: "wand.and.stars",

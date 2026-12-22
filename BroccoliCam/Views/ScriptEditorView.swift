@@ -182,6 +182,20 @@ private struct ScriptEditorContent: View {
                 }
             }
             .undoToast($undo)
+            if !settings.segmentedRecording, stats.hasDivider {
+                HStack(spacing: 8) {
+                    Text("現在會一次錄到底，分段線只當分隔。")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("改成一段一段錄") { settings.segmentedRecording = true }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.accent)
+                        .frame(minHeight: 44)
+                        .buttonStyle(.plain)
+                }
+                .font(.footnote)
+                .padding(.horizontal, textInset)
+            }
             bottomBar
         }
     }
@@ -346,6 +360,7 @@ private struct ScriptEditorContent: View {
         } else {
             Button {
                 library.setActive(item.id)
+                settings.showScriptAgain()
             } label: {
                 Text("使用這篇")
                     .font(.subheadline.weight(.semibold))
@@ -380,6 +395,8 @@ private struct ScriptEditorContent: View {
         let before: String = location > 0 ? source.substring(with: NSRange(location: location - 1, length: 1)) : "\n"
         let lead: String = before == "\n" ? "" : "\n"
         // 走 insertText 才會經過輸入系統，TextEditor 綁的字、復原都會跟上。
+        // 有反白的字先取消反白，不然那段字會被分段線蓋掉。
+        view.selectedRange = NSRange(location: location, length: 0)
         view.insertText(lead + ScriptSegments.dividerText + "\n")
     }
 
@@ -429,10 +446,13 @@ private struct ScriptStats {
     let detail: String
     /// 每一段各自要講多久，兩段以上才有。
     let durations: [String]
+    /// 稿子裡有插分段線。
+    let hasDivider: Bool
 
     init(text: String, speechRate: Double, segmented: Bool, amount: PromptAmount) {
         let count: Int = ScriptSegments.spokenCount(text)
         countText = "\(count) 字"
+        hasDivider = text.components(separatedBy: "\n").contains { ScriptSegments.isDivider($0) }
         // 提綱是用自己的話講，照字數估的時長不準。
         if amount == .outline {
             durations = []

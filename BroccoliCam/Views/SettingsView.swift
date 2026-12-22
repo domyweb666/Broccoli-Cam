@@ -152,9 +152,12 @@ struct SettingsView: View {
                 }
             }
             // 研究 21 改善 10 的 A／B：膠囊寫兩三個狀態，或只寫看稿方式加小圖示。兩版都留，真機切著比。
-            Picker("模式膠囊", selection: $settings.modeChipStyle) {
-                ForEach(ModeChipStyle.allCases) { style in
-                    Text(style.label).tag(style)
+            // 這顆膠囊只有橫放錄影才看得到，沒開就不列，免得切了沒反應。
+            if settings.autoLandscape {
+                Picker("模式膠囊", selection: $settings.modeChipStyle) {
+                    ForEach(ModeChipStyle.allCases) { style in
+                        Text(style.label).tag(style)
+                    }
                 }
             }
         } header: {
@@ -262,7 +265,7 @@ struct SettingsView: View {
                     dismiss()
                 } label: {
                     HStack {
-                        Text("上次沒存的影片")
+                        Text("沒存的和最近丟掉的影片")
                             .foregroundStyle(.primary)
                         Spacer()
                         Image(systemName: "chevron.right")

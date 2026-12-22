@@ -78,7 +78,9 @@ final class FinishExportUITests: XCTestCase {
         tidy(app)
         expect(button(app, "復原"), "復原")
         expect(button(app, "剪輯：剪掉 6 處・少 0:18"), "剪輯：剪掉 6 處・少 0:18", timeout: 10)
-        expect(button(app, "聲音：已優化"), "聲音：已優化")
+        // 聲音要算一下，算好才寫已優化。
+        expect(button(app, "聲音：已優化"), "聲音：已優化", timeout: 120)
+        expect(button(app, "原片存到「檔案」"), "加工過，存檔案那顆寫明是原片")
         expect(text(app, "1:26・原本 1:44"), "1:26・原本 1:44")
         expect(text(app, "剪輯、聲音、字幕一次做進去；原片留在 App 裡"), "主鈕下面那行")
         sleep(2)

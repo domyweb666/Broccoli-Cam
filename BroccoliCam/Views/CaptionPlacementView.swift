@@ -5,6 +5,9 @@ import SwiftUI
 struct CaptionPlacementLayer: View {
     @ObservedObject var model: CaptionEditorModel
     @ObservedObject var clock: CaptionClock
+    /// 平常：什麼都不畫，手指開始拖或縮放才出現。
+    var isQuiet = false
+    var onAdjusting: (Bool) -> Void = { _ in }
 
     var body: some View {
         let caption = model.caption(near: clock.time)
@@ -13,6 +16,8 @@ struct CaptionPlacementLayer: View {
             text: caption?.text,
             emphasis: caption?.emphasis,
             style: model.project.style,
+            isQuiet: isQuiet,
+            onAdjusting: onAdjusting,
             onChange: { model.setStyle($0) },
             onTap: { model.togglePlay() }
         )
@@ -36,6 +41,8 @@ struct CaptionPlacementView: View {
     /// 這句要放大的詞，沒有是 nil。
     var emphasis: String?
     let style: CaptionStyle
+    var isQuiet = false
+    var onAdjusting: (Bool) -> Void = { _ in }
     let onChange: (CaptionStyle) -> Void
     let onTap: () -> Void
 
@@ -54,16 +61,16 @@ struct CaptionPlacementView: View {
     private var shown: CaptionStyle { draft ?? style }
     private var portrait: Bool { canvas.height >= canvas.width }
     private var isAdjusting: Bool { dragStart != nil || pinchStart != nil }
+    private var isShown: Bool { !isQuiet || isAdjusting }
 
     var body: some View {
         GeometryReader { geo in
             let fit: CGRect = AVMakeRect(aspectRatio: canvas, insideRect: CGRect(origin: .zero, size: geo.size))
             let ratio: CGFloat = fit.width / max(1, canvas.width)
-            let preview: CaptionPreview? = text.flatMap {
-                CaptionRenderer.preview(text: $0, emphasis: emphasis, style: shown, canvas: canvas)
-            }
+            // 平常不畫，播放時才不用每一格都排一次字。
+            let preview: CaptionPreview? = isShown ? makePreview() : nil
             ZStack(alignment: .topLeading) {
-                if portrait {
+                if portrait, isShown {
                     CaptionSafeZoneShade(fit: fit, strong: isAdjusting)
                 }
                 if snapped {
@@ -72,7 +79,7 @@ struct CaptionPlacementView: View {
                         .frame(width: 1.5, height: fit.height)
                         .position(x: fit.midX, y: fit.midY)
                 }
-                if let preview {
+                if let preview, isShown {
                     caption(preview, fit: fit, ratio: ratio)
                     if portrait, CaptionSafeZone.covers(preview.block, canvas: canvas) {
                         warning(fit: fit, captionLow: preview.block.midY > canvas.height / 2)
@@ -83,8 +90,11 @@ struct CaptionPlacementView: View {
             .clipped()
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
-            .gesture(drag(preview: preview, fit: fit).simultaneously(with: pinch))
+            // 拖要排在點前面：點擊容許手指動一小段，排在前面的話短短一拖會被當成點一下，變成播放、字幕沒動。
+            .highPriorityGesture(drag(preview: preview, fit: fit).simultaneously(with: pinch))
+            .onChange(of: isAdjusting) { _, now in onAdjusting(now) }
             .accessibilityElement(children: .ignore)
+            .accessibilityHidden(isQuiet)
             .accessibilityLabel("字幕位置")
             .accessibilityValue(accessibilityPlace)
             .accessibilityHint("拖曳移動，雙指縮放。上下滑動調整高度。")
@@ -93,6 +103,10 @@ struct CaptionPlacementView: View {
             }
         }
         .sensoryFeedback(.alignment, trigger: snapped) { _, now in now }
+    }
+
+    private func makePreview() -> CaptionPreview? {
+        text.flatMap { CaptionRenderer.preview(text: $0, emphasis: emphasis, style: shown, canvas: canvas) }
     }
 
     // MARK: - 畫
@@ -141,7 +155,7 @@ struct CaptionPlacementView: View {
     private func drag(preview: CaptionPreview?, fit: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 3)
             .onChanged { value in
-                guard let preview, fit.width > 0, fit.height > 0 else { return }
+                guard let preview = preview ?? makePreview(), fit.width > 0, fit.height > 0 else { return }
                 let start: CGPoint = dragStart ?? CGPoint(x: preview.block.midX / canvas.width,
                                                           y: preview.block.midY / canvas.height)
                 if dragStart == nil { dragStart = start }

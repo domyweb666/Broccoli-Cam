@@ -236,8 +236,13 @@ struct CaptionEditorView: View {
                     .accessibilityAddTraits(.isButton)
                     .overlay {
                         // 樣式頁：字幕改由這一層畫，可以直接拖、雙指縮放。
-                        if panel == .style {
-                            CaptionPlacementLayer(model: model, clock: model.clock)
+                        // 平常字幕由影片畫，手指開始拖才換成這一層；打字、平移時不給拖，免得碰到。
+                        if panel == .style || (panel == .none && !keyboardUp && !model.isPicking) {
+                            CaptionPlacementLayer(model: model, clock: model.clock, isQuiet: panel != .style,
+                                                  onAdjusting: { adjusting in
+                                                      if adjusting { model.pause() }
+                                                      model.hideCaptionsInVideo(adjusting || panel == .style)
+                                                  })
                         }
                     }
                     .overlay { playerProblem }
@@ -275,7 +280,9 @@ struct CaptionEditorView: View {
             ? canvas.height / canvas.width
             : (model.project.isLandscape ? 9.0 / 16.0 : 16.0 / 9.0)
         let natural: CGFloat = size.width * ratio
-        let share: CGFloat = keyboardUp ? 0.30 : (panel == .style ? 0.52 : 0.42)
+        // 還有黃句要看的時候影片小一點，句子和「確認」才露得出來。
+        let list: CGFloat = model.project.pendingCount > 0 ? 0.30 : 0.42
+        let share: CGFloat = keyboardUp ? 0.30 : (panel == .style ? 0.52 : list)
         return max(80, min(natural, size.height * share))
     }
 
@@ -423,6 +430,14 @@ struct CaptionEditorView: View {
                         .padding(.vertical, 6)
                 }
                 if !keyboardUp {
+                    if model.project.pendingCount == 0, model.shownCount > 0 {
+                        Text("字幕的位置可以直接在影片上拖，兩指撐開、捏小可以改大小。")
+                            .font(.footnote)
+                            .foregroundStyle(CutLook.text72)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 6)
+                    }
                     CaptionListHeader(model: model)
                 }
                 CaptionLineList(model: model, keyboardUp: keyboardUp, isLocked: panel == .shift)
@@ -934,7 +949,7 @@ private struct CaptionListHeader: View {
             Spacer(minLength: 8)
             if hidden > 0 {
                 Toggle(isOn: $model.showsHidden) {
-                    Text("顯示不燒的 \(hidden) 句")
+                    Text("看不會出現的 \(hidden) 句")
                         .font(.subheadline)
                         .foregroundStyle(CutLook.text72)
                         .monospacedDigit()
@@ -986,21 +1001,22 @@ private struct CaptionLineList: View {
     }
 
     private var list: some View {
-        List {
+        let gone: Set<UUID> = model.project.cutLineIDs
+        return List {
             // 打開時黃的在前；確認了停在原位，下次打開才重排（研究 21 改善 9）。
             ForEach(model.front) { line in
-                row(line)
+                row(line, gone: gone)
             }
             ForEach(model.rest) { line in
-                row(line)
+                row(line, gone: gone)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        // 長按之後手指還按著：上下滑是選句子，清單先不捲。放開就恢復。
-        .scrollDisabled(model.isDragPicking)
         .frame(maxHeight: .infinity)
+        // 長按黃的一句、不放直接滑：滑過的黃句都選起來。
+        .background { LongPressDrag(onBegan: pressBegan, onMoved: dragMoved, onEnded: pressEnded) }
         .background {
             GeometryReader { geo in
                 Color.clear
@@ -1011,9 +1027,39 @@ private struct CaptionLineList: View {
         .sensoryFeedback(.selection, trigger: model.picked.count) { old, now in now > 0 && old != now }
     }
 
-    private func row(_ line: CaptionLine) -> some View {
+    /// 長按成立。按在不是黃的句子上就什麼都不做。
+    private func pressBegan(at place: CGPoint) {
+        guard !isLocked, !model.isPicking, let id = drag.line(atY: place.y),
+              model.project.lines.first(where: { $0.id == id })?.blocksBurning == true else { return }
+        drag.pressing = id
+        drag.hover = nil
+        CaptionKeyboard.settle {
+            // 等鍵盤的這一輪手指可能已經放開：放開了就只選這一句，不算在拖。
+            if drag.pressing == id {
+                model.beginDragPick(id)
+            } else {
+                model.startPicking(id)
+            }
+        }
+    }
+
+    private func dragMoved(to place: CGPoint) {
+        guard model.isDragPicking, drag.pressing != nil,
+              let over = drag.line(atY: place.y), drag.hover != over else { return }
+        drag.hover = over
+        model.dragPick(to: over)
+    }
+
+    private func pressEnded() {
+        guard drag.pressing != nil else { return }
+        drag.lifted()
+        model.endDragPick()
+    }
+
+    private func row(_ line: CaptionLine, gone: Set<UUID>) -> some View {
         CaptionLineRow(
             line: line,
+            isCut: gone.contains(line.id),
             isSelected: model.selectedID == line.id,
             isPlaying: model.playingID == line.id,
             canMerge: model.selectedID == line.id && model.canMerge(line),
@@ -1099,6 +1145,8 @@ private struct CaptionRowFrameReader: View {
 
 private struct CaptionLineRow: View {
     let line: CaptionLine
+    /// 整句被剪輯剪掉了。
+    let isCut: Bool
     let isSelected: Bool
     let isPlaying: Bool
     let canMerge: Bool
@@ -1116,9 +1164,6 @@ private struct CaptionLineRow: View {
     let drag: CaptionPickDrag
     /// 只拿來叫動作，不跟著它重畫。
     let model: CaptionEditorModel
-
-    /// 長按成立、手指還按著。手勢被系統中斷也會自己變回 false。
-    @GestureState private var isPressing: Bool = false
 
     private var isExpanded: Bool { isSelected && !isLocked && !isPicking }
 
@@ -1146,9 +1191,6 @@ private struct CaptionLineRow: View {
         .padding(.horizontal, 6)
         .background(rowBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .background { CaptionRowFrameReader(id: line.id, drag: drag) }
-        .onChange(of: isPressing) { _, pressing in
-            pressChanged(pressing)
-        }
         .accessibilityAction(named: "從這句開始連選") { startPicking() }
     }
 
@@ -1163,6 +1205,7 @@ private struct CaptionLineRow: View {
             guard !model.isDragPicking, !drag.justLifted else { return }
             model.togglePick(line.id)
         } else {
+            guard drag.pressing == nil, !drag.justLifted else { return }
             model.select(line.id)
         }
     }
@@ -1171,45 +1214,6 @@ private struct CaptionLineRow: View {
     private func startPicking() {
         guard !isLocked, !isPicking, line.blocksBurning else { return }
         CaptionKeyboard.settle { model.startPicking(line.id) }
-    }
-
-    /// 長按之後手指不放直接滑：滑過的黃句都選起來。長按完就放開，和原本一樣只選這一句、再用點的接。
-    /// 長按成立前手指一動，長按就不成立，那是清單在捲，不會進到這裡。
-    private var pickDrag: some Gesture {
-        LongPressGesture(minimumDuration: 0.45)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-            .updating($isPressing) { value, state, _ in
-                if case .second(true, _) = value { state = true }
-            }
-            .onChanged { value in
-                if case .second(true, let moved?) = value { dragMoved(to: moved.location) }
-            }
-    }
-
-    private func pressChanged(_ pressing: Bool) {
-        if pressing {
-            guard !isLocked, !isPicking, line.blocksBurning else { return }
-            drag.pressing = line.id
-            drag.hover = nil
-            CaptionKeyboard.settle {
-                // 等鍵盤的這一輪手指可能已經放開：放開了就只選這一句，不算在拖。
-                if drag.pressing == line.id {
-                    model.beginDragPick(line.id)
-                } else {
-                    model.startPicking(line.id)
-                }
-            }
-        } else if drag.pressing == line.id {
-            drag.lifted()
-            model.endDragPick()
-        }
-    }
-
-    private func dragMoved(to location: CGPoint) {
-        guard model.isDragPicking, drag.pressing == line.id,
-              let over = drag.line(atY: location.y), drag.hover != over else { return }
-        drag.hover = over
-        model.dragPick(to: over)
     }
 
     private var doneMark: some View {
@@ -1230,7 +1234,9 @@ private struct CaptionLineRow: View {
             Text("\(CaptionTime.text(line.start)) – \(CaptionTime.text(line.end))")
                 .monospacedDigit()
             if line.isHidden {
-                Text("不燒")
+                Text(line.status == .missing ? "沒講到，不會出現在影片上" : "隱藏了，不會出現在影片上")
+            } else if isCut {
+                Text("剪掉了，不會出現在影片上")
             }
             if line.blocksBurning {
                 Text(statusText)
@@ -1242,7 +1248,6 @@ private struct CaptionLineRow: View {
         .foregroundStyle(.white.opacity(0.6))
         .contentShape(Rectangle())
         .onTapGesture(perform: tapped)
-        .gesture(pickDrag)
     }
 
     /// 數字或關鍵的字不一樣，寫出兩邊各是什麼。
@@ -1277,7 +1282,6 @@ private struct CaptionLineRow: View {
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(perform: tapped)
-            .gesture(pickDrag)
             .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
     }
 

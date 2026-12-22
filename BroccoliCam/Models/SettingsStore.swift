@@ -512,6 +512,11 @@ final class SettingsStore: ObservableObject {
         showDebug = (d.object(forKey: "showDebug") as? Bool) ?? false
     }
 
+    /// 選了要用哪篇稿子，就是要看稿：之前按過「不看稿直接錄」的，改回全稿。
+    func showScriptAgain() {
+        if promptAmount == PromptAmount.none { promptAmount = .full }
+    }
+
     /// 存下來的四個數字（x、y、寬、高）。缺了、或不是 0–1 之間的比例就當沒有，回到預設位置。
     private static func savedFrame(_ raw: [Any]?) -> CGRect? {
         guard let values = raw?.compactMap({ ($0 as? NSNumber)?.doubleValue }), values.count == 4 else { return nil }
