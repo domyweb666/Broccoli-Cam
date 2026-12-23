@@ -62,7 +62,25 @@ final class CaptionEditorModel: ObservableObject {
     @Published private(set) var phase: Phase = .loading
     /// 對字幕的進度 0–1。
     @Published private(set) var progress: Double = 0
-    @Published private(set) var project: CaptionProject
+    @Published private(set) var project: CaptionProject {
+        didSet {
+            timeline = project.editTimeline
+            cutIDs = timeline.cutLineIDs(project.lines)
+            shownCache = nil
+        }
+    }
+    /// 剪一剪的剪法。這一頁播的是剪好的影片，句子的時間（原時間）和播放器的時間（成品時間）靠它換。
+    private(set) var timeline = EditTimeline(duration: 0)
+    /// 整句被剪掉的句子：不會出現在影片上，也就不用確認。
+    private(set) var cutIDs: Set<UUID> = []
+    /// 影片上看得到的句子，時間是成品時間。播放時一秒要查十次，專案沒變就用算好的。
+    private var shownCache: [CaptionLine]?
+    private var shownLines: [CaptionLine] {
+        if let shownCache { return shownCache }
+        let made: [CaptionLine] = timeline.lines(ExportPlan.captionLines(project))
+        shownCache = made
+        return made
+    }
     @Published private(set) var selectedID: UUID?
     /// 現在播到哪一句。
     @Published private(set) var playingID: UUID?
@@ -161,18 +179,22 @@ final class CaptionEditorModel: ObservableObject {
 
     // MARK: - 開和關
 
+    /// 這句還要人看過。整句剪掉的不用。
+    func needsLook(_ line: CaptionLine) -> Bool { line.blocksBurning && !cutIDs.contains(line.id) }
+    /// 剪好的影片有多長（播放列用）。
+    var playLength: Double { timeline.outputDuration }
     /// 還要確認的，照清單上的順序（都在前段，照時間）。
-    var pending: [CaptionLine] { project.lines.filter(\.blocksBurning) }
+    var pending: [CaptionLine] { project.lines.filter { needsLook($0) } }
     /// 清單前段：打開時黃的（確認了也留著），加上之後才變黃的。照時間。不燒的句子收起來時不列。
-    var front: [CaptionLine] { listed.filter { frontIDs.contains($0.id) || $0.blocksBurning } }
+    var front: [CaptionLine] { listed.filter { frontIDs.contains($0.id) || needsLook($0) } }
     /// 清單後段：其餘照時間。
-    var rest: [CaptionLine] { listed.filter { !frontIDs.contains($0.id) && !$0.blocksBurning } }
+    var rest: [CaptionLine] { listed.filter { !frontIDs.contains($0.id) && !needsLook($0) } }
     /// 清單上列得出來的句子：不燒的收起來時就拿掉（上下鍵、連選都照清單走，也跟著跳過）。
     private var listed: [CaptionLine] { showsHidden ? project.lines : project.lines.filter { !$0.isHidden } }
     /// 不燒的句子有幾句。
     var hiddenCount: Int { project.lines.filter(\.isHidden).count }
     /// 會燒的句子有幾句（清單上方「N 句字幕」）。
-    var shownCount: Int { project.lines.count - hiddenCount }
+    var shownCount: Int { project.lines.filter { !$0.isHidden && !cutIDs.contains($0.id) }.count }
     /// 清單上由上到下的順序。
     var ordered: [CaptionLine] { front + rest }
     var isPicking: Bool { !picked.isEmpty }
@@ -465,14 +487,14 @@ final class CaptionEditorModel: ObservableObject {
             next.isBurnStale = true
         }
         // 改之前黃的都留在前段：確認了、隱藏了也停在原位，不跳到下面去。
-        let wasYellow: [UUID] = project.lines.filter(\.blocksBurning).map(\.id)
+        let wasYellow: [UUID] = pending.map(\.id)
         if !frontIDs.isSuperset(of: wasYellow) { frontIDs.formUnion(wasYellow) }
         project = next
         if !picked.isEmpty {
-            let yellow = Set(next.lines.filter(\.blocksBurning).map(\.id))
+            let yellow = Set(pending.map(\.id))
             if picked.contains(where: { !yellow.contains($0) }) { picked = [] }
         }
-        video?.update(lines: next.withEmphasis(next.burnLines), style: next.style)
+        video?.update(lines: ExportPlan.captionLines(next), style: next.style)
         scheduleSave()
     }
 
@@ -554,8 +576,9 @@ final class CaptionEditorModel: ObservableObject {
     }
 
     func confirmAll() {
+        let ids = Set(pending.map(\.id))
         change { project in
-            for index in project.lines.indices where project.lines[index].blocksBurning {
+            for index in project.lines.indices where ids.contains(project.lines[index].id) {
                 project.lines[index].isConfirmed = true
             }
         }
@@ -591,8 +614,8 @@ final class CaptionEditorModel: ObservableObject {
         var target: CaptionLine?
         if let selectedID, let here = order.firstIndex(where: { $0.id == selectedID }) {
             target = forward
-                ? order[(here + 1)...].first(where: \.blocksBurning)
-                : order[..<here].last(where: \.blocksBurning)
+                ? order[(here + 1)...].first(where: { needsLook($0) })
+                : order[..<here].last(where: { needsLook($0) })
         }
         guard let next = target ?? (forward ? left.first : left.last) else { return }
         focusTick += 1
@@ -604,7 +627,7 @@ final class CaptionEditorModel: ObservableObject {
     /// 長按一句黃的開始連選。
     func startPicking(_ lineID: UUID) {
         guard phase == .ready, shiftBase == nil, !isBurning,
-              project.lines.first(where: { $0.id == lineID })?.blocksBurning == true else { return }
+              pending.contains(where: { $0.id == lineID }) else { return }
         player.pause()
         typingID = nil
         picked = [lineID]
@@ -627,7 +650,7 @@ final class CaptionEditorModel: ObservableObject {
         guard let top = order.firstIndex(where: { $0.id == first }),
               let bottom = order.firstIndex(where: { $0.id == last }),
               let at = order.firstIndex(where: { $0.id == lineID }) else { return }
-        guard order[at].blocksBurning else {
+        guard needsLook(order[at]) else {
             show("只能選黃的句子")
             return
         }
@@ -657,7 +680,7 @@ final class CaptionEditorModel: ObservableObject {
     func dragPick(to lineID: UUID) {
         guard let dragAnchor else { return }
         let order: [CaptionLine] = ordered
-        let canPick: [Bool] = order.map(\.blocksBurning)
+        let canPick: [Bool] = order.map { needsLook($0) }
         guard let anchor = order.firstIndex(where: { $0.id == dragAnchor }),
               let current = order.firstIndex(where: { $0.id == lineID }),
               let span = CaptionDragSelect.span(anchor: anchor, current: current, canPick: canPick) else { return }
@@ -720,7 +743,7 @@ final class CaptionEditorModel: ObservableObject {
 
     func toggleHidden(_ lineID: UUID) {
         guard let line = project.lines.first(where: { $0.id == lineID }) else { return }
-        let wasPending = line.blocksBurning
+        let wasPending = needsLook(line)
         change { project in
             project.lines = CaptionEditing.toggledHidden(lineID, in: project.lines, duration: project.duration)
         }
@@ -732,7 +755,9 @@ final class CaptionEditorModel: ObservableObject {
         change { project in
             project.lines = CaptionEditing.nudge(lineID, by: delta, in: project.lines, duration: project.duration)
         }
-        if let line = project.lines.first(where: { $0.id == lineID }) { seek(to: line.start) }
+        if let line = project.lines.first(where: { $0.id == lineID }), !cutIDs.contains(lineID) {
+            seek(to: timeline.outputTime(for: line.start))
+        }
     }
 
     func replaceAll(_ find: String, with replacement: String) {
@@ -763,9 +788,9 @@ final class CaptionEditorModel: ObservableObject {
     }
 
     /// 樣式頁拖曳用的那一句：現在播到的，沒有就用時間最近的一句，畫面上永遠有字可以拖。
-    /// emphasis 是這句要放大的詞，沒有是 nil。
+    /// time 是播放器的時間。emphasis 是這句要放大的詞，沒有是 nil。
     func caption(near time: Double) -> (text: String, emphasis: String?)? {
-        let lines = project.burnLines
+        let lines: [CaptionLine] = shownLines
         let found: CaptionLine? = lines.first(where: { $0.start <= time && time < $0.end })
             ?? lines.min { distance($0, to: time) < distance($1, to: time) }
         guard let found else { return nil }
@@ -835,13 +860,18 @@ final class CaptionEditorModel: ObservableObject {
 
     // MARK: - 播放
 
-    /// 點一句：跳過去播。
+    /// 點一句：跳過去播。剪掉的那句影片裡沒有，只選起來、說一聲。
     func select(_ lineID: UUID) {
         guard let line = project.lines.first(where: { $0.id == lineID }) else { return }
         if selectedID != lineID { cursor = 0 }
         selectedID = lineID
         typingID = nil
-        seek(to: line.start)
+        guard !cutIDs.contains(lineID) else {
+            player.pause()
+            show("這句剪掉了，影片裡聽不到")
+            return
+        }
+        seek(to: timeline.outputTime(for: line.start))
         player.play()
     }
 
@@ -850,7 +880,7 @@ final class CaptionEditorModel: ObservableObject {
             player.pause()
             return
         }
-        if clock.time >= project.duration - 0.1 { seek(to: 0) }
+        if clock.time >= playLength - 0.1 { seek(to: 0) }
         player.play()
     }
 
@@ -865,7 +895,7 @@ final class CaptionEditorModel: ObservableObject {
     }
 
     private func seek(to time: Double) {
-        let target = min(max(0, time), max(0, project.duration - 0.05))
+        let target = min(max(0, time), max(0, playLength - 0.05))
         scrub(to: target)
     }
 
@@ -886,11 +916,12 @@ final class CaptionEditorModel: ObservableObject {
 
     private func openPlayer() async throws {
         releasePlayer()
-        let video = CaptionBridge.makeVideo(project)
+        // 播剪好的那一支：聽到的、看到的跟匯出的一樣。沒剪過就是原片。
+        let video = CaptionBridge.makeEditedVideo(project)
         try await video.prepare()
         let item: AVPlayerItem = try await video.playerItem()
         try Task.checkCancellation()
-        video.update(lines: project.withEmphasis(project.burnLines), style: project.style)
+        video.update(lines: ExportPlan.captionLines(project), style: project.style)
         video.setCaptionsHidden(captionsHidden)
         self.video = video
         has4K = video.is4K
@@ -1029,7 +1060,7 @@ final class CaptionEditorModel: ObservableObject {
     private func ticked(_ seconds: Double) {
         guard seconds.isFinite, !seeking, scrubTarget == nil else { return }
         clock.time = seconds
-        let current = project.burnLines.first { $0.start <= seconds && seconds < $0.end }?.id
+        let current = shownLines.first { $0.start <= seconds && seconds < $0.end }?.id
         if current != playingID { playingID = current }
     }
 
@@ -1064,7 +1095,7 @@ final class CaptionEditorModel: ObservableObject {
         burnPhoto = .idle
         saveNow()
         // 第十四輪：燒錄頁照舊，交給同一條匯出管線時套上剪一剪的剪法和聲音設定，整句被剪掉的句子不燒。
-        // 沒有剪法、聲音沒開時，影片、句子、聲音都跟以前一模一樣。
+        // 沒有剪法、聲音沒開時，影片、句子、聲音都跟以前一模一樣。剪過的另外開一支，不跟預覽共用。
         let lines: [CaptionLine] = ExportPlan.captionLines(project)
         let source: CaptionVideo = project.activeCuts.isEmpty ? video : CaptionBridge.makeEditedVideo(project)
         log("開始燒字幕 \(wanted.label)，\(lines.count) 句" + (project.activeCuts.isEmpty ? "" : "，套剪法"))
@@ -1209,13 +1240,7 @@ final class CaptionEditorModel: ObservableObject {
 
     /// 寫一份 SRT 到暫存，給分享用。
     func srtFile() throws -> URL {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("花椰菜相機字幕-\(formatter.string(from: Date())).srt")
-        try CaptionBridge.srt(project).write(to: url, atomically: true, encoding: .utf8)
-        return url
+        try SubtitleMaker.write(CaptionBridge.srt(project))
     }
 
     // MARK: - 提示

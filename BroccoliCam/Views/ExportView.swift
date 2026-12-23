@@ -284,7 +284,7 @@ struct ExportView: View {
             CaptionWideButton(title: "做封面", icon: "photo.on.rectangle", prominent: false) {
                 makingCover = true
             }
-            CaptionWideButton(title: "再錄一支", prominent: false) {
+            CaptionWideButton(title: model.ticket.isFromMaterials ? "回素材頁" : "再錄一支", prominent: false) {
                 onAgain()
                 dismiss()
             }

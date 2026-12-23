@@ -74,8 +74,17 @@ final class CutEditorModel: ObservableObject {
     private var isPatchScreenUp = false
     private var recognizeTicket = 0
 
-    /// 每一步是改之前的整串剪法。一鍵剪、剪一句、救回、全部救回各算一步。
-    private var undoStack: [[CaptionCut]] = []
+    /// 能復原的一步。
+    private enum UndoStep {
+        /// 改之前的整串剪法。一鍵剪、剪一句、救回、全部救回各算一步。
+        case cuts([CaptionCut])
+        /// 一次補錄（可能好幾處）。lines 是剛補好時的句子，用來認出之後改過的字。
+        case patches([PatchSnapshot], lines: [CaptionLine])
+    }
+
+    private var undoStack: [UndoStep] = []
+    /// 正在插補錄、或把補錄退掉：影片在換，這時候不能剪、不能復原。
+    @Published private(set) var isSwapping = false
     private let undoLimit = 40
     /// 開啟之後改過東西。離開前一定再寫一次。
     private var touched = false
@@ -431,9 +440,44 @@ final class CutEditorModel: ObservableObject {
 
     /// 復原上一步。可以一直按到開啟這一頁的時候。
     func undo() {
-        guard !isScanning, let last = undoStack.popLast() else { return }
+        guard !isScanning, !isSwapping, let last = undoStack.popLast() else { return }
         canUndo = !undoStack.isEmpty
-        commit(last)
+        switch last {
+        case .cuts(let cuts): commit(cuts)
+        case .patches(let snapshots, let lines): takeOut(snapshots, after: lines)
+        }
+    }
+
+    /// 復原補錄：片段、句子、剪法回到補之前，重開播放器。存好了才收掉補錄的檔案。
+    /// 剪法也回到補之前那一份，再往前的步驟可以接著復原。
+    private func takeOut(_ snapshots: [PatchSnapshot], after lines: [CaptionLine]) {
+        guard let first = snapshots.first else { return }
+        isSwapping = true
+        auditionTask?.cancel()
+        freshTask?.cancel()
+        fresh = nil
+        player.pause()
+        var next: CaptionProject = project
+        next.undoPatches(snapshots, after: lines)
+        project = next
+        dirty = true
+        touched = true
+        saveNow(force: true, backup: true) { saved in
+            // 沒存成功的話檔案先留著，不然下次打開會找不到。
+            guard saved else { return }
+            for snapshot in snapshots { PatchFlow.discardFile(of: snapshot, unlessUsedBy: next) }
+        }
+        Task {
+            do {
+                try await openPlayer()
+                seek(to: first.patch.time - Self.leadIn)
+                show("補錄拿掉了")
+            } catch {
+                log("復原補錄後影片打不開：\(error.localizedDescription)")
+                playerProblem = "影片播不出來"
+            }
+            isSwapping = false
+        }
     }
 
     /// 一步：記下改之前的、換上新的、存檔。
@@ -441,12 +485,16 @@ final class CutEditorModel: ObservableObject {
     var canStillOneTap: Bool { !project.cuts.contains { $0.reason != .manual } }
 
     private func apply(_ cuts: [CaptionCut]) {
-        guard cuts != project.cuts else { return }
+        guard cuts != project.cuts, !isSwapping else { return }
         if cuts.filter(\.isEnabled).count > project.activeCuts.count { AchievementStore.shared.record(.cut) }
-        undoStack.append(project.cuts)
+        push(.cuts(project.cuts))
+        commit(cuts)
+    }
+
+    private func push(_ step: UndoStep) {
+        undoStack.append(step)
         if undoStack.count > undoLimit { undoStack.removeFirst(undoStack.count - undoLimit) }
         canUndo = true
-        commit(cuts)
     }
 
     private func commit(_ cuts: [CaptionCut]) {
@@ -462,7 +510,7 @@ final class CutEditorModel: ObservableObject {
     /// 改一句的字（長按「改字」）。改的是字幕，影片不動。
     func rename(_ lineID: UUID, to text: String) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, let index = project.lines.firstIndex(where: { $0.id == lineID }),
+        guard !isSwapping, !clean.isEmpty, let index = project.lines.firstIndex(where: { $0.id == lineID }),
               project.lines[index].text != clean else { return }
         var next = project
         next.lines[index].text = clean
@@ -528,17 +576,17 @@ final class CutEditorModel: ObservableObject {
 
     /// 補錄好的一段插進影片：放進專案資料夾、切開那一段、後面的句子和剪法往後挪、重開播放器。
     /// 插的做法和完成頁同一套（PatchFlow.insert → CaptionProject.applyPatch）。
-    /// 片段變了，之前的剪法步驟不能再復原，復原紀錄清掉。
+    /// 算一步，按復原就整次拿掉。
     func addPatches(_ takes: [PatchTake]) {
-        guard phase == .ready, !isScanning, takes.first?.target.projectID == id else { return }
+        guard phase == .ready, !isScanning, !isSwapping, takes.first?.target.projectID == id else { return }
         player.pause()
+        isSwapping = true
         Task {
             do {
                 let made = await PatchFlow.insert(takes: takes, into: project)
                 guard let first = made.snapshots.first else { throw made.error ?? PatchFlow.PatchError.unreadable }
                 let time: Double = first.patch.time
-                undoStack.removeAll()
-                canUndo = false
+                push(.patches(made.snapshots, lines: made.project.lines))
                 project = made.project
                 foldFresh(made.project.patchedLineIDs(made.snapshots))
                 dirty = true
@@ -562,6 +610,7 @@ final class CutEditorModel: ObservableObject {
                 log("補錄沒加進去：\(error.localizedDescription)")
                 show("補錄沒加進去，再試一次")
             }
+            isSwapping = false
         }
     }
 

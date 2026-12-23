@@ -550,7 +550,7 @@ final class ExportPlanTests: XCTestCase {
         let after = line("講好的", 8, 10)
         let cut = CaptionCut(start: 4.8, end: 7.8, reason: .retake, isEnabled: true, lineID: retake.id)
         let made = project(lines: [kept, retake, after], cuts: [cut])
-        XCTAssertEqual(made.pendingCount, 1, "舊的算法照舊算它")
+        XCTAssertEqual(made.pendingCount, 0, "清單頁、字幕頁跟匯出算的一樣")
         XCTAssertEqual(ExportPlan.pendingCount(made), 0, "整句被剪掉的不擋")
         XCTAssertEqual(ExportPlan.captionLines(made).map(\.id), [kept.id, after.id])
         XCTAssertTrue(ExportPlan.burnsCaptions(made))

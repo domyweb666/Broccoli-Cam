@@ -605,7 +605,7 @@ struct DemoProjectView: View {
                         .padding(16)
                 }
             } else if screenReady, mode == "materials" {
-                NavigationStack { MaterialsView(onCaptionEditing: { _ in }) }
+                NavigationStack { MaterialsView(checker: checker, onCaptionEditing: { _ in }) }
             } else if screenReady, mode == "achievements" {
                 // 跟主畫面打開成就頁一樣有「完成」，導覽列才會在。
                 NavigationStack {
@@ -683,6 +683,7 @@ private struct SupportChatDemoView: View {
     private static func makeConfig() -> SupportChatConfig? {
         let slug = "support-demo"
         UserDefaults.standard.removeObject(forKey: SupportChatConsent.storageKey(appSlug: slug))
+        SupportChatDraftBox(appSlug: slug).save("", for: nil)
         return URL(string: "https://support-demo.invalid").map {
             SupportChatConfig(appSlug: slug, baseURL: $0, appName: "花椰菜相機")
         }

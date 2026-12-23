@@ -253,15 +253,18 @@ struct RecordingView: View {
             .padding(.top, frame.top)
             .accessibilityHidden(showLook)
         } else {
+            // 旁白的屬性只掛在真的有出現的提示上。掛在整層的話，沒提示時這塊空白也算一個元素，
+            // 蓋住整個預覽，VoiceOver 摸不到底下的提詞工具列。
             VStack(spacing: 10) {
                 Spacer(minLength: 0)
                 inlinePlayback
+                    .accessibilityHidden(showLook)
                 noticeLayer
+                    .accessibilityHidden(showLook)
             }
             .padding(.bottom, 12)
             .frame(width: preview.width, height: preview.height)
             .padding(.top, frame.top)
-            .accessibilityHidden(showLook)
         }
     }
 
@@ -538,7 +541,7 @@ struct RecordingView: View {
             ? sidewaysOverlap(screenHeight: screenHeight, previewHeight: preview.height) + 10
             : controlsOverlap + 10
         let toolbar: CGRect? = usesToolbar && settings.usesPrompter
-            ? PromptFrame.toolbarFrame(below: rect, in: preview) : nil
+            ? PromptFrame.toolbarFrame(below: rect, in: preview, reserved: controlsOverlap) : nil
         let upper: CGFloat = max(bandBottom, toolbar?.maxY ?? 0)
         // 跳轉鍵在直放時和開關分兩邊；橫放時排在同一側的上面，要多留一列。
         let room: CGFloat = preview.height - upper - bottom - (sideways ? 60 : 0)
@@ -585,7 +588,7 @@ struct RecordingView: View {
             }
 
             if let toolbar {
-                toolbarLayer(toolbar)
+                toolbarLayer(toolbar, prompt: rect, in: preview)
             }
 
             if !sideways, settings.usesPrompter, canAdjust {
@@ -638,7 +641,8 @@ struct RecordingView: View {
 
     /// 排法 A 的工具列；按了「更多」底下展開第二列，第二列按了「大小」再多一條字級。
     @ViewBuilder
-    private func toolbarLayer(_ frame: CGRect) -> some View {
+    private func toolbarLayer(_ frame: CGRect, prompt: CGRect, in preview: CGSize) -> some View {
+        let rows: PromptFrame.ExtraRows = extraRows(frame, prompt: prompt, in: preview)
         PromptToolbar(prompter: viewModel.prompter, tools: promptTools, showsMore: showMore) {
             showMore.toggle()
             if !showMore { showFontRow = false }
@@ -649,7 +653,7 @@ struct RecordingView: View {
             PromptMoreRow(tools: promptTools, showsFontRow: showFontRow) {
                 showFontRow.toggle()
             }
-            .position(x: frame.midX, y: frame.maxY + Self.rowGap + PromptMoreRow.height / 2)
+            .position(x: frame.midX, y: rows.more)
             .transition(.opacity)
         }
         if showMore && showFontRow {
@@ -658,27 +662,33 @@ struct RecordingView: View {
                 .padding(.vertical, 5)
                 .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .frame(width: frame.width)
-                .position(x: frame.midX, y: frame.maxY + Self.rowGap * 2 + PromptMoreRow.height + 27)
+                .position(x: frame.midX, y: rows.font)
                 .transition(.opacity)
         }
     }
 
-    /// 工具列、第二列、字級條之間的空隙（30-prototype-spec 1.5：第二列在工具列下 6pt）。
-    private static let rowGap: CGFloat = 6
+    private func extraRows(_ toolbar: CGRect, prompt: CGRect, in preview: CGSize) -> PromptFrame.ExtraRows {
+        PromptFrame.extraRows(toolbar: toolbar, prompt: prompt, moreHeight: PromptMoreRow.height,
+                              in: preview, reserved: controlsOverlap)
+    }
 
     /// 提詞框上緣的小把手。點一下進調整模式（設計稿 A、B 的提詞框上都有）。
     private func grabber(_ rect: CGRect) -> some View {
-        Button {
+        // 把手畫在框的上緣，按得到的範圍 64×44；框貼著預覽頂端時範圍往下讓，不超出預覽。
+        let mark: CGFloat = rect.minY + 6
+        let center: CGFloat = max(22, mark)
+        return Button {
             startAdjusting()
         } label: {
             Capsule()
                 .fill(Color.white.opacity(0.45))
                 .frame(width: 36, height: 4)
-                .frame(width: 64, height: 20)
+                .offset(y: mark - center)
+                .frame(width: 64, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .position(x: rect.midX, y: rect.minY + 6)
+        .position(x: rect.midX, y: center)
         .accessibilityLabel("調整提詞框位置和大小")
     }
 
@@ -711,10 +721,11 @@ struct RecordingView: View {
         guard settings.usesPrompter else { return preview.height * 0.40 }
         var below: CGFloat = rect.maxY
         if usesToolbar {
-            var extra: CGFloat = 0
-            if showMore { extra += Self.rowGap + PromptMoreRow.height }
-            if showMore && showFontRow { extra += Self.rowGap + 54 }
-            below = max(below, PromptFrame.toolbarFrame(below: rect, in: preview).maxY + extra)
+            let toolbar: CGRect = PromptFrame.toolbarFrame(below: rect, in: preview, reserved: controlsOverlap)
+            let rows: PromptFrame.ExtraRows = extraRows(toolbar, prompt: rect, in: preview)
+            below = max(below, toolbar.maxY)
+            if showMore { below = max(below, rows.more + PromptMoreRow.height / 2) }
+            if showMore && showFontRow { below = max(below, rows.font + PromptFrame.fontRowHeight / 2) }
         }
         return min(below + 34, preview.height * 0.72)
     }
@@ -1056,7 +1067,7 @@ struct RecordingView: View {
             NavigationStack {
                 Group {
                     switch page {
-                    case .materials: MaterialsView(onCaptionEditing: { open in captionEditing(open) })
+                    case .materials: MaterialsView(checker: viewModel.checker, onCaptionEditing: { open in captionEditing(open) })
                     case .achievements: AchievementsView()
                     }
                 }

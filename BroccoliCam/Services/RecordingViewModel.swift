@@ -33,6 +33,8 @@ struct RecordedVideo: Identifiable {
     var projectTakes: [String] = []
     /// 打開之前就已經存到照片（存完還沒離開完成頁，App 被關掉）。
     var isInPhotos = false
+    /// 從素材頁打開的字幕專案。原片在專案的資料夾裡，不是剛錄好的那一支：不能重錄、不能丟掉，也不另外找專案。
+    var projectID: UUID?
 
     /// 整支當成一段。
     var wholeSource: [CaptionSource] {

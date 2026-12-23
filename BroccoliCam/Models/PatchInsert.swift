@@ -341,6 +341,22 @@ extension CaptionProject {
         updatedAt = Date()
     }
 
+    /// 一起復原同一次補錄的好幾處，從最後插的退回去。
+    /// after 是剛補好時的句子：之後在剪一剪頁改過的字（別句的）留著，不跟著退掉。
+    mutating func undoPatches(_ snapshots: [PatchSnapshot], after: [CaptionLine]) {
+        let patched: Set<UUID> = patchedLineIDs(snapshots)
+        let current: [CaptionLine] = lines
+        for snapshot in snapshots.reversed() { undoPatch(snapshot) }
+        for line in current where !patched.contains(line.id) {
+            guard let old = after.first(where: { $0.id == line.id }), old.text != line.text,
+                  let index = lines.firstIndex(where: { $0.id == line.id }) else { continue }
+            lines[index].text = line.text
+            lines[index].clearDoubt()
+            lines[index].isConfirmed = true
+            if burnedFile != nil { isBurnStale = true }
+        }
+    }
+
     /// 在 time 插進 length 秒之後，剪法要怎麼挪：後面的往後挪，跨過插入點的只剪到插入點（不剪到補錄的那段）。
     static func shiftedCuts(_ cuts: [CaptionCut], at time: Double, by length: Double) -> [CaptionCut] {
         let slack: Double = 0.001

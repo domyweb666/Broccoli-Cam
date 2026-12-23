@@ -86,8 +86,9 @@ enum CaptionBridge {
         )
     }
 
+    /// 字幕檔的內容。時間是剪好的影片的時間，配匯出的成品對得上。
     static func srt(_ project: CaptionProject) -> String {
-        SubtitleLines.srt(project.burnLines)
+        SubtitleLines.srt(ExportPlan.subtitleLines(project))
     }
 
     /// 除錯資訊要帶的辨識檢測。log 可能在任何執行緒。

@@ -418,8 +418,9 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     /// 認專案用的片段：補錄過用補錄前的。
     var matchClips: [CaptionClip] { originClips ?? clips }
     var script: String { clips.map(\.script).filter { !$0.isEmpty }.joined(separator: "\n") }
-    var pendingCount: Int { lines.filter(\.blocksBurning).count }
-    var canBurn: Bool { pendingCount == 0 && lines.contains(where: \.isBurnable) }
+    /// 還要確認的有幾句。整句剪掉的不算，它們不會出現在影片上。
+    var pendingCount: Int { ExportPlan.pendingCount(self) }
+    var canBurn: Bool { pendingCount == 0 && !ExportPlan.captionLines(self).isEmpty }
     /// 真的會燒上去的句子，照時間排。
     var burnLines: [CaptionLine] {
         lines.filter(\.isBurnable).sorted { $0.start < $1.start }
