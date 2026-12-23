@@ -253,15 +253,18 @@ struct RecordingView: View {
             .padding(.top, frame.top)
             .accessibilityHidden(showLook)
         } else {
+            // 旁白的屬性只掛在真的有出現的提示上。掛在整層的話，沒提示時這塊空白也算一個元素，
+            // 蓋住整個預覽，VoiceOver 摸不到底下的提詞工具列。
             VStack(spacing: 10) {
                 Spacer(minLength: 0)
                 inlinePlayback
+                    .accessibilityHidden(showLook)
                 noticeLayer
+                    .accessibilityHidden(showLook)
             }
             .padding(.bottom, 12)
             .frame(width: preview.width, height: preview.height)
             .padding(.top, frame.top)
-            .accessibilityHidden(showLook)
         }
     }
 

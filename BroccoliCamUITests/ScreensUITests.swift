@@ -277,7 +277,7 @@ final class ScreensUITests: XCTestCase {
     /// 提詞框拉得很低，按「更多」再按「大小」：字級條要按得到，不可以跑到錄影鍵那一排底下。
     func testFontRowWithLowPrompt() throws {
         let frame = "<array><real>0.08</real><real>0.42</real><real>0.84</real><real>0.36</real></array>"
-        // 剛按掉系統的權限詢問，那一輪的 isHittable 不準（按得動卻回報點不到）；先開一次處理完，重開再量。
+        // 先開一次把系統的權限詢問處理掉，兩種版面才在一樣的條件下量。
         let first = launch("home")
         dismissPermissionAlerts()
         first.terminate()
@@ -294,6 +294,11 @@ final class ScreensUITests: XCTestCase {
             XCTAssertTrue(bigger.waitForExistence(timeout: 10), "沒有字級條")
             sleep(1)
             shot(app, "screen-61-low-prompt-\(camera)")
+            // 按不到的時候，從這份清單看是誰蓋在上面。
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "screen-61-low-prompt-\(camera)-tree"
+            tree.lifetime = .keepAlways
+            add(tree)
             XCTAssertTrue(bigger.isHittable, "字級條被蓋住")
             let record = app.buttons["開始錄影"].firstMatch
             XCTAssertLessThan(bigger.frame.maxY, record.frame.minY, "字級條壓到錄影鍵")
