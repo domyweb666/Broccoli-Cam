@@ -33,8 +33,19 @@ struct BroccoliCamApp: App {
 enum Theme {
     /// 奶油白 #F8EAD2，跟圖示取景框角同一個顏色。主要動作、開著或選中、可以點的字都用它；它上面的字一律用深色。
     static let accent = Color(red: 248 / 255, green: 234 / 255, blue: 210 / 255)
+    /// 奶茶色 #BFA373，只給開關開著時的底用。奶油白上放白色圓鈕看不清楚（對比 1.2），所以開關用深一階的同色相（對比 2.4）。
+    static let switchOn = Color(red: 191 / 255, green: 163 / 255, blue: 115 / 255)
     static let good = Color(red: 0.45, green: 0.82, blue: 0.60)
     static let record = Color(red: 0.90, green: 0.31, blue: 0.33)
+}
+
+/// 系統的開關，開著時的底換成 Theme.switchOn。整張表單一次套用，裡面的開關都跟著變。
+struct ThemedSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration)
+            .toggleStyle(.switch)
+            .tint(Theme.switchOn)
+    }
 }
 
 /// App 開啟後直接到相機；只有還沒授權時才先說明權限。
