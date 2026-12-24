@@ -19,7 +19,7 @@ enum SupportChatSetup {
         separator: Color(.separator),
         fieldBorder: Color(.opaqueSeparator),
         accent: Theme.accent,
-        // 藕荷色底上的字：跟權限頁「繼續」那顆一樣用黑字
+        // 奶油白底上的字：跟權限頁「繼續」那顆一樣用黑字
         onAccent: .black,
         textPrimary: .primary,
         textSecondary: .secondary,

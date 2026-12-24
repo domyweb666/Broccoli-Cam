@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 
 /// 完成頁（F1 B 版）的零件：預覽、加工清單。聲音面板（F3）在 SoundPanel.swift。顏色用 CutLook（設計系統代號），字級用系統字型樣式。
-/// 藕荷只給主要動作（一鍵整理、復原、匯出到照片）；綠給「好了」的勾。
+/// 奶油白只給主要動作（一鍵整理、復原、匯出到照片）；綠給「好了」的勾。
 
 // MARK: - 預覽
 
@@ -62,7 +62,7 @@ struct FinishPreview: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.3))
                     Capsule().fill(.white).frame(width: geo.size.width * fraction)
-                    // 補錄插進去的那幾段用藕荷色標出來。
+                    // 補錄插進去的那幾段用奶油白標出來。
                     ForEach(Array(model.patchMarks.enumerated()), id: \.offset) { _, mark in
                         RoundedRectangle(cornerRadius: 2)
                             .fill(Theme.accent)

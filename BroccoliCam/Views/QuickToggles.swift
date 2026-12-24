@@ -265,7 +265,7 @@ private struct ToggleKit {
     }
 }
 
-/// 圓鈕的特殊樣子：跟讀跟丟（藕荷外框）、沒權限（灰底）。
+/// 圓鈕的特殊樣子：跟讀跟丟（奶油白外框）、沒權限（灰底）。
 private enum QuickTone {
     case plain
     case lost

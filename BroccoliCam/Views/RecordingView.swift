@@ -1358,7 +1358,7 @@ private struct PreviewStack: View {
         }
     }
 
-    /// 倒數中：提詞框的起點行加一圈藕荷細框（倒數 A 版）。
+    /// 倒數中：提詞框的起點行加一圈奶油白細框（倒數 A 版）。
     private var isCountingDown: Bool {
         if case .countdown = phase { return true }
         return false

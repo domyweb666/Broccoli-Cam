@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 聲音面板（F3）用到的顏色。照 02 設計系統的代號；Theme 只有藕荷、綠、紅，其他沿用 CutLook。
+/// 聲音面板（F3）用到的顏色。照 02 設計系統的代號；Theme 只有奶油白、綠、紅，其他沿用 CutLook。
 enum SoundLook {
     /// --bc-cell：波形條、開關列、「按住聽原音」的底
     static let cell = Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255)

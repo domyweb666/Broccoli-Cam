@@ -38,7 +38,7 @@ enum UpdateNoticeSetup {
         surface: UndoToast.background,
         border: Color.white.opacity(0.12),
         accent: Theme.accent,
-        // 藕荷色底上的字：跟權限頁「繼續」那顆一樣用黑字
+        // 奶油白底上的字：跟權限頁「繼續」那顆一樣用黑字
         onAccent: .black,
         quietFill: Color.white.opacity(0.14),
         textPrimary: .white,

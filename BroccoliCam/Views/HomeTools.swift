@@ -135,9 +135,9 @@ enum PromptFrame {
 enum VoiceState: Equatable {
     /// 設定關著。
     case off
-    /// 在跟：藕荷實心。
+    /// 在跟：奶油白實心。
     case on
-    /// 這一條錄影中跟丟了，提詞已改回固定速度：藕荷外框、不實心，點一下從目前這行重新聽。
+    /// 這一條錄影中跟丟了，提詞已改回固定速度：奶油白外框、不實心，點一下從目前這行重新聽。
     case lost
     /// 沒有語音辨識權限：灰底、波形加斜線，點了開系統設定。
     case noPermission
