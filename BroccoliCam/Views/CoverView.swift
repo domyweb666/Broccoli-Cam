@@ -125,7 +125,7 @@ struct CoverView: View {
                     .foregroundStyle(.white)
             }
             .toggleStyle(.switch)
-            .tint(Theme.accent)
+            .tint(Theme.switchOn)
             .frame(minHeight: 44)
             if model.showsTitle {
                 TextField("打一句標題", text: $model.title, axis: .vertical)

@@ -81,6 +81,8 @@ struct SettingsView: View {
             // 測試開關放最下面，只有 Debug 和 TestFlight 看得到
             UpdateNoticeTestSection(center: UpdateNoticeSetup.center)
         }
+        // 開關開著時的底用奶茶色，白色圓鈕才看得清楚。表單裡的選單、滑桿照舊用主色。
+        .toggleStyle(ThemedSwitchStyle())
     }
 
     /// 支援對話：寫意見、附截圖給多米，回覆出現在同一頁。花椰菜相機原本沒有回饋入口，放在進階前面。

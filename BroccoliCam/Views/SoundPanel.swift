@@ -259,7 +259,7 @@ struct SoundPanel: View {
                 .font(.body)
                 .foregroundStyle(.white)
         }
-        .tint(Theme.accent)
+        .tint(Theme.switchOn)
         .disabled(finish.isBusy)
         .padding(.horizontal, 16)
         .frame(minHeight: 52)
@@ -445,7 +445,7 @@ struct SoundPanel: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(CutLook.text72)
             }
-            .tint(Theme.accent)
+            .tint(Theme.switchOn)
             .frame(minHeight: 44)
             Slider(value: Binding(get: { strengthDraft ?? settings.denoiseStrength },
                                   set: { strengthDraft = $0 }),

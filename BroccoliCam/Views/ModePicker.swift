@@ -374,7 +374,7 @@ private struct SwitchCard: View {
             Spacer(minLength: 0)
             Toggle(title, isOn: $isOn)
                 .labelsHidden()
-                .tint(Theme.accent)
+                .tint(Theme.switchOn)
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, 16)

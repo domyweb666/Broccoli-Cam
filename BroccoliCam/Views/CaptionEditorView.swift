@@ -955,7 +955,7 @@ private struct CaptionListHeader: View {
                         .monospacedDigit()
                 }
                 .toggleStyle(.switch)
-                .tint(Theme.accent)
+                .tint(Theme.switchOn)
                 .fixedSize()
             }
         }

@@ -99,7 +99,7 @@ struct CaptionStylePicker: View {
                     .foregroundStyle(.white)
             }
             .toggleStyle(.switch)
-            .tint(Theme.accent)
+            .tint(Theme.switchOn)
             .frame(minHeight: 44)
             Text(style.emphasize
                  ? "每句挑一個數字或常講到的詞，放大、換成綠色。點句子可以自己換。"
