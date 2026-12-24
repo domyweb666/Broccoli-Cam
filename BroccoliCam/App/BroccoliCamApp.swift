@@ -31,8 +31,8 @@ struct BroccoliCamApp: App {
 }
 
 enum Theme {
-    /// 柔和藕荷色，只作為點綴。
-    static let accent = Color(red: 0.83, green: 0.65, blue: 0.72)
+    /// 奶油白 #F8EAD2，跟圖示取景框角同一個顏色。主要動作、開著或選中、可以點的字都用它；它上面的字一律用深色。
+    static let accent = Color(red: 248 / 255, green: 234 / 255, blue: 210 / 255)
     static let good = Color(red: 0.45, green: 0.82, blue: 0.60)
     static let record = Color(red: 0.90, green: 0.31, blue: 0.33)
 }

@@ -1,16 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// 成就頁、詳情、拿到那一條、設定頁成就卡的配色。照豆鍵的成就頁，換成花椰菜相機的：深灰黑底、藕荷點綴、偏暖白字。
+/// 成就頁、詳情、拿到那一條、設定頁成就卡的配色。照豆鍵的成就頁，換成花椰菜相機的：深灰黑底、奶油白點綴、偏暖白字。
 enum AchievementPalette {
     static let background = rgb(0x141214)
     /// 偏暖白字
     static let cream = rgb(0xF6ECEF)
     static let creamSecondary = cream.opacity(0.64)
     static let creamTertiary = cream.opacity(0.42)
-    /// 藕荷：日期膠囊、按鈕、進度環、「新」
+    /// 奶油白：日期膠囊、按鈕、進度環、「新」
     static let accent = Theme.accent
-    /// 藕荷底上的深色字
+    /// 奶油白底上的深色字
     static let onAccent = rgb(0x2A1A20)
     /// 深底上的卡片、灰鈕、分隔線
     static let card = Color.white.opacity(0.07)
@@ -21,9 +21,9 @@ enum AchievementPalette {
     static let ringTrack = Color.white.opacity(0.16)
     /// 拿到那一條
     static let banner = LinearGradient(colors: [rgb(0x2C2529), rgb(0x1B171A)], startPoint: .top, endPoint: .bottom)
-    /// 設定頁最上面的成就卡：深藕荷，跟一般的深灰列分得開。上面是貼紙那一列，下面是「所有成就」
-    static let summaryTop = rgb(0x3F2E37)
-    static let summaryBottom = rgb(0x33252D)
+    /// 設定頁最上面的成就卡：偏暖的深棕，跟主色奶油白同一個色相，也跟一般的深灰列分得開。上面是貼紙那一列，下面是「所有成就」
+    static let summaryTop = rgb(0x3D3528)
+    static let summaryBottom = rgb(0x312B20)
     /// 占位貼紙的深棕框
     static let stickerInk = rgb(0x3A1E1A)
 
@@ -252,7 +252,7 @@ struct StickerPressStyle: ButtonStyle {
     }
 }
 
-/// 深底上的按鈕：藕荷實心。
+/// 深底上的按鈕：奶油白實心。
 struct AchievementButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

@@ -3,8 +3,8 @@ import AVFoundation
 import Combine
 import UIKit
 
-/// 剪一剪頁用到的顏色。Theme 只有藕荷、綠、紅三色，其他照設計系統的代號（02-design-system.md）取名，
-/// 數值和校對頁用的一樣。藕荷只給主要動作（一鍵剪、完成、全部救回）和正在播的那句。
+/// 剪一剪頁用到的顏色。Theme 只有奶油白、綠、紅三色，其他照設計系統的代號（02-design-system.md）取名，
+/// 數值和校對頁用的一樣。奶油白只給主要動作（一鍵剪、完成、全部救回）和正在播的那句。
 enum CutLook {
     /// --bc-text-85
     static let text85 = Color.white.opacity(0.85)
@@ -674,7 +674,7 @@ private struct CutList: View {
     }
 }
 
-/// 留著的句子：色條（正在播是藕荷）｜時間碼｜句子｜剪刀。剛補錄進來的綠底、上面小字「剛補錄」。
+/// 留著的句子：色條（正在播是奶油白）｜時間碼｜句子｜剪刀。剛補錄進來的綠底、上面小字「剛補錄」。
 private struct CutLineRow: View {
     let line: CaptionLine
     let isPlaying: Bool
@@ -1088,7 +1088,7 @@ private struct CutMissingSection: View {
             } label: {
                 Label("補錄", systemImage: "record.circle")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.black)
                     .lineLimit(1)
                     .fixedSize()
                     .padding(.horizontal, 12)

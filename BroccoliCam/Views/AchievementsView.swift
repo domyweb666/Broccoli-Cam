@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 成就頁：拿到幾張、三個分區、兩欄貼紙卡（字很大時一欄）。點一張打開詳情。
-/// 照豆鍵的成就頁做，深灰黑底、藕荷點綴。
+/// 照豆鍵的成就頁做，深灰黑底、奶油白點綴。
 struct AchievementsView: View {
     @ObservedObject private var store = AchievementStore.shared
     @State private var detail: Achievement?

@@ -23,7 +23,7 @@ import UIKit
 // - 回上一步叫「復原」（預設按鈕字），回 0 叫「歸零」；不要再用「還原」。
 //
 // 外觀照 30-prototype-spec `.bc-notice`：不透明 #1C1C1E 底、圓角 14、高 52；左字 15/20 白；
-// 右邊藕荷文字鍵（15/600，點擊 44 高）＋關掉鍵（44×44，xmark，accessibilityLabel「關掉提示」）。
+// 右邊奶油白文字鍵（15/600，點擊 44 高）＋關掉鍵（44×44，xmark，accessibilityLabel「關掉提示」）。
 
 /// 一條復原提示：要顯示的字、按鈕字、按了做什麼。
 struct UndoNote: Identifiable, Equatable {

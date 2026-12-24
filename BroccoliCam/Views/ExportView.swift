@@ -389,7 +389,7 @@ struct ExportView: View {
 
 // MARK: - 零件
 
-/// 匯出進度條：寬 300、高 6，已完成的藕荷色。
+/// 匯出進度條：寬 300、高 6，已完成的奶油白。
 private struct ExportProgressBar: View {
     let fraction: Double
 

@@ -201,8 +201,8 @@ enum LookTransitionMask {
     // MARK: - 遮罩
 
     private static let white: (r: CGFloat, g: CGFloat, b: CGFloat) = (1, 1, 1)
-    /// Theme.accent（柔和藕荷色）。這裡沒有 SwiftUI，直接寫數值。
-    private static let accent: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.83, 0.65, 0.72)
+    /// Theme.accent（奶油白 #F8EAD2）。這裡沒有 SwiftUI，直接寫數值，改主色時兩邊要一起改。
+    private static let accent: (r: CGFloat, g: CGFloat, b: CGFloat) = (248 / 255, 234 / 255, 210 / 255)
 
     /// 三次方的 easeInOut。
     private static func eased(_ value: CGFloat) -> CGFloat {
