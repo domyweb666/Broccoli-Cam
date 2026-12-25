@@ -15,7 +15,8 @@ jobs:
   build:
     name: 編譯檢查
     if: github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[testflight]')
-    runs-on: macos-latest
+    # 2026-12-25 改用 Intel：arm64 那批常排一到三小時。
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -27,9 +28,7 @@ jobs:
           xcodebuild -version
 
       - name: 產生 Xcode 專案
-        run: |
-          brew install xcodegen
-          xcodegen generate
+        run: bash .github/scripts/generate-project.sh
 
       - name: 編譯（不簽章）
         run: |
@@ -45,7 +44,7 @@ jobs:
   testflight:
     name: 上傳 TestFlight
     needs: build
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -74,9 +73,7 @@ jobs:
 
       - name: 產生 Xcode 專案
         if: steps.check.outputs.ready == 'true'
-        run: |
-          brew install xcodegen
-          xcodegen generate
+        run: bash .github/scripts/generate-project.sh
 
       - name: 準備 App Store Connect API 金鑰
         if: steps.check.outputs.ready == 'true'

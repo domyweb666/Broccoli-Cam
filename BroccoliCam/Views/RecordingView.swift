@@ -1728,6 +1728,22 @@ private struct PreviewStack: View {
                 .zIndex(6)
         }
 
+        // 相機一開始就設定失敗：畫面會是黑的，要有一句話說怎麼辦。
+        if camera.interruptionText == nil, let note = camera.setupProblem {
+            Label(note, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 40)
+                .rotationEffect(.degrees(angle))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .zIndex(6)
+        }
+
         if let note = camera.interruptionText {
             Text(note)
                 .font(.footnote.weight(.medium))

@@ -131,17 +131,6 @@ private struct ScriptEditorContent: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     toolbarButtons
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    if focus == .body {
-                        Spacer()
-                        Button {
-                            insertDivider()
-                        } label: {
-                            Label("插入分段", systemImage: "rectangle.split.1x2")
-                                .labelStyle(.titleAndIcon)
-                        }
-                    }
-                }
             }
             .alert("清空內文？", isPresented: $confirmClear) {
                 Button("清空", role: .destructive) {
@@ -195,6 +184,9 @@ private struct ScriptEditorContent: View {
                 }
                 .font(.footnote)
                 .padding(.horizontal, textInset)
+            }
+            if focus == .body {
+                insertDividerRow
             }
             bottomBar
         }
@@ -310,6 +302,27 @@ private struct ScriptEditorContent: View {
     }
 
     // MARK: - 底部列
+
+    /// 打內文時才出現，排在底部列上面。
+    /// 不放 `.keyboard` 工具列：iOS 26 會把它縮成一顆浮著的圓鈕，壓在「使用這篇」上。
+    private var insertDividerRow: some View {
+        HStack {
+            Spacer()
+            Button {
+                insertDivider()
+            } label: {
+                Label("插入分段", systemImage: "rectangle.split.1x2")
+                    .labelStyle(.titleAndIcon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
 
     private var bottomBar: some View {
         HStack(spacing: 8) {
