@@ -28,9 +28,7 @@ jobs:
           xcodebuild -version
 
       - name: 產生 Xcode 專案
-        run: |
-          brew install xcodegen
-          xcodegen generate
+        run: bash .github/scripts/generate-project.sh
 
       - name: 編譯模擬器版
         run: |

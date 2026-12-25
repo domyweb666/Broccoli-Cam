@@ -28,9 +28,7 @@ jobs:
           xcodebuild -version
 
       - name: 產生 Xcode 專案
-        run: |
-          brew install xcodegen
-          xcodegen generate
+        run: bash .github/scripts/generate-project.sh
 
       - name: 編譯（不簽章）
         run: |
@@ -75,9 +73,7 @@ jobs:
 
       - name: 產生 Xcode 專案
         if: steps.check.outputs.ready == 'true'
-        run: |
-          brew install xcodegen
-          xcodegen generate
+        run: bash .github/scripts/generate-project.sh
 
       - name: 準備 App Store Connect API 金鑰
         if: steps.check.outputs.ready == 'true'
