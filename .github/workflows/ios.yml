@@ -15,7 +15,8 @@ jobs:
   build:
     name: 編譯檢查
     if: github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[testflight]')
-    runs-on: macos-latest
+    # 2026-12-25 改用 Intel：arm64 那批常排一到三小時。
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -45,7 +46,7 @@ jobs:
   testflight:
     name: 上傳 TestFlight
     needs: build
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
