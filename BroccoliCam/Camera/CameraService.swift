@@ -27,6 +27,8 @@ final class CameraService: NSObject, ObservableObject {
     /// 麥克風剛插拔時跳的一句，幾秒後自己消失。
     @Published private(set) var micNotice: String?
     @Published private(set) var lastError: String?
+    /// 相機一開始就設定不起來（找不到前鏡頭、加不進輸入或輸出）時給使用者看的一句話。主畫面會顯示，設定成功過就不會有。
+    @Published private(set) var setupProblem: String?
     @Published private(set) var logLines: [String] = []
 
     let session = AVCaptureSession()
@@ -577,21 +579,21 @@ final class CameraService: NSObject, ObservableObject {
 
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else {
             session.commitConfiguration()
-            fail("找不到前鏡頭")
+            failSetup("找不到前鏡頭")
             return
         }
         do {
             let input = try AVCaptureDeviceInput(device: camera)
             guard session.canAddInput(input) else {
                 session.commitConfiguration()
-                fail("無法加入相機輸入")
+                failSetup("無法加入相機輸入")
                 return
             }
             session.addInput(input)
             videoDevice = camera
         } catch {
             session.commitConfiguration()
-            fail("相機輸入錯誤：\(error.localizedDescription)")
+            failSetup("相機輸入錯誤：\(error.localizedDescription)")
             return
         }
 
@@ -615,7 +617,7 @@ final class CameraService: NSObject, ObservableObject {
             session.addOutput(videoDataOutput)
         } else {
             session.commitConfiguration()
-            fail("無法加入影格輸出")
+            failSetup("無法加入影格輸出")
             return
         }
         // 影格大小要跟格式一樣，不要被縮成預覽大小。
@@ -1552,6 +1554,14 @@ final class CameraService: NSObject, ObservableObject {
         log(message)
         DispatchQueue.main.async {
             self.lastError = message
+        }
+    }
+
+    /// 相機設定失敗：細節照舊記進除錯資訊，另外給主畫面一句看得懂的話。
+    private func failSetup(_ message: String) {
+        fail(message)
+        DispatchQueue.main.async {
+            self.setupProblem = "相機打不開。把 App 關掉再打開一次；還是不行的話，把手機重新開機。"
         }
     }
 
