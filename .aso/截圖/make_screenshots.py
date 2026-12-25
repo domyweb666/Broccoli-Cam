@@ -1,6 +1,6 @@
 # 花椰菜相機商店展示圖：limrun 模擬器截圖（1206×2622）＋大標＋一句 → 6.9 吋與 6.3 吋兩組。
 # 版型照豆鍵（E:\豆鍵\.aso\截圖\make_screenshots.py）：整組同一個漸層底；一行大標＋一句說明；手機放大、從底部出血；
-# 要指給人看的那一塊放大跳出手機框。顏色換成花椰菜相機自己的：App icon 的花椰菜綠當底、米白大標、App 裡的藕荷粉當強調。
+# 要指給人看的那一塊放大跳出手機框。顏色換成花椰菜相機自己的：App icon 的花椰菜綠當底、奶油白大標和說明（App 主色 2026-12-24 從藕荷換成奶油白）。
 # 用法：python -I .aso/截圖/make_screenshots.py
 # 大標和一句從 .aso/05-素材文案.md 的截圖腳本表讀（「格」「大標」「一句」三欄），改字改那張表再重跑；
 # 讀不到的格子用「（占位）」字樣，不會中斷。原圖放 .aso/截圖/raw/，檔名照格號 1.png～10.png。
@@ -27,8 +27,8 @@ APP_NAME = "花椰菜相機"
 # 花椰菜綠（icon 的 #2F8A38）往上壓深
 BG_TOP, BG_BOTTOM = (16, 52, 22), (47, 138, 56)
 CREAM = (248, 234, 210)   # 大標：icon 的米白
-PINK = (242, 205, 220)    # 一句：App 強調色 Theme.accent（212,166,184）調亮，綠底上才讀得到
-ACCENT = (212, 166, 184)  # App 的藕荷粉，原色
+SUBLINE = (232, 222, 200) # 一句：跟大標同一個奶油白，壓暗一點分出主次（2026-12-25，App 主色從藕荷換成奶油白，原本是粉色）
+ACCENT = (248, 234, 210)  # App 的主色 Theme.accent，奶油白
 BEZEL = (10, 22, 12)      # 手機邊框
 SHADOW = (0, 16, 4)
 
@@ -137,7 +137,7 @@ def compose(size, raw, title, sub, top=None, pops=None, hero=False):
     fs = font(56 * k, 600)
     lines = [sub] if d.textlength(sub, font=fs) <= w * 0.9 else split_line(sub)
     for line in lines:
-        center(d, w, y, line, fit(d, line, 56 * k, w * 0.9, 600), PINK)
+        center(d, w, y, line, fit(d, line, 56 * k, w * 0.9, 600), SUBLINE)
         y += 56 * k * 1.45
     top = top or (y / k + 48)
     shot = Image.open(raw).convert("RGB")
