@@ -31,7 +31,7 @@
 ### 錄完：檢查、補錄、一鍵整理
 
 <p align="center">
-  <img src="docs/images/readme/finish.jpg" width="30%" alt="完成頁：一鍵整理之後，剪輯列寫剪掉 6 處、少 0:18，聲音列寫已優化">
+  <img src="docs/images/readme/finish.jpg" width="30%" alt="完成頁：一鍵整理之後，最上面一張卡寫這支收工了、剪掉停頓和重講 6 處、變短了 0:18，下面的剪輯列寫剪掉 6 處、少 0:18">
   <img src="docs/images/readme/cut.jpg" width="30%" alt="剪一剪：句子照時間排，剪掉的段落寫著開頭空白、重講、停頓，旁邊有救回鍵">
   <img src="docs/images/readme/sound.jpg" width="30%" alt="聲音面板：聲音優化開著，雜音已降低，音量原本偏小已拉高">
 </p>
