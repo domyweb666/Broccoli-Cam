@@ -14,9 +14,10 @@ concurrency:
 jobs:
   build:
     name: 模擬器版與真機版 Release、單元測試與截圖
-    # 2026-12-25 改用 Intel：arm64 那批常排一到三小時。編譯比較慢，時間上限放寬。
-    runs-on: macos-26-intel
-    timeout-minutes: 150
+    # 要用 Apple 晶片的機器：Intel（macos-26-intel）排得快，但模擬器太慢，
+    # 2026-12-25 跑到 150 分鐘被切掉，匯出和聲音的畫面測試等不到結果。
+    runs-on: macos-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
