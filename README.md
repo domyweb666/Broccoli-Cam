@@ -48,9 +48,9 @@
 
 <p align="center">
   <img src="docs/images/readme/captions.jpg" width="30%" alt="校對頁：還有 1 句要確認，黃色的句子下面有拆開、併下句、隱藏、早 0.1、晚 0.1">
-  <img src="docs/images/readme/caption-style.jpg" width="30%" alt="字幕樣式：字幕拖到左上角，字幕框寬度 66%，排成兩行">
+  <img src="docs/images/readme/caption-style.jpg" width="30%" alt="字幕樣式：影片上的字幕可以直接拖，下面有白字黑邊、白字黑底、黃字黑邊三種，重點字放大開著">
 </p>
-<p align="center"><sub>左起：校對字幕、調字幕的位置和寬度</sub></p>
+<p align="center"><sub>左起：校對字幕、挑字幕樣式</sub></p>
 
 - 對字幕：在完成頁按「字幕」，App 辨識你講的話，對出每一句的時間。設定裡「字幕照我實際講的字」預設開，字照你實際講的，稿子只拿來對時間。iOS 26 的手機如果系統的新語音模型有台灣中文、而且已經裝好，會改用新模型在手機裡辨識；其他情況照舊。
 - 校對：沒聽清楚的句子標成黃色，點一下聽聽看，字對了按確認，不對就直接改字。每一句可以拆開、併下句、隱藏、早晚各挪 0.1 秒，改錯了能復原。要一次確認好幾句，長按一句黃的，手指不放直接滑過去，滑過的黃句都會選起來。
@@ -76,7 +76,7 @@
 ### 成就貼紙
 
 <p align="center">
-  <img src="docs/images/readme/achievements.jpg" width="30%" alt="成就頁：拿到 5 / 12 張，錄影組的開錄了已經拿到，其他顯示進度百分比">
+  <img src="docs/images/readme/achievements.jpg" width="30%" alt="成就頁：拿到 6 / 12 張，錄影組的開錄了已經拿到，其他顯示進度百分比">
   <img src="docs/images/readme/settings.jpg" width="30%" alt="設定頁最上面是成就卡，拿到的貼紙排成一排">
 </p>
 <p align="center"><sub>左起：成就頁、設定頁最上面的成就卡</sub></p>
