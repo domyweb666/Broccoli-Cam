@@ -1,0 +1,307 @@
+import XCTest
+
+/// 收費畫面：完成頁那行小字、付費頁、按下買斷的幾種結果、設定頁那一列和「後製全開」內頁。
+/// 額度和買斷的結果用 -debugPass、-debugPurchase 指定（見 PassDemo），不連 App Store，價格 NT$123 是假的。
+/// 截圖檔名 screen-7x- 開頭。
+final class PaywallUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+    }
+
+    private let price = "NT$123 買斷"
+    private let original = "這次先存原片"
+    private let largeText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
+    private func launch(_ mode: String, pass: String, purchase: String = "success",
+                        _ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-debugDemoProject", mode, "-debugPhotoResult", "ok",
+                               "-debugPass", pass, "-debugPurchase", purchase] + extra
+        app.launch()
+        return app
+    }
+
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func text(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    private func containing(_ app: XCUIApplication, _ part: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    private func button(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.buttons[label].firstMatch
+    }
+
+    private func expect(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 10,
+                        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: timeout), "畫面上沒有：\(what)", file: file, line: line)
+    }
+
+    /// 往下捲到按得到為止。
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<12 {
+            if element.exists, element.isHittable { return }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.8))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: to)
+        }
+    }
+
+    private func tidy(_ app: XCUIApplication) {
+        let start = button(app, "一鍵整理：剪掉停頓和重講、優化聲音")
+        expect(start, "一鍵整理", timeout: 180)
+        let ready = NSPredicate(format: "isHittable == true")
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: start)], timeout: 30)
+        start.tap()
+        let done = text(app, "已整理")
+        if !done.waitForExistence(timeout: 20), start.exists, start.isHittable { start.tap() }
+        expect(done, "已整理", timeout: 120)
+        sleep(2)
+    }
+
+    // MARK: - 從完成頁一路走
+
+    /// 額度用完：沒加工的原片照樣存得出來；字幕檔和加工過的都跳付費頁；買好了自己接著匯出。
+    func testUsedUpThenBuyContinuesExport() throws {
+        let app = launch("finish", pass: "usedUp")
+        let export = button(app, "匯出到照片")
+        expect(export, "匯出到照片", timeout: 180)
+        XCTAssertFalse(containing(app, "還可以免費匯出").exists, "用完了不該有那行小字")
+
+        // 沒加工：直接存原片，不跳付費頁。
+        export.tap()
+        expect(text(app, "匯出好了"), "沒加工的原片照樣存", timeout: 60)
+        button(app, "回去再改").tap()
+        expect(export, "回到完成頁")
+
+        // 字幕檔：先跳付費頁。往下拖關掉，什麼都沒少。
+        let subtitles = button(app, "產生字幕檔（SRT）")
+        scrollTo(subtitles, in: app)
+        subtitles.tap()
+        expect(text(app, "3 支免費的用完了"), "字幕檔要跳付費頁", timeout: 20)
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
+        top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        expect(subtitles, "關掉付費頁回到完成頁")
+
+        for _ in 0..<3 { app.swipeDown() }
+        tidy(app)
+        scrollTo(export, in: app)
+        export.tap()
+        expect(text(app, "3 支免費的用完了"), "加工過的要跳付費頁", timeout: 20)
+        XCTAssertFalse(text(app, "正在匯出").exists, "還沒買就開始算了")
+        let buy = button(app, price)
+        expect(buy, "買斷鍵")
+        buy.tap()
+        expect(text(app, "買好了，以後都不用再付錢"), "買好了接著匯出", timeout: 20)
+        expect(text(app, "這支影片正在存，你不用再按一次。"), "買好了的說明")
+        shot(app, "screen-72-bought-exporting")
+        expect(text(app, "匯出好了"), "匯出好了", timeout: 240)
+    }
+
+    /// 剩最後一支：匯出成功才扣，同一支再匯出不會被擋。
+    func testLastFreeVideoCanBeExportedAgain() throws {
+        let app = launch("finish", pass: "last")
+        let export = button(app, "匯出到照片")
+        expect(export, "匯出到照片", timeout: 180)
+        let note = text(app, "做好的影片還可以免費匯出 1 支")
+        expect(note, "還剩一支的小字")
+        tidy(app)
+        XCTAssertTrue(note.exists, "只是整理，還沒匯出就扣了")
+        scrollTo(export, in: app)
+        shot(app, "screen-70-finish-note")
+        export.tap()
+        expect(text(app, "匯出好了"), "匯出好了", timeout: 240)
+        button(app, "回去再改").tap()
+        expect(export, "回到完成頁")
+        XCTAssertFalse(note.exists, "扣完了小字還在")
+        scrollTo(export, in: app)
+        export.tap()
+        expect(text(app, "正在匯出"), "同一支再匯出不擋", timeout: 20)
+        XCTAssertFalse(text(app, "3 支免費的用完了").exists, "同一支再匯出跳了付費頁")
+        button(app, "取消").tap()
+    }
+
+    /// 付費頁的「這次先存原片」直接存。
+    func testSaveOriginalFromPaywall() throws {
+        let app = launch("finish", pass: "usedUp")
+        let export = button(app, "匯出到照片")
+        expect(export, "匯出到照片", timeout: 180)
+        tidy(app)
+        scrollTo(export, in: app)
+        export.tap()
+        let save = button(app, original)
+        expect(save, original, timeout: 20)
+        save.tap()
+        expect(button(app, "原片已存到照片"), "原片存好了", timeout: 20)
+    }
+
+    // MARK: - 付費頁
+
+    func testPaywallScreens() throws {
+        let app = launch("paywall", pass: "usedUp")
+        expect(text(app, "3 支免費的用完了"), "標題", timeout: 30)
+        expect(text(app, "這 3 支影片幫你"), "小卡上面那行")
+        expect(text(app, "剪掉停住和重講的地方，27 處"), "剪掉幾處")
+        expect(text(app, "影片變短了這麼多，2 分 14 秒"), "少了多久")
+        for name in [price, original, "恢復購買", "輸入優惠代碼"] {
+            let one = button(app, name)
+            expect(one, name)
+            XCTAssertTrue(one.isHittable, "\(name) 按不到")
+        }
+        sleep(1)
+        shot(app, "screen-71-paywall")
+        button(app, original).tap()
+        expect(text(app, "接著做：存原片"), "按了存原片")
+    }
+
+    func testPaywallWithoutCutsHidesCard() throws {
+        let app = launch("paywall", pass: "usedUpNoCuts")
+        expect(text(app, "3 支免費的用完了"), "標題", timeout: 30)
+        XCTAssertFalse(text(app, "這 3 支影片幫你").exists, "都沒剪過還放小卡")
+        sleep(1)
+        shot(app, "screen-71b-paywall-no-cuts")
+    }
+
+    func testPaywallLargeText() throws {
+        let app = launch("paywall", pass: "usedUp", purchase: "cancelled", largeText)
+        expect(text(app, "3 支免費的用完了"), "標題", timeout: 30)
+        sleep(1)
+        shot(app, "screen-71c-paywall-large")
+        let buy = button(app, price)
+        scrollTo(buy, in: app)
+        XCTAssertTrue(buy.isHittable, "最大字級捲不到買斷鍵")
+        shot(app, "screen-71d-paywall-large-buttons")
+        buy.tap()
+        let result = text(app, "沒有付錢")
+        expect(result, "取消的結果")
+        sleep(1)
+        XCTAssertTrue(result.isHittable, "結果出來了，畫面沒有捲回去給人看")
+        shot(app, "screen-74b-cancelled-large")
+        for name in [original, "輸入優惠代碼"] {
+            let one = button(app, name)
+            scrollTo(one, in: app)
+            XCTAssertTrue(one.isHittable, "最大字級捲不到\(name)")
+        }
+    }
+
+    func testPendingResult() throws {
+        let app = launch("paywall", pass: "usedUp", purchase: "pending")
+        let buy = button(app, price)
+        expect(buy, "買斷鍵", timeout: 30)
+        buy.tap()
+        expect(text(app, "已經通知家長了"), "等家長同意")
+        expect(text(app, "家長按同意之後就可以用了。這支剪好的影片會幫你留著，到時候再存。"), "等家長同意的說明")
+        XCTAssertFalse(buy.exists, "等家長時不該再有買斷鍵")
+        XCTAssertTrue(button(app, original).exists)
+        sleep(1)
+        shot(app, "screen-73-pending")
+    }
+
+    func testCancelledResult() throws {
+        let app = launch("paywall", pass: "usedUp", purchase: "cancelled")
+        let buy = button(app, price)
+        expect(buy, "買斷鍵", timeout: 30)
+        buy.tap()
+        expect(text(app, "沒有付錢"), "自己按了取消")
+        XCTAssertTrue(button(app, price).exists, "取消之後留在付費頁")
+        XCTAssertTrue(button(app, original).exists)
+        sleep(1)
+        shot(app, "screen-74-cancelled")
+    }
+
+    func testFailedResult() throws {
+        let app = launch("paywall", pass: "usedUp", purchase: "failed")
+        let buy = button(app, price)
+        expect(buy, "買斷鍵", timeout: 30)
+        buy.tap()
+        expect(text(app, "沒有買成功，也沒有扣到錢"), "沒買成功")
+        XCTAssertTrue(button(app, "再試一次").exists)
+        XCTAssertTrue(button(app, original).exists)
+        sleep(1)
+        shot(app, "screen-75-failed")
+    }
+
+    func testUnclearResultDoesNotPromiseNoCharge() throws {
+        let app = launch("paywall", pass: "usedUp", purchase: "unclear")
+        let buy = button(app, price)
+        expect(buy, "買斷鍵", timeout: 30)
+        buy.tap()
+        expect(text(app, "還不確定有沒有買成功"), "回報不明")
+        XCTAssertFalse(containing(app, "沒有扣到錢").exists, "不確定時不能說沒扣錢")
+        XCTAssertFalse(buy.exists, "不確定時不該讓人再買一次")
+        sleep(1)
+        shot(app, "screen-76-unclear")
+    }
+
+    func testMissingProductShowsNoPrice() throws {
+        let app = launch("paywall", pass: "usedUp", purchase: "noProduct")
+        expect(button(app, "再試一次"), "抓不到商品要能重試", timeout: 30)
+        XCTAssertFalse(containing(app, "NT$").exists, "抓不到商品還寫價格")
+        XCTAssertTrue(button(app, original).isHittable, "抓不到商品也要能存原片")
+        sleep(1)
+        shot(app, "screen-76b-no-product")
+    }
+
+    // MARK: - 設定
+
+    func testSettingsRowOpensPass() throws {
+        let app = launch("settings", pass: "one")
+        let row = containing(app, "還能免費匯出 2 支")
+        expect(row, "設定頁那一列", timeout: 30)
+        sleep(1)
+        shot(app, "screen-77-settings-row")
+        row.tap()
+        expect(containing(app, "已經用掉 1 支。"), "內頁的狀態卡")
+        expect(button(app, price), "內頁的買斷鍵")
+        sleep(1)
+        shot(app, "screen-78-pass")
+        let restore = button(app, "恢復購買")
+        scrollTo(restore, in: app)
+        XCTAssertTrue(restore.isHittable, "捲不到恢復購買")
+        shot(app, "screen-78a-pass-bottom")
+    }
+
+    func testPassUsedUp() throws {
+        let app = launch("pass", pass: "usedUp", purchase: "cancelled")
+        expect(text(app, "3 支免費的用完了"), "用完了", timeout: 30)
+        sleep(1)
+        shot(app, "screen-78b-pass-used-up")
+        let restore = button(app, "恢復購買")
+        scrollTo(restore, in: app)
+        restore.tap()
+        expect(containing(app, "沒有找到買過的紀錄。"), "沒買過，恢復購買要說")
+    }
+
+    func testBuyInSettingsTurnsOwned() throws {
+        let app = launch("pass", pass: "one")
+        let buy = button(app, price)
+        expect(buy, "買斷鍵", timeout: 30)
+        scrollTo(buy, in: app)
+        buy.tap()
+        expect(text(app, "已買斷"), "買好了狀態要換")
+        XCTAssertFalse(buy.exists, "買了還有買斷鍵")
+        XCTAssertFalse(button(app, "輸入優惠代碼").exists, "買了還有優惠代碼")
+        for _ in 0..<3 { app.swipeDown() }
+        sleep(1)
+        shot(app, "screen-78c-pass-owned")
+    }
+
+    func testPassLargeText() throws {
+        let app = launch("pass", pass: "usedUp", largeText)
+        expect(text(app, "3 支免費的用完了"), "用完了", timeout: 30)
+        sleep(1)
+        shot(app, "screen-79-pass-large")
+        let buy = button(app, price)
+        scrollTo(buy, in: app)
+        XCTAssertTrue(buy.isHittable, "最大字級捲不到買斷鍵")
+        shot(app, "screen-79b-pass-large-buy")
+    }
+}

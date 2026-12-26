@@ -178,6 +178,8 @@ project.yml              XcodeGen 專案定義
 | `misses` | 完成頁的檢查小卡，當成漏講五處，看每一處能不能補錄 |
 | `resume` | 主畫面，當成上次編輯到一半 App 就被關掉，提示條有「接著編輯」 |
 | `settings` | 設定頁，跟 `achievements` 一樣先記幾次，最上面的成就卡才有貼紙 |
+| `paywall` | 付費頁 |
+| `pass` | 設定裡的「後製全開」內頁 |
 
 示範影片的「人聲」是 220 Hz 的音加上底噪，降噪和音量在示範影片上只能證明程式跑得通，好不好聽不算數。其他模擬器用的啟動參數：
 
@@ -188,6 +190,8 @@ project.yml              XcodeGen 專案定義
 | `-debugFakeCaptions mixed` | 假的辨識結果，其他情境看 `FakeCaptionRecognizer` 的註解 |
 | `-debugFakeFace in`（或 `out`、`none`） | 假裝有臉、臉跑出去、沒有臉 |
 | `-debugPrecheck backlight,noisy` | 錄前檢查當成量到這幾項（可寫 backlight、dark、uneven、noisy，逗號隔開；none 是都沒問題），按錄影鍵就跳小卡 |
+| `-debugPass usedUp` | 免費額度用到哪裡：`fresh`（預設）、`one`、`last`（剩一支）、`usedUp`、`usedUpNoCuts`、`owned`。只有 Debug 的模擬器版有用 |
+| `-debugPurchase cancelled` | 按買斷的結果：`success`（預設）、`pending`、`cancelled`、`failed`、`unclear`、`noProduct`。只有 Debug 的模擬器版有用，不連 App Store |
 | `-recordWarmup <false/>` | 把「錄前暖身」關掉，主畫面沒有暖身鈕（截圖測試用來確認關掉就不出現） |
 
 在 Xcode 裡加在 Scheme 的 Run › Arguments，或用指令開：
