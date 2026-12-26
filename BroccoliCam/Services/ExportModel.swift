@@ -44,6 +44,8 @@ final class ExportModel: ObservableObject {
         var makeOriginal: (@MainActor () async throws -> URL)?
         /// 從素材頁打開的，關掉之後回素材頁，不是再錄一支。
         var isFromMaterials = false
+        /// 剛在付費頁買好、直接接著匯出的：匯出中那一頁先說買好了。
+        var justBought = false
     }
 
     let ticket: Ticket
@@ -65,6 +67,8 @@ final class ExportModel: ObservableObject {
 
     private var started = false
     private var video: CaptionVideo?
+    /// 這次匯出的專案，有加工的才有。帶出去要記一支額度；沒加工的（只是把好幾段接起來）是 nil，不記。
+    private(set) var passProject: CaptionProject?
     private var watches = Set<AnyCancellable>()
     private let store = CaptionStore.shared
 
@@ -117,6 +121,7 @@ final class ExportModel: ObservableObject {
                 let measured = try await CaptionBridge.timeline(project)
                 project.duration = measured.total
             }
+            passProject = ExportPlan.hasWork(project, captions: ticket.captions) ? project : nil
             let video = CaptionBridge.makeEditedVideo(project)
             self.video = video
             let lines: [CaptionLine] = ticket.captions && ExportPlan.burnsCaptions(project)
@@ -212,6 +217,7 @@ final class ExportModel: ObservableObject {
         switch result {
         case .success:
             phase = .done
+            countPass()
             AchievementStore.shared.record(.export)
             // 素材頁：成品在 iCloud Drive（或「檔案」App）另存一份。預設關，使用者打開才存。
             MaterialsFolder.keep(url) { [weak self] place in
@@ -231,6 +237,12 @@ final class ExportModel: ObservableObject {
             }
             log("成品沒存進照片：\(error.localizedDescription)")
         }
+    }
+
+    /// 成品帶出去了（存進照片、存到「檔案」、按了分享），記一支額度。記過的不會多扣。
+    func countPass() {
+        guard let passProject else { return }
+        PurchaseStore.shared.count(passProject)
     }
 
     /// 存不進照片之後再存一次（從設定回來、或按了再存一次）。
