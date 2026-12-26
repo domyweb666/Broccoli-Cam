@@ -14,6 +14,9 @@ struct SettingsView: View {
     /// 要打開「上次沒存的影片」清單（設定頁先收起來，主畫面再打開）。nil 就不列這一項。
     var onUnsaved: (() -> Void)?
 
+    /// 按了「再看一次教學」（設定頁先收起來，主畫面再換稿）。
+    var onGuide: (() -> Void)?
+
     /// 想關掉分段錄影，等使用者確認已錄的段落先收起來。
     @State private var wantedSegmented: Bool?
     /// 成就卡上點的那張貼紙，蓋上來看詳情。
@@ -69,6 +72,7 @@ struct SettingsView: View {
         Form {
             achievementSection
             passSection
+            lessonSection
             homeSection
             guideSection
             promptSection
@@ -153,6 +157,23 @@ struct SettingsView: View {
             }
         } header: {
             Text("後製")
+        }
+    }
+
+    /// 練習稿刪掉了也能從這裡找回來。
+    private var lessonSection: some View {
+        Section {
+            Button {
+                onGuide?()
+                dismiss()
+            } label: {
+                Label("再看一次教學", systemImage: "doc.text")
+                    .foregroundStyle(.white)
+            }
+        } header: {
+            Text("教學")
+        } footer: {
+            Text("按了會回到主畫面，換成〈\(GuideScript.title)〉那篇稿。你自己的稿子都還在。")
         }
     }
 

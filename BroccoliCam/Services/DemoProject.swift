@@ -142,12 +142,29 @@ enum DemoProject {
         store.save(manifest)
     }
 
-    /// 補錄畫面的示範（-debugDemoProject patch）：整篇使用說明都漏講，字最多的情形。
+    /// 補錄畫面用的長稿（第一版的使用說明，約 340 字）。使用說明後來縮短了，這裡留著長的才測得到字最多的情形。
+    private static let longScript = """
+    先按下面那顆紅色的鍵，倒數完照著這篇唸出來。
+
+    你一開口，字就跟著你的聲音往下走。你唸多快，字就走多快。中間停下來喝口水，字會停在原地等你。字沒有跟上的話，按一下字下面那顆波形圖案的鍵。
+
+    唸錯了不用重來，同一句再唸一次就好，講壞的那次之後可以剪掉。
+
+    等一下唸完，再按一次紅色的鍵。花椰菜相機會把你剛剛講的聽過一遍，漏講的句子和講錯的數字都會列給你看，漏掉的可以當場補錄。
+
+    然後按「一鍵整理」，停頓和重講的地方會剪掉，聲音也會順便修好。想上字幕就按「字幕」。都弄好了，按「匯出到照片」。
+
+    之後要錄自己的內容，按左下角的「腳本」，把稿子貼進去。不想照稿唸，「模式」裡可以改成只看提綱，還可以請一位聆聽者在鏡頭旁邊聽你講。做到一半的影片在「素材」，匯出的在照片裡。
+
+    這篇到這裡。現在按紅色的鍵停下來，看看剛剛錄的這一段。
+    """
+
+    /// 補錄畫面的示範（-debugDemoProject patch）：整篇長稿都漏講，字最多的情形。
     static var longPatch: PatchTarget {
         PatchTarget(projectID: UUID(), lineIDs: [],
-                    sentence: GuideScript.body.replacingOccurrences(of: "\n", with: ""),
-                    lines: GuideScript.body.components(separatedBy: "\n").filter { !$0.isEmpty },
-                    prompt: GuideScript.body,
+                    sentence: longScript.replacingOccurrences(of: "\n", with: ""),
+                    lines: longScript.components(separatedBy: "\n").filter { !$0.isEmpty },
+                    prompt: longScript,
                     before: "先按下面那顆紅色的鍵", after: nil,
                     match: .standard(mirrored: false, look: LookParams(), lookEnabled: false, stabilization: .off),
                     reference: nil, referenceFace: nil)

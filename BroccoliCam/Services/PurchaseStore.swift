@@ -47,16 +47,36 @@ final class PurchaseStore: ObservableObject {
         book.isLoaded ? PassText.finishNote(ledger) : nil
     }
 
-    /// 這個專案的後製成品能不能帶出去。沒有專案給 nil。
-    func allows(_ project: UUID?) -> Bool {
-        let answer: Bool = book.allows(project)
+    /// 完成頁用的：練習那支寫「不算在免費的 3 支裡」，其他照剩幾支寫。
+    func finishNote(for project: CaptionProject?, script: String) -> String? {
+        let practice: Bool = Self.isPractice(project, script: script)
+        guard book.isLoaded, ledger.isFreePractice(project?.id, practice: practice) else { return finishNote }
+        return PassText.practiceNote
+    }
+
+    /// 照練習稿錄的。有專案看專案記的稿子（補錄過的看補錄前的片段），還沒有專案看影片帶來的稿子。
+    private static func isPractice(_ project: CaptionProject?, script: String = "") -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "debugPractice") { return true }
+        #endif
+        return GuideScript.isPractice(project.map { $0.matchClips.map(\.script).joined(separator: "\n") } ?? script)
+    }
+
+    /// 這支影片的後製成品能不能帶出去。還沒有專案就給 nil 和影片的稿子。
+    func allows(_ project: CaptionProject?, script: String) -> Bool {
+        allows(project?.id, practice: Self.isPractice(project, script: script))
+    }
+
+    /// 只認編號。拿得到專案的用上面那個，練習那支才認得出來。
+    func allows(_ project: UUID?, practice: Bool = false) -> Bool {
+        let answer: Bool = book.allows(project, practice: practice)
         publish()
         return answer
     }
 
     /// 帶出去成功了，記一支。記過的、買過的不會多扣。
     func count(_ project: CaptionProject) {
-        book.count(PassEntry(project))
+        book.count(PassEntry(project), practice: Self.isPractice(project))
         publish()
     }
 
@@ -268,6 +288,7 @@ final class PurchaseStore: ObservableObject {
 /// 測試用，只編進 Debug 的模擬器版，Release 和真機版沒有這段。
 /// 示範模式、跑測試時，額度放在記憶體（每次打開都從頭算，測試不會互相影響），也不連 App Store。
 /// - `-debugPass`：fresh（預設，一支都沒用）、one、last（剩一支）、usedUp、usedUpNoCuts、owned
+/// - `-debugPractice YES`：把這支當成照練習稿錄的
 /// - `-debugPurchase`：按買斷的結果。success（預設）、pending、cancelled、failed、unclear、noProduct（抓不到商品）
 struct PassDemo {
     let ledger: PassLedger
