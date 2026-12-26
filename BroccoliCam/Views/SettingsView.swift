@@ -68,6 +68,7 @@ struct SettingsView: View {
         // 「成品另存一份」和字幕專案在素材頁；字幕樣式在校對頁。
         Form {
             achievementSection
+            passSection
             homeSection
             guideSection
             promptSection
@@ -136,6 +137,19 @@ struct SettingsView: View {
                     .foregroundStyle(AchievementPalette.cream)
             }
             .listRowBackground(AchievementPalette.summaryBottom)
+        }
+    }
+
+    /// 後製全開：還能免費匯出幾支、買斷、恢復購買，都在內頁。
+    private var passSection: some View {
+        Section {
+            NavigationLink {
+                PassView()
+            } label: {
+                PassRow()
+            }
+        } header: {
+            Text("後製")
         }
     }
 

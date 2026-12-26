@@ -21,6 +21,19 @@ struct MaterialsView: View {
     /// 正在編輯的專案，用完成頁打開：剪輯、聲音、字幕、匯出都在那裡。
     @State private var editing: RecordedVideo?
     @State private var pendingDelete: MaterialsTile?
+    /// 正在開的分享選單。
+    @State private var sharing: ExportFile?
+    /// 付費頁開著，為了分享哪一支跳出來的。
+    @State private var paywall: MaterialsTile?
+    /// 付費頁關掉之後要接著做的事。直接關掉是 nil。
+    @State private var afterPaywall: AfterPaywall?
+    /// 從付費頁存的原片存好了。
+    @State private var originalSaved = false
+
+    enum AfterPaywall {
+        case share(MaterialsTile)
+        case original(MaterialsTile)
+    }
 
     private let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 3), count: 3)
 
@@ -36,7 +49,7 @@ struct MaterialsView: View {
     }
 
     private var dialogs: some View {
-        page
+        shares
             .sheet(item: $playing) { item in
                 MaterialsPlayer(url: item.url)
             }
@@ -53,6 +66,20 @@ struct MaterialsView: View {
                 Button("好") {}
             } message: {
                 Text(library.problem ?? "")
+            }
+    }
+
+    private var shares: some View {
+        page
+            .sheet(item: $sharing) { file in
+                ShareSheet(items: [file.url])
+            }
+            .sheet(item: $paywall, onDismiss: paywallClosed) { tile in
+                PaywallView(onUnlocked: { afterPaywall = .share(tile) },
+                            onOriginal: { afterPaywall = .original(tile) })
+            }
+            .alert(PassText.originalSaved, isPresented: $originalSaved) {
+                Button("好") {}
             }
     }
 
@@ -444,16 +471,47 @@ struct MaterialsView: View {
             tile: tile,
             spec: library.meta[tile.id]?.spec,
             isFavorite: library.isFavorite(tile),
-            shareURL: share?.url,
+            canShare: share != nil,
             shareTitle: (share?.original ?? false) ? "分享原片" : "分享",
             loadThumbnail: { await library.thumbnail(for: tile) },
             onOpen: { open(tile) },
+            onShare: { self.share(tile) },
             onFavorite: { library.toggleFavorite(tile) },
             onDelete: { pendingDelete = tile }
         )
     }
 
     // MARK: - 動作
+
+    /// 分享。專案裡燒好的影片是後製成品，先問額度，按了就記一支；原片和另存過的成品不問。
+    private func share(_ tile: MaterialsTile) {
+        guard let target = library.shareTarget(tile) else { return }
+        if let project = library.burnedProject(tile) {
+            guard PurchaseStore.shared.allows(project.id) else {
+                paywall = tile
+                return
+            }
+            PurchaseStore.shared.count(project)
+        }
+        sharing = ExportFile(url: target.url)
+    }
+
+    private func paywallClosed() {
+        guard let next = afterPaywall else { return }
+        afterPaywall = nil
+        switch next {
+        case .share(let tile):
+            share(tile)
+        case .original(let tile):
+            guard let project = library.burnedProject(tile) else { return }
+            Task {
+                switch await CaptionEditorModel.exportOriginal(project) {
+                case .success: originalSaved = true
+                case .failure(let error): library.problem = error.localizedDescription
+                }
+            }
+        }
+    }
 
     private func open(_ tile: MaterialsTile) {
         switch tile.kind {
@@ -517,10 +575,11 @@ private struct MaterialsTileView: View {
     let tile: MaterialsTile
     let spec: String?
     let isFavorite: Bool
-    let shareURL: URL?
+    let canShare: Bool
     let shareTitle: String
     let loadThumbnail: () async -> UIImage?
     let onOpen: () -> Void
+    let onShare: () -> Void
     let onFavorite: () -> Void
     let onDelete: () -> Void
 
@@ -552,8 +611,8 @@ private struct MaterialsTileView: View {
         .accessibilityLabel(spokenLabel)
         .overlay(alignment: .bottomLeading) { heartButton }
         .contextMenu {
-            if let shareURL {
-                ShareLink(item: shareURL) {
+            if canShare {
+                Button(action: onShare) {
                     Label(shareTitle, systemImage: "square.and.arrow.up")
                 }
             }

@@ -1191,8 +1191,14 @@ final class CaptionEditorModel: ObservableObject {
             MainActor.assumeIsolated {
                 // 結果寫在底列的輸出狀態列和燒好畫面上，不再只閃一下。
                 self.burnPhoto = PhotoStep(result)
+                if self.burnPhoto == .saved { self.countPass() }
             }
         }
+    }
+
+    /// 後製成品帶出去了（字幕版存進照片、分享、存到「檔案」，或分享字幕檔），記一支額度。記過的不會多扣。
+    func countPass() {
+        PurchaseStore.shared.count(project)
     }
 
     /// 原片存到照片。多段的在這裡接起來，接好的只放暫存。
@@ -1213,7 +1219,8 @@ final class CaptionEditorModel: ObservableObject {
         if burnPhoto == .denied { burnPhoto = .idle }
     }
 
-    private static func exportOriginal(_ project: CaptionProject) async -> Result<Void, Error> {
+    /// 素材頁的付費頁按「這次先存原片」也走這裡。
+    static func exportOriginal(_ project: CaptionProject) async -> Result<Void, Error> {
         let clips = CaptionBridge.stitchClips(project)
         guard let first = clips.first else { return .failure(CaptionStoreError.videoMissing) }
         if clips.count == 1, first.start == nil, first.end == nil {

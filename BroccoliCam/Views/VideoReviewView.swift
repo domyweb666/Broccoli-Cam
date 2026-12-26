@@ -101,6 +101,30 @@ struct VideoReviewView: View {
     @State private var isCheckClosed = false
     /// 正在補錄的那一處或幾處（補錄畫面）。
     @State private var patchJob: PatchJob?
+    /// 免費額度和買了沒。
+    @ObservedObject private var pass = PurchaseStore.shared
+    /// 付費頁開著，記著是為了做哪一件事跳出來的。
+    @State private var paywall: PassRequest?
+    /// 付費頁關掉之後要接著做的事。直接關掉是 nil。
+    @State private var afterPaywall: AfterPaywall?
+    /// 從付費頁按了「這次先存原片」：結果用畫面中間那句話說，捲到哪裡都看得到。
+    @State private var tellsOriginal = false
+
+    /// 要把後製成品帶出去的動作。
+    private enum PassAction {
+        case export(captions: Bool)
+        case subtitles
+    }
+
+    private struct PassRequest: Identifiable {
+        let id = UUID()
+        let action: PassAction
+    }
+
+    private enum AfterPaywall {
+        case unlocked(PassAction)
+        case original
+    }
 
     /// 存到「檔案」。和存到照片分開算：存到檔案不算「已儲存」，各段照樣留著。
     private enum ExportState: Equatable {
@@ -128,6 +152,14 @@ struct VideoReviewView: View {
         covers
             .sheet(item: $sharedSubtitle) { file in
                 ShareSheet(items: [file.url])
+                    .onAppear {
+                        // 字幕檔：分享選單打開了才算帶出去。
+                        if let project = file.project { pass.count(project) }
+                    }
+            }
+            .sheet(item: $paywall, onDismiss: paywallClosed) { request in
+                PaywallView(onUnlocked: { afterPaywall = .unlocked(request.action) },
+                            onOriginal: { afterPaywall = .original })
             }
             .sheet(item: $exportFile, onDismiss: exportClosed) { file in
                 FileExportPicker(url: file.url) { done in
@@ -342,6 +374,12 @@ struct VideoReviewView: View {
     private var exportArea: some View {
         VStack(spacing: 6) {
             primaryButton
+            if let note = pass.finishNote {
+                Text(note)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .multilineTextAlignment(.center)
+            }
             Text(primaryNote)
                 .font(.caption)
                 .foregroundStyle(CutLook.text60)
@@ -679,7 +717,8 @@ struct VideoReviewView: View {
         let opened = openedProject
         Task { @MainActor in
             // 素材頁打開的就是使用者的專案本身，空的也不收。
-            if let opened, video.projectID == nil, FileManager.default.fileExists(atPath: video.url.path) {
+            // 算過額度的也不收：收掉再建一份會換編號，同一支影片就多扣一次。
+            if let opened, video.projectID == nil, !pass.ledger.contains(opened), FileManager.default.fileExists(atPath: video.url.path) {
                 await CaptionStore.shared.discardIfEmpty(opened)
             }
             await finish.refresh()
@@ -714,9 +753,14 @@ struct VideoReviewView: View {
     }
 
     /// 打開匯出頁。什麼加工都沒有的話，成品就是原片，匯出頁直接存原片、不重壓。
-    private func beginExport(captions: Bool) {
-        guard exportTicket == nil else { return }
+    /// 有加工的先問額度，用完了跳付費頁，不要讓人等算完才知道。
+    private func beginExport(captions: Bool, justBought: Bool = false) {
+        guard exportTicket == nil, paywall == nil else { return }
         finish.pause()
+        if ExportPlan.hasWork(finish.project, captions: captions), !pass.allows(finish.project?.id) {
+            paywall = PassRequest(action: .export(captions: captions))
+            return
+        }
         // 完成頁還在算的聲音先停：匯出會自己算（算好存回專案，回來就不用再算）。
         finish.sound.cancel()
         let project = finish.project
@@ -733,7 +777,27 @@ struct VideoReviewView: View {
                                           resolution: resolution, isPlain: plain,
                                           originalSaved: saveState == .saved, script: video.script,
                                           makeOriginal: joiner,
-                                          isFromMaterials: isFromMaterials)
+                                          isFromMaterials: isFromMaterials, justBought: justBought)
+    }
+
+    /// 付費頁關掉了：買好就接著做原本要做的，選了存原片就直接存。
+    private func paywallClosed() {
+        guard let next = afterPaywall else { return }
+        afterPaywall = nil
+        switch next {
+        case .unlocked(.export(let captions)):
+            beginExport(captions: captions, justBought: true)
+        case .unlocked(.subtitles):
+            finish.show(PassText.boughtTitle)
+            makeSubtitles()
+        case .original:
+            if saveState == .saved {
+                finish.show(PassText.originalSaved)
+            } else if saveState != .saving {
+                tellsOriginal = true
+                save()
+            }
+        }
     }
 
     private func exportPageClosed() {
@@ -900,19 +964,40 @@ struct VideoReviewView: View {
     }
 
     private func makeSubtitles() {
+        guard subtitleState != .working, paywall == nil else { return }
         subtitleState = .working
         finish.pause()
-        checker.hold(.subtitles, true)
+        let video = self.video
+        let sources = self.sources
+        let style = settings.captionStyle
         let url = video.url
         let script = video.script
         let whole: [CaptionSource] = heard(video.wholeSource)
         let parts: [CaptionSource] = video.parts.isEmpty ? [] : heard(video.captionSources)
         let maxChars = Int(settings.subtitleMaxChars)
         Task { @MainActor in
+            // 剛打開就按的話專案可能還沒讀到。
+            if finish.project == nil { await finish.refresh() }
+            let project: CaptionProject? = finish.project
+            // 字幕檔也算後製，先問額度再開始聽。
+            guard pass.allows(project?.id) else {
+                subtitleState = .idle
+                paywall = PassRequest(action: .subtitles)
+                return
+            }
+            checker.hold(.subtitles, true)
+            /// 為了記額度才建的專案。字幕檔沒做成就收掉。
+            var made: UUID?
             do {
-                // 剛打開就按的話專案可能還沒讀到。
-                if finish.project == nil { await finish.refresh() }
-                let project: CaptionProject? = finish.project
+                let counted: CaptionProject
+                if let project {
+                    counted = project
+                } else {
+                    // 沒有專案的，先替這支影片建一個，額度才有編號可以記。
+                    counted = try await FinishModel.project(for: video, sources: sources.parts, whole: sources.whole,
+                                                            style: style)
+                    made = counted.id
+                }
                 let result: SubtitleMaker.Result
                 let note: String
                 if let project, SubtitleMaker.canUse(project) {
@@ -933,7 +1018,7 @@ struct VideoReviewView: View {
                     // 剪過、補錄過的，檔案的時間跟成品走，拿去配原片會對不上。
                     let shifted: Bool = project.map { ExportPlan.hasCuts($0) || ExportPlan.hasPatch($0) } ?? false
                     subtitleState = .done(note + (shifted ? "時間照剪好的影片，請配匯出的成品用，配原片會對不上。" : ""))
-                    let file = SharedFile(url: result.url)
+                    let file = SharedFile(url: result.url, project: counted)
                     // 播放視窗或存檔視窗開著，分享選單跳不出來。
                     if playback == nil, exportFile == nil {
                         sharedSubtitle = file
@@ -942,6 +1027,7 @@ struct VideoReviewView: View {
                     }
                 }
             } catch {
+                if let made, !pass.ledger.contains(made) { await CaptionStore.shared.discardIfEmpty(made) }
                 await MainActor.run {
                     checker.hold(.subtitles, false)
                     subtitleState = .failed(error.localizedDescription)
@@ -1029,6 +1115,7 @@ struct VideoReviewView: View {
                 saveOriginal(at: joined)
             } catch {
                 saveState = .failed(error.localizedDescription)
+                tellOriginal(error.localizedDescription)
                 camera.log("原片接不起來：\(error.localizedDescription)")
             }
         }
@@ -1039,13 +1126,22 @@ struct VideoReviewView: View {
             switch result {
             case .success:
                 saveState = .saved
+                tellOriginal(PassText.originalSaved)
                 onSaved()
                 camera.log("已儲存到照片圖庫")
             case .failure(let error):
                 saveState = .failed(error.localizedDescription)
+                tellOriginal(error.localizedDescription)
                 camera.log("儲存失敗：\(error.localizedDescription)")
             }
         }
+    }
+
+    /// 從付費頁按存原片的，存好或沒存成都說一聲。平常按「只存原片」照舊，看那顆鍵就知道。
+    private func tellOriginal(_ words: String) {
+        guard tellsOriginal else { return }
+        tellsOriginal = false
+        finish.show(words)
     }
 
     private func close() {
@@ -1058,6 +1154,8 @@ struct VideoReviewView: View {
 private struct SharedFile: Identifiable {
     let id = UUID()
     let url: URL
+    /// 字幕檔是哪個專案的，分享時記額度用。
+    var project: CaptionProject?
 }
 
 /// 系統分享選單。
