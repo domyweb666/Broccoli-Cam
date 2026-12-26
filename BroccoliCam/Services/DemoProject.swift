@@ -12,7 +12,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、patches、misses、resume、updateNotice、support。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、patches、misses、resume、updateNotice、support、paywall、pass。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -558,6 +558,7 @@ private final class CreatorFrames {
 /// achievements 先記幾次錄影、剪一剪、字幕、一鍵整理、補錄、匯出再開成就頁（6 張貼紙），
 /// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
 /// patch 直接開補錄畫面（整篇漏講的長稿），patches 是一次補三處（-debugPatchCount 改處數），misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
+/// paywall 直接打開付費頁，pass 打開設定裡的「後製全開」內頁；額度和買斷的結果用 -debugPass、-debugPurchase 指定（見 PassDemo）。
 /// updateNotice 是更新提示在首頁的樣子（UpdateNoticeDemoView），App Store 的回應是假的，不連網。
 struct DemoProjectView: View {
     let mode: String
@@ -583,6 +584,10 @@ struct DemoProjectView: View {
                 UpdateNoticeDemoView()
             } else if mode == "support" {
                 SupportChatDemoView()
+            } else if mode == "paywall" {
+                PaywallDemoView()
+            } else if mode == "pass" {
+                NavigationStack { PassView() }
             } else if mode == "patch" {
                 PatchRecorderView(targets: [longPatch]) { _ in }
             } else if mode == "patches" {
@@ -632,7 +637,7 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard mode != "home", !["patch", "patches", "misses", "updateNotice", "support"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
+            guard mode != "home", !["patch", "patches", "misses", "updateNotice", "support", "paywall", "pass"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
             do {
                 if mode == "materials" {
                     let made = try await DemoProject.makeFinish()
@@ -662,6 +667,26 @@ struct DemoProjectView: View {
             } catch {
                 problem = error.localizedDescription
             }
+        }
+    }
+}
+
+/// 付費頁的示範：一打開就跳付費頁，關掉之後寫出接著要做哪一件事。
+private struct PaywallDemoView: View {
+    @State private var isShown = true
+    @State private var next = "直接關掉"
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text(isShown ? "付費頁開著" : "接著做：\(next)")
+                .foregroundStyle(.white)
+            Button("打開付費頁") {
+                next = "直接關掉"
+                isShown = true
+            }
+        }
+        .sheet(isPresented: $isShown) {
+            PaywallView(onUnlocked: { next = "匯出" }, onOriginal: { next = "存原片" })
         }
     }
 }

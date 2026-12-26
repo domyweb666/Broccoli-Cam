@@ -925,7 +925,7 @@ final class FinishModel: ObservableObject {
         sound.cancel()
     }
 
-    private func show(_ text: String) {
+    func show(_ text: String) {
         note = text
         noteTask?.cancel()
         noteTask = Task { [weak self] in

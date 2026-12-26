@@ -15,6 +15,8 @@ struct BroccoliCamApp: App {
         let library = ScriptLibrary(settings: settings)
         _settings = StateObject(wrappedValue: settings)
         _library = StateObject(wrappedValue: library)
+        // 家長同意、退款、別台手機買的，App 一打開就要開始聽，晚了會漏。
+        PurchaseStore.shared.start()
     }
 
     var body: some Scene {
@@ -73,6 +75,9 @@ struct RootView: View {
                 // 問一次支援對話有沒有新回覆（還沒送過訊息就不連網）
                 Task {
                     await SupportChatSetup.refreshUnread()
+                }
+                Task {
+                    await PurchaseStore.shared.refreshIfNeeded()
                 }
             } else {
                 // 從背景可能直接被滑掉，一離開前景就把腳本寫進檔案。

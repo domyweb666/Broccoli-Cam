@@ -114,6 +114,7 @@ final class MaterialsLibrary: ObservableObject {
     }
 
     /// 長按選單「分享」要給的檔：成品就是那支；專案給燒好的影片，還沒燒的給原片（original 是 true）。
+    /// 另存的成品是匯出成功才有的，額度那時就記過了；專案裡燒好的影片可能還沒帶出去過，分享前要問（burnedProject）。
     func shareTarget(_ tile: MaterialsTile) -> (url: URL, original: Bool)? {
         switch tile.kind {
         case .file(let item):
@@ -127,6 +128,12 @@ final class MaterialsLibrary: ObservableObject {
             guard let clip = project.clips.first else { return nil }
             return (CaptionStore.shared.url(clip.file, in: id), true)
         }
+    }
+
+    /// 分享的會是專案裡燒好的影片時，回那個專案，要問額度。分享原片、另存的成品是 nil。
+    func burnedProject(_ tile: MaterialsTile) -> CaptionProject? {
+        guard case .project(let id) = tile.kind, let target = shareTarget(tile), !target.original else { return nil }
+        return entries[id]?.project
     }
 
     // MARK: - 縮圖、規格
