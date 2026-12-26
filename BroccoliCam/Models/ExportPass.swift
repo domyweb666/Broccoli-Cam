@@ -66,10 +66,13 @@ struct PassLedger: Codable, Equatable {
 
     private(set) var entries: [PassEntry]
     var standing: PassStanding
+    /// 照練習稿錄的第一支，不算在免費支數裡。只送一次，不然掛著練習稿講別的就能一直免費匯出。舊的存檔沒有這一欄，讀進來是 nil。
+    private(set) var practice: UUID?
 
-    init(entries: [PassEntry] = [], standing: PassStanding = .unknown) {
+    init(entries: [PassEntry] = [], standing: PassStanding = .unknown, practice: UUID? = nil) {
         self.entries = Array(entries.prefix(Self.freeCount))
         self.standing = standing
+        self.practice = practice
     }
 
     var isOwned: Bool { standing == .owned }
@@ -79,12 +82,22 @@ struct PassLedger: Codable, Equatable {
     /// 這支算過了。
     func contains(_ project: UUID?) -> Bool {
         guard let project else { return false }
-        return entries.contains { $0.project == project }
+        return project == practice || entries.contains { $0.project == project }
+    }
+
+    /// 這支匯出時當練習、不扣：照練習稿錄的，而且練習還沒用掉，或用掉的就是這支。買過的不用管這件事。
+    /// 已經扣過一支的不會退回來。
+    func isFreePractice(_ project: UUID?, practice isPractice: Bool) -> Bool {
+        guard isPractice, !isOwned else { return false }
+        guard let project else { return practice == nil }
+        if project == practice { return true }
+        return practice == nil && !entries.contains { $0.project == project }
     }
 
     /// 這支後製成品能不能帶出去。project 是 nil 表示還沒有專案（還沒算過的新影片）。
-    func allows(_ project: UUID?) -> Bool {
-        isOwned || contains(project) || left > 0 || standing == .unknown
+    /// practice：是照練習稿錄的。
+    func allows(_ project: UUID?, practice: Bool = false) -> Bool {
+        isFreePractice(project, practice: practice) || isOwned || contains(project) || left > 0 || standing == .unknown
     }
 
     /// 現在帶出去會不會多扣一支。
@@ -93,8 +106,10 @@ struct PassLedger: Codable, Equatable {
     }
 
     /// 帶出去成功了，記一支。算過的不多扣，只把剪掉的數字換成最新的；買過的、額度滿了的不記。
-    mutating func count(_ entry: PassEntry) {
-        if let index = entries.firstIndex(where: { $0.project == entry.project }) {
+    mutating func count(_ entry: PassEntry, practice isPractice: Bool = false) {
+        if isFreePractice(entry.project, practice: isPractice) {
+            practice = entry.project
+        } else if let index = entries.firstIndex(where: { $0.project == entry.project }) {
             entries[index] = entry
         } else if wouldCount(entry.project) {
             entries.append(entry)
@@ -105,6 +120,7 @@ struct PassLedger: Codable, Equatable {
     func merged(with pending: PassLedger) -> PassLedger {
         var result: PassLedger = self
         if pending.standing != .unknown { result.standing = pending.standing }
+        if result.practice == nil { result.practice = pending.practice }
         for entry in pending.entries {
             if let index = result.entries.firstIndex(where: { $0.project == entry.project }) {
                 result.entries[index] = entry
@@ -191,6 +207,9 @@ enum PassText {
         guard !ledger.isOwned, ledger.left > 0 else { return nil }
         return "做好的影片還可以免費匯出 \(ledger.left) 支"
     }
+
+    /// 練習那支，完成頁匯出鍵下面寫這句。
+    static let practiceNote = "這支是練習，不算在免費的 \(PassLedger.freeCount) 支裡"
 
     /// 設定頁那一列右邊的字，也是內頁狀態卡的標題。
     static func status(_ ledger: PassLedger) -> String {
