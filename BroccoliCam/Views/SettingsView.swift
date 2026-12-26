@@ -79,7 +79,7 @@ struct SettingsView: View {
             supportSection
             updateSection
             advancedSection
-            // 測試開關放最下面，只有 Debug 和 TestFlight 看得到
+            // 測試開關放最下面
             // 審查員跑的也是測試環境，會看到這一區，所以只留在 Debug。
             #if DEBUG
             UpdateNoticeTestSection(center: UpdateNoticeSetup.center)
