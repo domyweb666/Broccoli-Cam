@@ -36,8 +36,8 @@ final class PurchaseStoreKitTests: XCTestCase {
         XCTAssertFalse(store.allows(UUID()))
 
         let bought = expectation(description: "買完")
-        let buying = Task { () -> PassOutcome in
-            let result: PassOutcome = await store.buy()
+        let buying = Task { () -> PassOutcome? in
+            let result: PassOutcome? = await store.buy()
             bought.fulfill()
             return result
         }
@@ -45,7 +45,7 @@ final class PurchaseStoreKitTests: XCTestCase {
             XCTFail("按了買斷一直沒有結果")
             return
         }
-        let outcome: PassOutcome = await buying.value
+        let outcome: PassOutcome? = await buying.value
         XCTAssertEqual(outcome, .bought)
         XCTAssertTrue(store.allows(UUID()), "買了就放行")
 

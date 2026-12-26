@@ -114,31 +114,27 @@ final class PurchaseStore: ObservableObject {
     }
 
     /// reached：確定連得到 Apple。連不到時查不到交易，不代表沒買過，維持上次的結果。
-    private func check(reached: Bool) async {
+    @discardableResult
+    private func check(reached: Bool) async -> PassEvidence {
         let mark: Int = ownedMarks
-        switch await Self.evidence() {
-        case .owned:
-            confirm(.owned)
-        case .refunded:
-            if mark == ownedMarks { confirm(.notOwned) }
-        case .nothing:
-            if reached, mark == ownedMarks { confirm(.notOwned) }
+        let evidence: PassEvidence = await Self.evidence()
+        if let next = evidence.standing(from: ledger.standing, reached: reached),
+           next == .owned || mark == ownedMarks {
+            confirm(next)
         }
+        return evidence
     }
 
-    private enum Evidence {
-        case owned, refunded, nothing
-    }
-
-    /// 只看驗證過的交易。
-    private static func evidence() async -> Evidence {
+    /// 只有驗證過的交易才算買過或退款。
+    private static func evidence() async -> PassEvidence {
         for await result in StoreKit.Transaction.currentEntitlements {
             guard case .verified(let transaction) = result, transaction.productID == productID,
                   transaction.revocationDate == nil else { continue }
             return .owned
         }
         let latest: VerificationResult<StoreKit.Transaction>? = await StoreKit.Transaction.latest(for: productID)
-        guard let latest, case .verified(let transaction) = latest else { return .nothing }
+        guard let latest else { return .nothing }
+        guard case .verified(let transaction) = latest else { return .unverified }
         return transaction.revocationDate == nil ? .owned : .refunded
     }
 
@@ -149,13 +145,17 @@ final class PurchaseStore: ObservableObject {
             if transaction.revocationDate == nil {
                 confirm(.owned)
             } else {
-                await check(reached: true)
+                // Apple 明講這筆退款了。沒有別筆有效的，就收回。
+                let mark: Int = ownedMarks
+                let evidence: PassEvidence = await Self.evidence()
+                if evidence != .owned, mark == ownedMarks { confirm(.notOwned) }
             }
         }
         await transaction.finish()
     }
 
-    /// 拿商品和價格。回傳連不連得到 Apple。
+    /// 拿商品和價格。回傳是不是真的問到了。
+    /// 清單是空的（商品還沒過審、設定錯）不算問到：這時候說沒買過，會把人擋住又買不到。
     @discardableResult
     private func loadProduct() async -> Bool {
         if product == nil { shelf = .loading }
@@ -167,7 +167,7 @@ final class PurchaseStore: ObservableObject {
             } else if product == nil {
                 shelf = .missing
             }
-            return true
+            return !found.isEmpty
         } catch {
             if product == nil { shelf = .missing }
             return false
@@ -176,8 +176,9 @@ final class PurchaseStore: ObservableObject {
 
     // MARK: - 買
 
-    func buy() async -> PassOutcome {
-        guard !isBuying else { return .unclear }
+    /// 正在買的時候又按了一次，回 nil，畫面不用動。
+    func buy() async -> PassOutcome? {
+        guard !isBuying else { return nil }
         isBuying = true
         defer { isBuying = false }
         #if DEBUG && targetEnvironment(simulator)
@@ -213,7 +214,9 @@ final class PurchaseStore: ObservableObject {
         guard let known = error as? StoreKitError else { return .unclear }
         switch known {
         case .userCancelled: return .cancelled
-        case .networkError, .notAvailableInStorefront: return .failed
+        case .notAvailableInStorefront: return .failed
+        // 斷網可能斷在付款送出之後，不能說沒扣到錢。
+        case .networkError: return .unclear
         default: return .unclear
         }
     }
@@ -232,8 +235,9 @@ final class PurchaseStore: ObservableObject {
         #endif
         do {
             try await AppStore.sync()
-            await check(reached: true)
-            return isOwned ? .found : .nothing
+            let evidence: PassEvidence = await check(reached: true)
+            if isOwned { return .found }
+            return evidence == .unverified ? .failed : .nothing
         } catch {
             await check(reached: false)
             if isOwned { return .found }

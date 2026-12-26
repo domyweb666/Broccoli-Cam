@@ -121,7 +121,7 @@ struct PaywallView: View {
 
     private func buy() {
         Task {
-            let result: PassOutcome = await store.buy()
+            guard let result = await store.buy() else { return }
             if result == .bought {
                 close(onUnlocked)
             } else {
@@ -244,7 +244,7 @@ struct PassView: View {
 
     private func buy() {
         Task {
-            let result: PassOutcome = await store.buy()
+            guard let result = await store.buy() else { return }
             outcome = result
             PassVoice.say(result, inPaywall: false)
         }

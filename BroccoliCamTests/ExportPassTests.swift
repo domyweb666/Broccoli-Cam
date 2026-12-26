@@ -179,11 +179,49 @@ final class ExportPassTests: XCTestCase {
         XCTAssertEqual(store.finishNote, "做好的影片還可以免費匯出 2 支")
     }
 
+    // MARK: - 跟 Apple 查到的結果
+
+    func testOwnerIsOnlyRevokedByRefund() {
+        for reached in [true, false] {
+            XCTAssertNil(PassEvidence.nothing.standing(from: .owned, reached: reached), "查不到紀錄，不能把買過的人改成沒買")
+            XCTAssertNil(PassEvidence.unverified.standing(from: .owned, reached: reached))
+            XCTAssertEqual(PassEvidence.refunded.standing(from: .owned, reached: reached), .notOwned)
+        }
+    }
+
+    func testNewUserIsNotOwnedOnlyWhenAppleAnswered() {
+        XCTAssertNil(PassEvidence.nothing.standing(from: .unknown, reached: false), "沒連到 Apple，不知道")
+        XCTAssertEqual(PassEvidence.nothing.standing(from: .unknown, reached: true), .notOwned)
+        XCTAssertNil(PassEvidence.unverified.standing(from: .unknown, reached: true), "驗證沒過，不能說沒買過")
+        XCTAssertEqual(PassEvidence.owned.standing(from: .notOwned, reached: false), .owned)
+    }
+
+    // MARK: - 原片
+
+    /// 補錄過的專案存原片，不能帶出補錄好的成品。
+    func testOriginalOfPatchedProjectLeavesPatchOut() {
+        var project = CaptionProject(isLandscape: false, duration: 12, clips: [
+            CaptionClip(file: "a.mov", start: nil, end: 2.5, script: ""),
+            CaptionClip(file: "patch-1.mov", start: nil, end: nil, script: ""),
+            CaptionClip(file: "a.mov", start: 2.5, end: nil, script: "")
+        ])
+        project.originClips = [CaptionClip(file: "a.mov", start: nil, end: nil, script: "")]
+        let original = CaptionBridge.originalClips(project)
+        XCTAssertEqual(original.map(\.url.lastPathComponent), ["a.mov"])
+        XCTAssertNil(original.first?.start)
+        XCTAssertNil(original.first?.end)
+        XCTAssertEqual(CaptionBridge.stitchClips(project).count, 3, "剪輯和字幕照樣用補錄好的")
+
+        project.originClips = nil
+        XCTAssertEqual(CaptionBridge.originalClips(project).count, 3, "沒補錄過的就是現在的片段")
+    }
+
     // MARK: - StoreKit 的錯
 
     func testErrorsBecomeOutcomes() {
         XCTAssertEqual(PurchaseStore.outcome(of: StoreKitError.userCancelled), .cancelled)
-        XCTAssertEqual(PurchaseStore.outcome(of: StoreKitError.networkError(URLError(.notConnectedToInternet))), .failed)
+        XCTAssertEqual(PurchaseStore.outcome(of: StoreKitError.networkError(URLError(.notConnectedToInternet))), .unclear,
+                       "可能斷在付款送出之後")
         XCTAssertEqual(PurchaseStore.outcome(of: Product.PurchaseError.productUnavailable), .failed)
         XCTAssertEqual(PurchaseStore.outcome(of: StoreKitError.unknown), .unclear, "不確定就不能說沒扣錢")
         XCTAssertEqual(PurchaseStore.outcome(of: CocoaError(.fileNoSuchFile)), .unclear)

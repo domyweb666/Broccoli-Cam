@@ -1221,7 +1221,7 @@ final class CaptionEditorModel: ObservableObject {
 
     /// 素材頁的付費頁按「這次先存原片」也走這裡。
     static func exportOriginal(_ project: CaptionProject) async -> Result<Void, Error> {
-        let clips = CaptionBridge.stitchClips(project)
+        let clips = CaptionBridge.originalClips(project)
         guard let first = clips.first else { return .failure(CaptionStoreError.videoMissing) }
         if clips.count == 1, first.start == nil, first.end == nil {
             return await savePhoto(first.url)

@@ -16,6 +16,29 @@ enum PassStanding: String, Codable {
     case owned
 }
 
+/// 跟 Apple 查到的購買紀錄。
+enum PassEvidence {
+    /// 有一筆驗證過、沒退款的。
+    case owned
+    /// 買過，但退款了。
+    case refunded
+    /// 有紀錄，可是驗證沒過。不能說買過，也不能說沒買過。
+    case unverified
+    /// 什麼都沒查到。
+    case nothing
+
+    /// 查完要改成什麼。nil 是維持原樣。reached：確定連得到 Apple。
+    /// 確認買過的人，只有查到退款才收回。Apple 偶爾查不到買過的紀錄，不能因為這樣把付過錢的人擋住。
+    func standing(from current: PassStanding, reached: Bool) -> PassStanding? {
+        switch self {
+        case .owned: return .owned
+        case .refunded: return .notOwned
+        case .unverified: return nil
+        case .nothing: return reached && current != .owned ? .notOwned : nil
+        }
+    }
+}
+
 /// 用掉免費額度的一支影片，照字幕專案的編號記。剪掉幾處、少幾秒給付費頁加總用。
 struct PassEntry: Codable, Equatable {
     let project: UUID
