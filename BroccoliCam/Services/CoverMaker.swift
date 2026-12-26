@@ -210,6 +210,8 @@ final class CoverModel: ObservableObject {
         /// 成品檔，拿來讀封面要多大。
         let output: URL?
         let script: String
+        /// 後製成品的封面要算額度，帶那個專案；沒加工的原片做封面是 nil，不扣、不擋。
+        var passProject: CaptionProject?
     }
 
     let request: Request
@@ -275,6 +277,11 @@ final class CoverModel: ObservableObject {
 
     func save() {
         guard let source, candidates.indices.contains(selected), saving != .saving else { return }
+        // 走到這一頁的成品都已經帶出去過（記過一支），照理不會被擋；中間退款之類的才會。
+        if let project = request.passProject, !PurchaseStore.shared.allows(project.id) {
+            saving = .failed(PassText.usedUp)
+            return
+        }
         saving = .saving
         let time: Double = candidates[selected].time
         let face: CGRect? = candidates[selected].face
@@ -297,6 +304,7 @@ final class CoverModel: ObservableObject {
         switch result {
         case .success:
             saving = .saved
+            if let project = request.passProject { PurchaseStore.shared.count(project) }
             log("封面存到照片了")
         case .failure(let error):
             if let known = error as? PhotoSaveError, case .denied = known {

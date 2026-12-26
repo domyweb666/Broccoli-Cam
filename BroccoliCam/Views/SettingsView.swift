@@ -68,6 +68,7 @@ struct SettingsView: View {
         // 「成品另存一份」和字幕專案在素材頁；字幕樣式在校對頁。
         Form {
             achievementSection
+            passSection
             homeSection
             guideSection
             promptSection
@@ -78,8 +79,11 @@ struct SettingsView: View {
             supportSection
             updateSection
             advancedSection
-            // 測試開關放最下面，只有 Debug 和 TestFlight 看得到
+            // 測試開關放最下面
+            // 審查員跑的也是測試環境，會看到這一區，所以只留在 Debug。
+            #if DEBUG
             UpdateNoticeTestSection(center: UpdateNoticeSetup.center)
+            #endif
         }
         // 開關開著時的底用奶茶色，白色圓鈕才看得清楚。表單裡的選單、滑桿照舊用主色。
         .toggleStyle(ThemedSwitchStyle())
@@ -136,6 +140,19 @@ struct SettingsView: View {
                     .foregroundStyle(AchievementPalette.cream)
             }
             .listRowBackground(AchievementPalette.summaryBottom)
+        }
+    }
+
+    /// 後製全開：還能免費匯出幾支、買斷、恢復購買，都在內頁。
+    private var passSection: some View {
+        Section {
+            NavigationLink {
+                PassView()
+            } label: {
+                PassRow()
+            }
+        } header: {
+            Text("後製")
         }
     }
 

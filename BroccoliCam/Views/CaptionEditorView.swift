@@ -26,15 +26,31 @@ struct CaptionEditorView: View {
         case share(URL)
         /// 存到「檔案」。
         case files(URL)
+        /// 免費的用完了，記著是為了做哪一件事跳出來的。
+        case paywall(PassAction)
 
         var id: String {
             switch self {
             case .srt: return "srt"
             case .share(let url): return url.path
             case .files(let url): return "files:" + url.path
+            case .paywall: return "paywall"
             }
         }
     }
+
+    /// 會把後製成品帶出去的動作，做之前都要先問額度（passed）。
+    private enum PassAction {
+        case burn, saveBurned, shareBurned, exportBurned, srt
+    }
+
+    private enum AfterPaywall {
+        case unlocked(PassAction)
+        case original
+    }
+
+    /// 付費頁關掉之後要接著做的事。直接關掉是 nil。
+    @State private var afterPaywall: AfterPaywall?
 
     @State private var panel: Panel = .none
     @State private var keyboardUp = false
@@ -69,12 +85,18 @@ struct CaptionEditorView: View {
             .sheet(item: $sheet, onDismiss: sheetClosed) { item in
                 switch item {
                 case .srt(let text):
-                    CaptionSRTView(text: text) { try model.srtFile() }
+                    CaptionSRTView(text: text, projectID: model.id, onShare: { model.countPass() },
+                                   makeFile: { try model.srtFile() })
                 case .share(let url):
                     ShareSheet(items: [url])
                 case .files(let url):
-                    FileExportPicker(url: url) { _ in }
-                        .ignoresSafeArea()
+                    FileExportPicker(url: url) { done in
+                        if done { model.countPass() }
+                    }
+                    .ignoresSafeArea()
+                case .paywall(let action):
+                    PaywallView(onUnlocked: { afterPaywall = .unlocked(action) },
+                                onOriginal: { afterPaywall = .original })
                 }
             }
     }
@@ -364,7 +386,7 @@ struct CaptionEditorView: View {
                     Button("重新燒錄", systemImage: "flame", action: burn)
                 }
                 if model.burnedURL != nil {
-                    Button("字幕版儲存到照片", systemImage: "photo") { model.saveBurnedToPhotos() }
+                    Button("字幕版儲存到照片", systemImage: "photo", action: saveBurned)
                         .disabled(model.burnPhoto == .saving || model.burnPhoto == .saved)
                     Button("分享字幕版", systemImage: "square.and.arrow.up", action: shareBurned)
                     Button("字幕版存到「檔案」", systemImage: "folder", action: exportBurned)
@@ -563,6 +585,8 @@ struct CaptionEditorView: View {
 
     private func burn() {
         hideKeyboard()
+        // 開始燒之前先問，不要讓人等完才看到付費頁。
+        guard passed(.burn) else { return }
         DispatchQueue.main.async {
             model.startBurn()
         }
@@ -680,9 +704,7 @@ struct CaptionEditorView: View {
                                    actionTitle: "前往設定", action: openSettings)
         case .failed:
             return OutputStatusRow(label: "字幕版", value: "已燒好・沒存進照片", tone: .yellow,
-                                   actionTitle: "再存一次", actionLabel: "字幕版再存一次到照片") {
-                model.saveBurnedToPhotos()
-            }
+                                   actionTitle: "再存一次", actionLabel: "字幕版再存一次到照片", action: saveBurned)
         case .idle:
             // 這次沒經手存照片（例如從字幕清單打開），不知道照片裡有沒有，只寫燒好了。
             return OutputStatusRow(label: "字幕版", value: model.project.isBurnStale ? "已燒好・之後改過字幕" : "已燒好")
@@ -768,22 +790,59 @@ struct CaptionEditorView: View {
         }
     }
 
+    /// 後製成品帶出去之前先問額度。不行就跳付費頁，回 false。
+    private func passed(_ action: PassAction) -> Bool {
+        guard !PurchaseStore.shared.allows(model.id) else { return true }
+        hideKeyboard()
+        model.pause()
+        sheet = .paywall(action)
+        return false
+    }
+
+    /// 付費頁關掉了：買好就接著做原本要做的，選了存原片就直接存。
+    private func paywallClosed() {
+        guard let next = afterPaywall else { return }
+        afterPaywall = nil
+        switch next {
+        case .unlocked(let action):
+            model.show(PassText.boughtTitle)
+            switch action {
+            case .burn: burn()
+            case .saveBurned: saveBurned()
+            case .shareBurned: shareBurned()
+            case .exportBurned: exportBurned()
+            case .srt: showSRT()
+            }
+        case .original:
+            // 存到哪一步寫在底列的輸出狀態列。
+            if model.originalPhoto == .saved { model.show(PassText.originalSaved) }
+            model.saveOriginal()
+        }
+    }
+
+    private func saveBurned() {
+        guard passed(.saveBurned) else { return }
+        model.saveBurnedToPhotos()
+    }
+
     private func showSRT() {
+        guard passed(.srt) else { return }
         hideKeyboard()
         model.pause()
         sheet = .srt(CaptionBridge.srt(model.project))
     }
 
     private func shareBurned() {
-        guard let url = model.burnedURL else { return }
+        guard let url = model.burnedURL, passed(.shareBurned) else { return }
         hideKeyboard()
         model.pause()
+        model.countPass()
         sheet = .share(url)
     }
 
     /// 字幕版存到「檔案」，可以選 iCloud Drive。存的是複本。
     private func exportBurned() {
-        guard let url = model.burnedURL, sheet == nil, exportPrepared == nil else { return }
+        guard let url = model.burnedURL, sheet == nil, exportPrepared == nil, passed(.exportBurned) else { return }
         hideKeyboard()
         model.pause()
         Task { @MainActor in
@@ -800,6 +859,7 @@ struct CaptionEditorView: View {
     private func sheetClosed() {
         if let prepared = exportPrepared { FileExport.cleanUp(prepared) }
         exportPrepared = nil
+        paywallClosed()
     }
 
     private func hideKeyboard() {
@@ -1572,14 +1632,18 @@ private struct CaptionTextBox: UIViewRepresentable {
 
 // MARK: - SRT
 
-/// 看 SRT 的內容，可以分享成檔案。
+/// 看 SRT 的內容，可以分享成檔案。看不扣額度；按了分享才記一支，記過（或買過）的字才可以直接複製。
 private struct CaptionSRTView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var pass = PurchaseStore.shared
     let text: String
+    let projectID: UUID
+    let onShare: () -> Void
     let makeFile: () throws -> URL
 
     @State private var file: URL?
     @State private var problem: String?
+    @State private var shared: ExportFile?
 
     var body: some View {
         NavigationStack {
@@ -1590,11 +1654,20 @@ private struct CaptionSRTView: View {
                         .foregroundStyle(.yellow)
                         .padding(.horizontal, 16)
                 }
-                Text(text)
-                    .font(.body.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
+                if pass.ledger.wouldCount(projectID) {
+                    // 這時候複製走就等於沒記到，先不給選字。
+                    Text("想複製這些字，先按右上角的分享。")
+                        .font(.footnote)
+                        .foregroundStyle(CutLook.text72)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                    words
+                        .textSelection(.disabled)
+                } else {
+                    words
+                        .textSelection(.enabled)
+                }
             }
             .navigationTitle("SRT")
             .navigationBarTitleDisplayMode(.inline)
@@ -1604,10 +1677,19 @@ private struct CaptionSRTView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if let file {
-                        ShareLink(item: file)
+                        Button {
+                            onShare()
+                            shared = ExportFile(url: file)
+                        } label: {
+                            Label("分享", systemImage: "square.and.arrow.up")
+                                .labelStyle(.iconOnly)
+                        }
                     }
                 }
             }
+        }
+        .sheet(item: $shared) { file in
+            ShareSheet(items: [file.url])
         }
         .onAppear {
             do {
@@ -1616,5 +1698,12 @@ private struct CaptionSRTView: View {
                 problem = "SRT 檔寫不出來：\(error.localizedDescription)"
             }
         }
+    }
+
+    private var words: some View {
+        Text(text)
+            .font(.body.monospaced())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
     }
 }

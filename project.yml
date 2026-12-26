@@ -108,6 +108,8 @@ schemes:
         BroccoliCamUITests: [test]
     run:
       config: Debug
+      # 在 Xcode 裡直接跑時用假商店，價格是假的。只有本機執行會用到，不會包進 App。
+      storeKitConfiguration: BroccoliCamTests/Pass.storekit
     test:
       config: Debug
       targets:

@@ -21,7 +21,16 @@ enum CaptionBridge {
     }
 
     static func stitchClips(_ project: CaptionProject) -> [VideoStitcher.Clip] {
-        project.clips.map { clip in
+        stitchClips(project.clips, in: project)
+    }
+
+    /// 真正的原片：補錄過的用補錄前的片段。補錄好的是後製成品，不能從「存原片」帶出去。
+    static func originalClips(_ project: CaptionProject) -> [VideoStitcher.Clip] {
+        stitchClips(project.matchClips, in: project)
+    }
+
+    private static func stitchClips(_ clips: [CaptionClip], in project: CaptionProject) -> [VideoStitcher.Clip] {
+        clips.map { clip in
             VideoStitcher.Clip(url: CaptionStore.shared.url(clip.file, in: project.id),
                                start: clip.start, end: clip.end)
         }
