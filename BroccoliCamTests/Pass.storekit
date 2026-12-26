@@ -1,0 +1,38 @@
+{
+  "identifier" : "9C1E5A70",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "1.23",
+      "familyShareable" : false,
+      "internalID" : "1000000001",
+      "localizations" : [
+        {
+          "description" : "測試用的商品，價格是假的",
+          "displayName" : "後製全開",
+          "locale" : "zh_TW"
+        }
+      ],
+      "productID" : "org.domyweb.broccolicam.pro",
+      "referenceName" : "測試用，價格是假的",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "zh_TW",
+    "_storefront" : "TWN",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

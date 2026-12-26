@@ -54,7 +54,10 @@ struct ExportView: View {
         }
         .sheet(item: $fileTarget, onDismiss: fileClosed) { file in
             FileExportPicker(url: file.url) { done in
-                if done { camera.log("成品已存到檔案") }
+                if done {
+                    model.countPass()
+                    camera.log("成品已存到檔案")
+                }
             }
             .ignoresSafeArea()
         }
@@ -100,11 +103,13 @@ struct ExportView: View {
         return VStack(spacing: 0) {
             ExportPoster(url: model.ticket.original, width: 180, height: 320, dimmed: true)
                 .padding(.top, 72)
-            Text("正在匯出")
+            // 剛買好的不用再按一次，直接在這裡接著存。
+            Text(model.ticket.justBought ? PassText.boughtTitle : "正在匯出")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
                 .padding(.top, 28)
-            Text("剪輯、聲音、字幕一次做進去")
+            Text(model.ticket.justBought ? PassText.boughtBody : "剪輯、聲音、字幕一次做進去")
                 .font(.subheadline)
                 .foregroundStyle(CutLook.text72)
                 .multilineTextAlignment(.center)
@@ -352,11 +357,13 @@ struct ExportView: View {
 
     private var coverRequest: CoverModel.Request {
         CoverModel.Request(projectID: model.ticket.isPlain ? nil : model.ticket.projectID,
-                           original: model.ticket.original, output: model.output, script: model.ticket.script)
+                           original: model.ticket.original, output: model.output, script: model.ticket.script,
+                           passProject: model.passProject)
     }
 
     private func share() {
         guard let output = model.output else { return }
+        model.countPass()
         shared = ExportFile(url: output)
     }
 

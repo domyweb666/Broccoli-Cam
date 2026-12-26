@@ -34,10 +34,15 @@ SHADOW = (0, 16, 4)
 
 # 每格的版面。pops：把原圖裡的一塊放大跳出手機框 [(x0, y0, x1, y1, 倍率, 圓角)]，座標是原圖（1206 寬）像素。
 # top：手機上緣（1206 寬時的 y），不寫就接在字下面。
+# note：畫面在講後製功能的格子，要註明之後得買（審核準則 2.3.2）。不寫「免費」和售價。
 LAYOUT = {
     1: dict(hero=True),
-    3: dict(pops=[]),
+    3: dict(pops=[], note=True),
+    6: dict(note=True),
+    7: dict(note=True),
+    8: dict(note=True),
 }
+NOTE = "後製功能，先送 3 支，之後買斷"
 
 
 def read_copy():
@@ -115,7 +120,7 @@ def shadow(im, box, radius, blur, alpha=130, dy=18):
     return Image.alpha_composite(im.convert("RGBA"), sh.filter(ImageFilter.GaussianBlur(blur))).convert("RGB")
 
 
-def compose(size, raw, title, sub, top=None, pops=None, hero=False):
+def compose(size, raw, title, sub, top=None, pops=None, hero=False, note=False):
     w, h = size
     k = w / 1206
     im = gradient(size)
@@ -139,6 +144,14 @@ def compose(size, raw, title, sub, top=None, pops=None, hero=False):
     for line in lines:
         center(d, w, y, line, fit(d, line, 56 * k, w * 0.9, 600), SUBLINE)
         y += 56 * k * 1.45
+    if note:
+        fn = font(38 * k, 600)
+        tw, bh = d.textlength(NOTE, font=fn), 66 * k
+        y += 14 * k
+        d.rounded_rectangle([(w - tw) / 2 - 30 * k, y, (w + tw) / 2 + 30 * k, y + bh], bh / 2,
+                            outline=SUBLINE, width=max(2, int(3 * k)))
+        d.text((w / 2, y + bh / 2), NOTE, font=fn, fill=SUBLINE, anchor="mm")
+        y += bh
     top = top or (y / k + 48)
     shot = Image.open(raw).convert("RGB")
     sc = phone_w * k / shot.width          # 手機畫面放大，底部出血
