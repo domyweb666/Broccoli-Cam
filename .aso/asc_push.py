@@ -14,6 +14,7 @@
 #   App：第三方內容宣告（--content-rights none|uses），沒給就不動
 #   價格（--price-free）：還沒設價格才設成免費（基準地區台灣）；已經設了就不動
 #   上架地區（--territories-from <bundle id>）：還沒設才照那個 app 的地區設；已經設了只比對、不動
+# 只想寫文字和網址，加 --text-only，上面類別以下那幾項都不動。
 # 不動截圖、審查資訊、build，不送審。
 # 推分支觸發時，旗標寫在 commit 訊息裡：[asc-apply] 是 --apply，其他的寫成 [asc: --price-free --content-rights none]。
 #
@@ -81,9 +82,14 @@ def parse_args():
     p.add_argument("--territories-from", metavar="BUNDLE_ID", help="還沒設上架地區的話，照這個 app 的地區設")
     p.add_argument("--exclude-territories", metavar="CODES",
                    help="搭配 --territories-from：照抄時拿掉這些地區（逗號分隔，例如 CHN，中國大陸要 ICP 備案）")
+    p.add_argument("--text-only", action="store_true",
+                   help="只寫各語系的文字和網址，不動類別、年齡分級、版權字樣、發布方式、內容宣告、價格、地區")
     a = parse_known(p)
     if a.apply and a.dry_run:
         p.error("--apply 跟 --dry-run 只能選一個")
+    if a.text_only and any((a.primary_category, a.secondary_category, a.copyright, a.copyright_from, a.release_type,
+                            a.content_rights, a.price_free, a.territories_from)):
+        p.error("--text-only 不能跟類別、版權、發布方式、內容宣告、價格、地區的參數一起用")
     return a
 
 
@@ -201,6 +207,8 @@ def main():
     copy, src, missing = load_copy(VERSION)
     copy = targets(copy, args)
     settings, notes = load_settings(args)
+    if args.text_only:
+        settings, notes, args.skip_age_rating = {}, [], True
     problems = copy_problems(copy) + notes
     show_local(copy, src, missing, settings, problems)
     if problems:
