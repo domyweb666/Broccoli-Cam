@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/readme/icon.png" width="160" alt="Expertake 的 App 圖示：取景框中間一棵大眼睛的花椰菜">
+  <img src="docs/images/readme/icon.png" width="160" alt="Expertake 的 App 圖示：深棕底，取景框中間一個 E，中間那一橫是紅色">
 </p>
 
 # Expertake（Broccoli-Cam）
