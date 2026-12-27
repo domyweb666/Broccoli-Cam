@@ -1571,7 +1571,7 @@ final class CameraService: NSObject, ObservableObject {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        lines.append("花椰菜相機 \(version) (\(build))")
+        lines.append("Expertake \(version) (\(build))")
         lines.append("裝置 \(Self.machineIdentifier) · iOS \(UIDevice.current.systemVersion)")
         lines.append("Session \(session.isRunning ? "執行中" : "已停止") · 錄影 \(isRecording ? "是" : "否")")
         lines.append("格式 \(activeFormatText)")

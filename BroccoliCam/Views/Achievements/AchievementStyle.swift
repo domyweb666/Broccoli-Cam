@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 成就頁、詳情、拿到那一條、設定頁成就卡的配色。照豆鍵的成就頁，換成花椰菜相機的：深灰黑底、奶油白點綴、偏暖白字。
+/// 成就頁、詳情、拿到那一條、設定頁成就卡的配色。照豆鍵的成就頁，換成 Expertake 的：深灰黑底、奶油白點綴、偏暖白字。
 enum AchievementPalette {
     static let background = rgb(0x141214)
     /// 偏暖白字

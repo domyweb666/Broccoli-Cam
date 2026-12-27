@@ -1,7 +1,7 @@
 import Foundation
 
-/// 成品另存的地方：iCloud Drive 的「花椰菜相機」資料夾。這支手機沒登入 iCloud、或 App 拿不到 iCloud 時，
-/// 改存在 App 自己的文件夾（「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」看得到）。
+/// 成品另存的地方：iCloud Drive 的「Expertake」資料夾。這支手機沒登入 iCloud、或 App 拿不到 iCloud 時，
+/// 改存在 App 自己的文件夾（「檔案」App 的「我的 iPhone › Expertake › 成品」看得到）。
 /// iCloud 總開關（CloudSync.isEnabled）關著時一律存手機裡。
 /// 存到 iCloud 之後，以前存在手機裡的成品不搬，素材頁兩邊一起列。
 enum MaterialsFolder {
@@ -192,7 +192,7 @@ enum MaterialsFolder {
 
     static func fileStem(_ date: Date) -> String {
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-        return String(format: "花椰菜相機 %04d-%02d-%02d %02d.%02d.%02d",
+        return String(format: "Expertake %04d-%02d-%02d %02d.%02d.%02d",
                       parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
                       parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0)
     }

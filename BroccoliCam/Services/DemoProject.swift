@@ -150,7 +150,7 @@ enum DemoProject {
 
     唸錯了不用重來，同一句再唸一次就好，講壞的那次之後可以剪掉。
 
-    等一下唸完，再按一次紅色的鍵。花椰菜相機會把你剛剛講的聽過一遍，漏講的句子和講錯的數字都會列給你看，漏掉的可以當場補錄。
+    等一下唸完，再按一次紅色的鍵。Expertake 會把你剛剛講的聽過一遍，漏講的句子和講錯的數字都會列給你看，漏掉的可以當場補錄。
 
     然後按「一鍵整理」，停頓和重講的地方會剪掉，聲音也會順便修好。想上字幕就按「字幕」。都弄好了，按「匯出到照片」。
 
@@ -727,7 +727,7 @@ private struct SupportChatDemoView: View {
         UserDefaults.standard.removeObject(forKey: SupportChatConsent.storageKey(appSlug: slug))
         SupportChatDraftBox(appSlug: slug).save("", for: nil)
         return URL(string: "https://support-demo.invalid").map {
-            SupportChatConfig(appSlug: slug, baseURL: $0, appName: "花椰菜相機")
+            SupportChatConfig(appSlug: slug, baseURL: $0, appName: "Expertake")
         }
     }
 }
@@ -765,7 +765,7 @@ private struct UpdateNoticeDemoView: View {
         let config = UpdateNoticeConfig(
             bundleID: "org.domyweb.broccolicam",
             country: "tw",
-            appName: "花椰菜相機",
+            appName: "Expertake",
             keyPrefix: "demo",
             currentVersion: "1.2",
             whatsNew: ["1.2": [

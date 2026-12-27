@@ -227,16 +227,16 @@ struct MaterialsView: View {
             return "現在成品只存進照片。打開後會另存一份到 iCloud 雲碟，素材頁也看得到，會算進你的 iCloud 空間。"
         }
         guard CloudSync.isEnabled else {
-            return "在完成頁匯出的成品，另存一份在「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」。"
+            return "在完成頁匯出的成品，另存一份在「檔案」App 的「我的 iPhone › Expertake › 成品」。"
         }
         guard let place = library.place else { return "正在確認存在哪裡。" }
         if place.isCloud {
-            let cloudText = "在完成頁匯出的成品，另存一份在 iCloud 雲碟的「花椰菜相機」資料夾，換手機、在電腦上都找得到。"
+            let cloudText = "在完成頁匯出的成品，另存一份在 iCloud 雲碟的「Expertake」資料夾，換手機、在電腦上都找得到。"
             // 以前存在手機裡的沒有搬上去，要講，不然「已同步」會讓人以為全部都在 iCloud。
             guard library.files.contains(where: { !$0.isCloud }) else { return cloudText }
-            return cloudText + "之前存在「檔案」App「我的 iPhone › 花椰菜相機 › 成品」的還在原處，沒有搬上去。"
+            return cloudText + "之前存在「檔案」App「我的 iPhone › Expertake › 成品」的還在原處，沒有搬上去。"
         }
-        return "這支手機現在用不到 iCloud，先存在「檔案」App 的「我的 iPhone › 花椰菜相機 › 成品」。"
+        return "這支手機現在用不到 iCloud，先存在「檔案」App 的「我的 iPhone › Expertake › 成品」。"
     }
 
     /// 只寫支數：容量在正下方儲存空間那一列已經有。

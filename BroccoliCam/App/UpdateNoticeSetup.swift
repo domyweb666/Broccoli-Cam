@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// 花椰菜相機接上更新提示（App/UpdateNotice/）的地方：bundle id、國家、顏色和字型。
+/// Expertake 接上更新提示（App/UpdateNotice/）的地方：bundle id、國家、顏色和字型。
 /// 更新提示那一包不碰這款 app 的型別，值都從這裡傳進去。新功能的文字在旁邊的 WhatsNew.swift。
 enum UpdateNoticeSetup {
-    /// 這次打開之前就用過花椰菜相機：看「專注直式」那次改版的記號，或腳本列表檔在不在，兩個都是第一次打開就會寫。
+    /// 這次打開之前就用過 Expertake：看「專注直式」那次改版的記號，或腳本列表檔在不在，兩個都是第一次打開就會寫。
     /// 要在 SettingsStore、ScriptLibrary 建立之前讀（BroccoliCamApp.init 的第一行），不然這次寫的會被當成以前的。
     static let usedBefore: Bool = {
         if UserDefaults.standard.object(forKey: "portraitFocus1212") != nil {
@@ -16,7 +16,7 @@ enum UpdateNoticeSetup {
     static let config = UpdateNoticeConfig(
         bundleID: "org.domyweb.broccolicam",
         country: "tw",
-        appName: "花椰菜相機",
+        appName: "Expertake",
         keyPrefix: "updateNotice",
         currentVersion: UpdateNoticeConfig.bundleVersion,
         whatsNew: notes,

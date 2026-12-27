@@ -11,7 +11,7 @@ enum SubtitleError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notAuthorized:
-            return "沒有語音辨識的權限。請到「設定 → 花椰菜相機」打開「語音辨識」。"
+            return "沒有語音辨識的權限。請到「設定 → Expertake」打開「語音辨識」。"
         case .unavailable:
             return "這支手機目前不能辨識中文。請確認有連上網路，或到「設定 → 一般 → 鍵盤」打開「啟用聽寫」。"
         case .noAudio:
@@ -78,7 +78,7 @@ enum SubtitleMaker {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("花椰菜相機字幕-\(formatter.string(from: Date())).srt")
+            .appendingPathComponent("Expertake 字幕-\(formatter.string(from: Date())).srt")
         try? FileManager.default.removeItem(at: url)
         try srt.write(to: url, atomically: true, encoding: .utf8)
         return url

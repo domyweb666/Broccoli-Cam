@@ -8,7 +8,7 @@ enum GuideScript {
     /// 改了內文想讓舊使用者也拿到，就加一。
     static let version = 2
 
-    static let title = "花椰菜相機怎麼用"
+    static let title = "Expertake 怎麼用"
 
     static let body = """
     先按下面那顆紅色的鍵，倒數完照著這篇唸出來。
