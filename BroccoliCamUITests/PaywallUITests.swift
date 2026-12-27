@@ -129,6 +129,44 @@ final class PaywallUITests: XCTestCase {
         button(app, "取消").tap()
     }
 
+    /// 第一支練習：先提示一鍵整理，整理好提示匯出，寫著不算在 3 支裡；匯出之後提示都不再出現。
+    func testPracticeVideoShowsTipsAndIsFree() throws {
+        let app = launch("finish", pass: "fresh", ["-debugPractice", "YES", "-debugTips", "YES"])
+        let first = text(app, "先按這裡。停下來和重講的地方，會幫你剪掉。")
+        let second = text(app, "剪好了！按這裡存進照片。")
+        let note = text(app, "這支是練習，不算在免費的 3 支裡")
+        expect(first, "一鍵整理的提示", timeout: 180)
+        XCTAssertFalse(second.exists, "還沒整理就提示匯出")
+        sleep(1)
+        shot(app, "screen-80-tip-tidy")
+        tidy(app)
+        expect(second, "匯出的提示")
+        XCTAssertFalse(first.exists, "整理完第一個提示還在")
+        expect(note, "練習不算的小字")
+        shot(app, "screen-81-tip-export")
+        let export = button(app, "匯出到照片")
+        scrollTo(export, in: app)
+        export.tap()
+        expect(text(app, "匯出好了"), "匯出好了", timeout: 240)
+        button(app, "回去再改").tap()
+        expect(export, "回到完成頁")
+        XCTAssertTrue(note.exists, "匯出之後，練習這支還是不算")
+        XCTAssertFalse(second.exists, "匯出過了提示還在")
+    }
+
+    /// 最大字級：提示放得下，按叉叉關得掉。
+    func testTipLargeText() throws {
+        let app = launch("finish", pass: "fresh", ["-debugPractice", "YES", "-debugTips", "YES"] + largeText)
+        let tip = text(app, "先按這裡。停下來和重講的地方，會幫你剪掉。")
+        expect(tip, "一鍵整理的提示", timeout: 180)
+        let close = button(app, "關掉提示")
+        scrollTo(close, in: app)
+        shot(app, "screen-80b-tip-large")
+        close.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: tip)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "按了叉叉提示還在")
+    }
+
     /// 付費頁的「這次先存原片」直接存。
     func testSaveOriginalFromPaywall() throws {
         let app = launch("finish", pass: "usedUp")

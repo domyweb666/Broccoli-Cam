@@ -48,6 +48,8 @@ struct RecordingView: View {
         case open(String)
         case resume
         case unsaved
+        /// 再看一次教學。
+        case guide
     }
 
     // body 拆成好幾層（版面、狀態監聽、彈出視窗），一整串寫在一起編譯器會算不完。
@@ -1000,9 +1002,21 @@ struct RecordingView: View {
             viewModel.resumeShelf()
         case .unsaved:
             showUnsaved = true
+        case .guide:
+            showGuideAgain()
         case nil:
             viewModel.reconsiderScript()
         }
+    }
+
+    /// 設定頁的「再看一次教學」：換成練習稿、看全稿、從頭開始，完成頁的提示也重新出。
+    /// 錄到一半的段落照換稿那一套先問。
+    private func showGuideAgain() {
+        viewModel.reconsiderScript()
+        FinishTips.shared.reset()
+        settings.promptAmount = .full
+        library.showGuide()
+        viewModel.prompter.reset()
     }
 
     /// 聽檢查出來的那一處。
@@ -1061,7 +1075,8 @@ struct RecordingView: View {
             // 在設定頁按了「上次沒存的影片」。
             runAfterSheet()
         }) {
-            SettingsView(hasTakes: hasTakes, onUnsaved: { afterSheet = .unsaved })
+            SettingsView(hasTakes: hasTakes, onUnsaved: { afterSheet = .unsaved },
+                         onGuide: { afterSheet = .guide })
         }
         .sheet(item: $libraryPage) { page in
             NavigationStack {

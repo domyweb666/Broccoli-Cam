@@ -114,6 +114,8 @@ struct FinishProcessList: View {
     let onCut: () -> Void
     let onSound: () -> Void
     let onCaptions: () -> Void
+    /// 提示泡泡指著「一鍵整理」時，那一列加奶油白外框。
+    var highlightsTidy = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// 圖示欄寬跟著字級放大，大字時圖示才不會凸出去壓到「剪輯」「聲音」「字幕」。
@@ -178,6 +180,15 @@ struct FinishProcessList: View {
             .buttonStyle(.plain)
             .disabled(isLocked)
             .opacity(isLocked ? 0.45 : 1)
+            .overlay {
+                if highlightsTidy {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(Theme.accent, lineWidth: 2)
+                        .padding(3)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .accessibilityLabel("一鍵整理：剪掉停頓和重講、優化聲音")
         case .working(let progress):
             HStack(spacing: 10) {

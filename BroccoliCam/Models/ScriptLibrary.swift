@@ -374,6 +374,16 @@ final class ScriptLibrary: ObservableObject {
         finishStructuralChange()
     }
 
+    /// 設定頁的「再看一次教學」：練習稿還在就設成使用中，刪掉了就放一篇新的在最上面。別的稿子不動。
+    func showGuide() {
+        commitDrafts()
+        if let found = items.first(where: { GuideScript.isPractice($0.body) }) {
+            setActive(found.id)
+        } else {
+            setActive(add(title: GuideScript.title, body: GuideScript.body))
+        }
+    }
+
     /// 這個資料夾現在寫不寫得進去：寫一個小檔再刪掉。
     private static func canWrite(in folder: URL) -> Bool {
         let probe: URL = folder.appendingPathComponent("probe-\(UUID().uuidString)")

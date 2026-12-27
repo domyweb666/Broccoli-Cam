@@ -792,7 +792,7 @@ struct CaptionEditorView: View {
 
     /// 後製成品帶出去之前先問額度。不行就跳付費頁，回 false。
     private func passed(_ action: PassAction) -> Bool {
-        guard !PurchaseStore.shared.allows(model.id) else { return true }
+        guard !model.allowsPass else { return true }
         hideKeyboard()
         model.pause()
         sheet = .paywall(action)

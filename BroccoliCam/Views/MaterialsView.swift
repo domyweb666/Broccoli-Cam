@@ -487,7 +487,7 @@ struct MaterialsView: View {
     private func share(_ tile: MaterialsTile) {
         guard let target = library.shareTarget(tile) else { return }
         if let project = library.burnedProject(tile) {
-            guard PurchaseStore.shared.allows(project.id) else {
+            guard PurchaseStore.shared.allows(project, script: "") else {
                 paywall = tile
                 return
             }

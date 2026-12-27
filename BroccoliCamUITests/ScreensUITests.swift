@@ -337,6 +337,26 @@ final class ScreensUITests: XCTestCase {
         shot(app, "screen-09-settings-bottom")
     }
 
+    /// 設定頁「再看一次教學」：從別篇稿換回練習稿，設定頁收起來。
+    func testLessonAgain() throws {
+        let app = launch("home", ["-debugDemoScript", "time"])
+        dismissPermissionAlerts()
+        let open = app.buttons["設定"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 30), "主畫面沒有設定鈕")
+        sleep(2)
+        shot(app, "screen-82-before-lesson")
+        open.tap()
+        let again = app.buttons["再看一次教學"].firstMatch
+        XCTAssertTrue(app.buttons["完成"].firstMatch.waitForExistence(timeout: 10), "設定頁沒打開")
+        scrollTo(again, in: app)
+        XCTAssertTrue(again.isHittable, "設定頁沒有「再看一次教學」")
+        shot(app, "screen-83-lesson-row")
+        again.tap()
+        XCTAssertTrue(isGone(again), "設定頁沒收起來")
+        sleep(2)
+        shot(app, "screen-84-lesson-home")
+    }
+
     /// 更新提示在首頁：先新功能頁，關掉換新版本卡片；不能跳的時候馬上收掉，沒看完的回來再出現，看過就不再出現。
     func testUpdateNoticeAtHome() throws {
         let app = launch("updateNotice")

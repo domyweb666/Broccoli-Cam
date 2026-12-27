@@ -1196,6 +1196,9 @@ final class CaptionEditorModel: ObservableObject {
         }
     }
 
+    /// 這個專案的後製成品能不能帶出去。
+    var allowsPass: Bool { PurchaseStore.shared.allows(project, script: "") }
+
     /// 後製成品帶出去了（字幕版存進照片、分享、存到「檔案」，或分享字幕檔），記一支額度。記過的不會多扣。
     func countPass() {
         PurchaseStore.shared.count(project)

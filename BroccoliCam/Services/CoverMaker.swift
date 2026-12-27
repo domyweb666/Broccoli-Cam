@@ -278,7 +278,7 @@ final class CoverModel: ObservableObject {
     func save() {
         guard let source, candidates.indices.contains(selected), saving != .saving else { return }
         // 走到這一頁的成品都已經帶出去過（記過一支），照理不會被擋；中間退款之類的才會。
-        if let project = request.passProject, !PurchaseStore.shared.allows(project.id) {
+        if let project = request.passProject, !PurchaseStore.shared.allows(project, script: "") {
             saving = .failed(PassText.usedUp)
             return
         }

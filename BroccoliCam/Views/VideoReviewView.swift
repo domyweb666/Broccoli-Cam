@@ -110,6 +110,9 @@ struct VideoReviewView: View {
     /// 從付費頁按了「這次先存原片」：結果用畫面中間那句話說，捲到哪裡都看得到。
     @State private var tellsOriginal = false
 
+    /// 第一支影片的操作提示。
+    @ObservedObject private var tips = FinishTips.shared
+
     /// 要把後製成品帶出去的動作。
     private enum PassAction {
         case export(captions: Bool)
@@ -199,6 +202,7 @@ struct VideoReviewView: View {
                 ExportView(ticket: ticket,
                            onSaved: {
                                exportSaved = true
+                               tips.finishAll()
                                onSaved()
                            },
                            onOriginalSaved: {
@@ -310,6 +314,10 @@ struct VideoReviewView: View {
             wrapUp
             checkRow
                 .padding(.top, 12)
+            if tip == .tidy {
+                TipBubble(text: FinishTip.tidy.text, arrow: .leading) { tips.finish(.tidy) }
+                    .padding(.top, 12)
+            }
             processList
                 .padding(.top, 12)
             captionNotes
@@ -355,6 +363,12 @@ struct VideoReviewView: View {
             }
     }
 
+    /// 現在要出哪一個提示。素材頁打開的是以前的影片，不出。
+    private var tip: FinishTip? {
+        guard !isFromMaterials else { return nil }
+        return tips.current(isTidied: showsWrapUp, isBusy: isListLocked)
+    }
+
     /// 一鍵整理做完了，出結算卡。按復原就收掉。
     private var showsWrapUp: Bool { finish.tidy == .done && finish.project != nil }
 
@@ -373,8 +387,12 @@ struct VideoReviewView: View {
     /// 主要動作和底下那行說明。
     private var exportArea: some View {
         VStack(spacing: 6) {
+            if tip == .export {
+                TipBubble(text: FinishTip.export.text, arrow: .center) { tips.finish(.export) }
+                    .padding(.bottom, 8)
+            }
             primaryButton
-            if let note = pass.finishNote {
+            if let note = pass.finishNote(for: finish.project, script: video.script) {
                 Text(note)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.accent)
@@ -568,7 +586,8 @@ struct VideoReviewView: View {
                               // 面板只蓋下半頁，預覽照樣播（F3）。
                               showsSound = true
                           },
-                          onCaptions: addCaptions)
+                          onCaptions: addCaptions,
+                          highlightsTidy: tip == .tidy)
     }
 
     private var cutValue: FinishRowValue {
@@ -643,6 +662,7 @@ struct VideoReviewView: View {
     }
 
     private func startTidy() {
+        tips.finish(.tidy)
         let sources = self.sources
         let camera = self.camera
         let checker = self.checker
@@ -756,8 +776,9 @@ struct VideoReviewView: View {
     /// 有加工的先問額度，用完了跳付費頁，不要讓人等算完才知道。
     private func beginExport(captions: Bool, justBought: Bool = false) {
         guard exportTicket == nil, paywall == nil else { return }
+        if showsWrapUp { tips.finish(.export) }
         finish.pause()
-        if ExportPlan.hasWork(finish.project, captions: captions), !pass.allows(finish.project?.id) {
+        if ExportPlan.hasWork(finish.project, captions: captions), !pass.allows(finish.project, script: video.script) {
             paywall = PassRequest(action: .export(captions: captions))
             return
         }
@@ -980,7 +1001,7 @@ struct VideoReviewView: View {
             if finish.project == nil { await finish.refresh() }
             let project: CaptionProject? = finish.project
             // 字幕檔也算後製，先問額度再開始聽。
-            guard pass.allows(project?.id) else {
+            guard pass.allows(project, script: script) else {
                 subtitleState = .idle
                 paywall = PassRequest(action: .subtitles)
                 return

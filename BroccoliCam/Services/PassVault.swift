@@ -95,13 +95,13 @@ final class PassBook {
         write()
     }
 
-    func allows(_ project: UUID?) -> Bool {
+    func allows(_ project: UUID?, practice: Bool = false) -> Bool {
         reload()
-        return !isLoaded || ledger.allows(project)
+        return !isLoaded || ledger.allows(project, practice: practice)
     }
 
-    func count(_ entry: PassEntry) {
-        change { $0.count(entry) }
+    func count(_ entry: PassEntry, practice: Bool = false) {
+        change { $0.count(entry, practice: practice) }
     }
 
     func confirm(_ standing: PassStanding) {

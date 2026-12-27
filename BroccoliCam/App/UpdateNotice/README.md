@@ -41,7 +41,7 @@ App Store 上有新版本時，首頁跳一張可以關掉的卡片，按「前�
 
 判斷 TestFlight 用 StoreKit 2 的 `AppTransaction.shared`，`environment` 是 `.sandbox` 就是測試版。沒用 `appStoreReceiptURL`，因為它在 iOS 18 標成停用，哪天把最低版本拉到 18 就會多一條警告。`AppTransaction` 只在設定頁打開時問，app 開一次只問一次，問不到就當正式版。
 
-App Store 審查時跑的也是 sandbox，審查員看得到這一區。
+App Store 審查時跑的也是 sandbox，審查員看得到這一區。花椰菜相機在設定頁用 `#if DEBUG` 包起來，TestFlight 和審查都不顯示；要在 TestFlight 測，先把那個條件拿掉。
 
 ## 搬到別款 app
 
