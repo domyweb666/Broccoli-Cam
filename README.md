@@ -75,15 +75,15 @@ Expertake 是給知識型創作者拍短影音口播用的 iPhone 錄影 App。
 - 素材頁：做到一半的字幕專案（標「編輯中」）和另存的成品排成三欄縮圖，可以篩選、排序、收藏，照日期分區，最上面看得到用了多少空間。點「編輯中」的會打開完成頁，接著剪、對字幕、匯出。
 - 丟掉的影片和段落會先放進「最近丟掉」，30 天後才真的刪；丟掉、取代這類動作做完，畫面上會跳一條「復原」。
 
-### 成就貼紙
+### 成就郵票
 
 <p align="center">
-  <img src="docs/images/readme/achievements.jpg" width="30%" alt="成就頁：拿到 6 / 12 張，錄影組的開錄了已經拿到，其他顯示進度百分比">
-  <img src="docs/images/readme/settings.jpg" width="30%" alt="設定頁最上面是成就卡，拿到的貼紙排成一排">
+  <img src="docs/images/readme/achievements.jpg" width="30%" alt="成就頁：拿到 7 / 12 張，錄影組的開錄了、越講越順已經拿到，其他顯示進度百分比">
+  <img src="docs/images/readme/settings.jpg" width="30%" alt="設定頁最上面是成就卡，拿到的郵票排成一排">
 </p>
 <p align="center"><sub>左起：成就頁、設定頁最上面的成就卡</sub></p>
 
-一共 12 張貼紙，做成郵票的樣子，分錄影、剪輯、出片三組，像是錄完第一段、第一次用一鍵整理、存了 10 支成品、一口氣錄完超過 1 分鐘的一段。天數算的是有錄影的日子加起來，中間隔幾天都算。拿到的時候畫面上方會跳一條通知，設定頁最上面看得到拿過的貼紙，點一張看大圖。
+一共 12 張郵票，分錄影、剪輯、出片三組，像是錄完第一段、第一次用一鍵整理、存了 10 支成品、一口氣錄完超過 1 分鐘的一段。天數算的是有錄影的日子加起來，中間隔幾天都算。拿到的時候畫面上方會跳一條通知，設定頁最上面看得到拿過的郵票，點一張看大圖。
 
 ### 遙控、收音和畫面
 
@@ -100,7 +100,7 @@ Expertake 是給知識型創作者拍短影音口播用的 iPhone 錄影 App。
 | 錄影、分段錄、自動接片 | 補錄 |
 | 錄完檢查，看得到漏講和講錯的地方 | 聲音優化 |
 | 存原片、分享原片 | 字幕（燒進影片、SRT 字幕檔） |
-| 素材頁、成品另存一份、成就貼紙 | 後製影片的封面 |
+| 素材頁、成品另存一份、成就郵票 | 後製影片的封面 |
 
 - 後製功能都可以進去用、可以預覽，要把做好的影片帶出 App 時才算額度。
 - 成功存進照片、存到「檔案」或按了分享，才算一支。同一支影片改了再匯出、產生 SRT、做封面都不多算。
@@ -169,10 +169,10 @@ BroccoliCam/
   Models/                設定、腳本與分段、對時與斷句、剪法與一鍵剪、匯出計畫、補錄插入、預設腳本
   Views/                 SwiftUI 畫面：主畫面、提詞、拍攝模式選單、完成頁、剪一剪、聲音面板、
                          校對頁、匯出頁、設定等
-  Views/Achievements/    成就的通知條、貼紙詳情、設定頁的成就卡
+  Views/Achievements/    成就的通知條、郵票詳情、設定頁的成就卡
   Views/Materials/       素材頁背後的資料：字幕專案、成品、收藏、縮圖快取
   Resources/Companion/   聆聽者短片：三位，每位一張定格圖和八支短片
-  Assets.xcassets/       App 圖示、12 張成就貼紙（各有拿到、沒拿到兩張，用 tools/achievement_stamps.py 重畫）
+  Assets.xcassets/       App 圖示、12 張成就郵票（各有拿到、沒拿到兩張，用 tools/achievement_stamps.py 重畫）
   PrivacyInfo.xcprivacy  隱私清單
 BroccoliCamTests/        單元測試
 BroccoliCamUITests/      畫面截圖測試（XCUITest）
@@ -197,7 +197,7 @@ project.yml              XcodeGen 專案定義
 | `patches` | 一次補三處的補錄畫面，加 `-debugFakePatch YES` 假裝錄得起來、自動分好段。`-debugFakePatchMiss 2` 是第 2 處沒聽到，`all` 全部沒聽到，`fail` 辨識失敗，`off` 一開始就不能辨識（一處一處錄）。`-debugPatchCount 8` 改成八處 |
 | `misses` | 完成頁的檢查小卡，當成漏講五處，看每一處能不能補錄 |
 | `resume` | 主畫面，當成上次編輯到一半 App 就被關掉，提示條有「接著編輯」 |
-| `settings` | 設定頁，跟 `achievements` 一樣先記幾次，最上面的成就卡才有貼紙 |
+| `settings` | 設定頁，跟 `achievements` 一樣先記幾次，最上面的成就卡才有郵票 |
 | `paywall` | 付費頁 |
 | `pass` | 設定裡的「後製全開」內頁 |
 

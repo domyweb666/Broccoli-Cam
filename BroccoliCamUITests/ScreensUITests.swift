@@ -317,6 +317,21 @@ final class ScreensUITests: XCTestCase {
         shot(app, "screen-05-achievements-scrolled")
     }
 
+    /// 詳情：拿到的（開錄了）和累積型還沒拿到的（越講越順，有進度圈）各一張。
+    func testAchievementDetail() throws {
+        for (title, name) in [("開錄了", "screen-05b-achievement-got"), ("越講越順", "screen-05c-achievement-locked")] {
+            let app = launch("achievements")
+            let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title + "，")).firstMatch
+            XCTAssertTrue(sticker.waitForExistence(timeout: 60), "成就頁找不到「\(title)」")
+            sleep(1)
+            sticker.tap()
+            XCTAssertTrue(app.buttons["關閉"].firstMatch.waitForExistence(timeout: 15), "「\(title)」的詳情沒打開")
+            sleep(2)
+            shot(app, name)
+            app.terminate()
+        }
+    }
+
     func testAchievementsLargeText() throws {
         let app = launch("achievements", ["-UIPreferredContentSizeCategoryName",
                                           "UICTContentSizeCategoryAccessibilityL"])
