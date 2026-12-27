@@ -2,8 +2,8 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// 拿到新貼紙時從上面滑下來的一條：貼紙小圖＋「拿到新貼紙：名稱」。
-/// 好幾張一起拿到合成一條「拿到 3 張新貼紙」。5 秒後自己收；不發通知、不蓋整頁。
+/// 拿到新貼紙時從上面滑下來的一條：貼紙小圖＋「拿到新郵票：名稱」。
+/// 好幾張一起拿到合成一條「拿到 3 張新郵票」。5 秒後自己收；不發通知、不蓋整頁。
 struct AchievementBanner: View {
     let achievements: [Achievement]
     let onTap: () -> Void

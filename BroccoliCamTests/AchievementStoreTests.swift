@@ -109,8 +109,8 @@ final class AchievementStoreTests: XCTestCase {
         store.record(.recording)
         store.record(.cut)
         XCTAssertEqual(store.banner.map(\.id), ["firstRecording", "firstCut"])
-        XCTAssertEqual(AchievementText.bannerTitle(store.banner), "拿到 2 張新貼紙")
-        XCTAssertEqual(AchievementText.bannerTitle([achievement("firstCut")]), "拿到新貼紙：第一刀")
+        XCTAssertEqual(AchievementText.bannerTitle(store.banner), "拿到 2 張新郵票")
+        XCTAssertEqual(AchievementText.bannerTitle([achievement("firstCut")]), "拿到新郵票：第一刀")
     }
 
     func testTidyUnlocksFirstTidy() {

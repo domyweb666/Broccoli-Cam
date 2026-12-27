@@ -76,7 +76,7 @@ enum AchievementText {
     /// 設定頁成就卡底下那一列
     static let allTitle = "所有成就"
     /// 設定頁成就卡：一張都還沒拿到時寫的
-    static let firstHint = "錄完第一段，就會拿到第一張貼紙。"
+    static let firstHint = "錄完第一段，就會拿到第一張郵票。"
 
     /// 「4／12 張」
     static func score(_ got: Int, of total: Int) -> String {
@@ -86,9 +86,9 @@ enum AchievementText {
     /// 拿到那一條的大字：一張寫名稱，好幾張寫張數。
     static func bannerTitle(_ achievements: [Achievement]) -> String {
         if achievements.count == 1, let one = achievements.first {
-            return "拿到新貼紙：\(one.title)"
+            return "拿到新郵票：\(one.title)"
         }
-        return "拿到 \(achievements.count) 張新貼紙"
+        return "拿到 \(achievements.count) 張新郵票"
     }
 
     /// 秘密的沒拿到時不說名稱。
@@ -106,7 +106,7 @@ enum AchievementText {
             return "\(achievement.title)，已拿到，\(date.formatted(date: .long, time: .omitted))"
         }
         if achievement.secret {
-            return "秘密貼紙，還沒拿到"
+            return "秘密郵票，還沒拿到"
         }
         var text = "\(achievement.title)，還沒拿到，\(achievement.detail)"
         if let percent {
