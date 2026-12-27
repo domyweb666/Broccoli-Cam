@@ -83,7 +83,7 @@
 </p>
 <p align="center"><sub>左起：成就頁、設定頁最上面的成就卡</sub></p>
 
-一共 12 張花椰菜貼紙，分錄影、剪輯、出片三組，像是錄完第一段、第一次用一鍵整理、存了 10 支成品、一口氣錄完超過 1 分鐘的一段。天數算的是有錄影的日子加起來，中間隔幾天都算。拿到的時候畫面上方會跳一條通知，設定頁最上面看得到拿過的貼紙，點一張看大圖。
+一共 12 張貼紙，做成郵票的樣子，分錄影、剪輯、出片三組，像是錄完第一段、第一次用一鍵整理、存了 10 支成品、一口氣錄完超過 1 分鐘的一段。天數算的是有錄影的日子加起來，中間隔幾天都算。拿到的時候畫面上方會跳一條通知，設定頁最上面看得到拿過的貼紙，點一張看大圖。
 
 ### 遙控、收音和畫面
 
@@ -172,7 +172,7 @@ BroccoliCam/
   Views/Achievements/    成就的通知條、貼紙詳情、設定頁的成就卡
   Views/Materials/       素材頁背後的資料：字幕專案、成品、收藏、縮圖快取
   Resources/Companion/   聆聽者短片：三位，每位一張定格圖和八支短片
-  Assets.xcassets/       App 圖示、12 張成就貼紙
+  Assets.xcassets/       App 圖示、12 張成就貼紙（各有拿到、沒拿到兩張，用 tools/achievement_stamps.py 重畫）
   PrivacyInfo.xcprivacy  隱私清單
 BroccoliCamTests/        單元測試
 BroccoliCamUITests/      畫面截圖測試（XCUITest）

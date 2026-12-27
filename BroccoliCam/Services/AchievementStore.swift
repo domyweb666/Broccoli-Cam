@@ -70,11 +70,13 @@ struct Achievement: Identifiable, Hashable {
         }
     }
 
-    /// 累積型：沒拿到時剪影上一圈進度環。
+    /// 累積型：沒拿到時郵票上一圈進度環。
     var isCumulative: Bool { goal > 1 }
 
     /// Assets.xcassets 裡的貼紙圖名稱。
     var imageName: String { "sticker-" + id }
+    /// 沒拿到時用的深灰那張。兩張都由 tools/achievement_stamps.py 畫。
+    var lockedImageName: String { imageName + "-locked" }
 
     static func named(_ id: String) -> Achievement? {
         all.first { $0.id == id }

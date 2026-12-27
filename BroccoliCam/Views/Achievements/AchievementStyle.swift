@@ -16,9 +16,9 @@ enum AchievementPalette {
     static let card = Color.white.opacity(0.07)
     static let muted = Color.white.opacity(0.11)
     static let separator = cream.opacity(0.13)
-    /// 沒拿到的剪影、進度環的底
-    static let silhouette = Color.white
+    /// 進度環的底，和環後面那塊墊底（環疊在郵票上，沒有墊底會跟圖案混在一起）
     static let ringTrack = Color.white.opacity(0.16)
+    static let ringBack = rgb(0x1B171A)
     /// 拿到那一條
     static let banner = LinearGradient(colors: [rgb(0x2C2529), rgb(0x1B171A)], startPoint: .top, endPoint: .bottom)
     /// 設定頁最上面的成就卡：偏暖的深棕，跟主色奶油白同一個色相，也跟一般的深灰列分得開。上面是貼紙那一列，下面是「所有成就」
@@ -180,8 +180,8 @@ struct StickerShape: View {
     }
 }
 
-/// 一張貼紙。拿到的是原圖；沒拿到的是同一張圖壓成白色 15% 的剪影，
-/// 累積型疊一圈進度環，秘密的疊一個問號。圖不給語音朗讀，名稱和狀態由外面那一層唸。
+/// 一張貼紙（2026-12-27 起是郵票）。拿到的是彩色那張，沒拿到的是深灰那張；秘密的那張灰圖上本來就畫著問號。
+/// 累積型在右下角疊一圈進度環。圖不給語音朗讀，名稱和狀態由外面那一層唸。
 struct StickerView: View {
     let achievement: Achievement
     let got: Bool
@@ -195,30 +195,29 @@ struct StickerView: View {
                 StickerArt(achievement: achievement, size: size)
                     .shadow(color: .black.opacity(0.36), radius: size * 0.035, y: size * 0.04)
             } else {
-                StickerShape(
-                    achievement: achievement,
-                    color: AchievementPalette.silhouette.opacity(achievement.secret ? 0.1 : 0.15)
-                )
-                mark
+                locked
+                if let percent, !achievement.secret {
+                    StickerProgressRing(percent: percent, size: size)
+                }
             }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder private var mark: some View {
-        if achievement.secret {
-            Text(verbatim: "?")
-                .font(.system(size: size * 0.4, weight: .bold, design: .rounded))
-                .foregroundStyle(AchievementPalette.cream.opacity(0.72))
-                .offset(y: size * 0.02)
-        } else if let percent {
-            StickerProgressRing(percent: percent, size: size)
+    /// 沒有灰圖時退回同一張圖的淡色剪影。
+    @ViewBuilder private var locked: some View {
+        if let image = UIImage(named: achievement.lockedImageName) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+        } else {
+            StickerShape(achievement: achievement, color: Color.white.opacity(0.15))
         }
     }
 }
 
-/// 剪影中間的一圈進度和百分比。
+/// 郵票右下角的一圈進度和百分比。
 private struct StickerProgressRing: View {
     let percent: Int
     let size: CGFloat
@@ -233,13 +232,18 @@ private struct StickerProgressRing: View {
                 .stroke(AchievementPalette.accent, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             Text(verbatim: "\(percent)%")
-                .font(.system(size: size * 0.14, weight: .bold).monospacedDigit())
+                .font(.system(size: size * 0.12, weight: .bold).monospacedDigit())
                 .foregroundStyle(AchievementPalette.cream)
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
         }
-        .frame(width: size * 0.42, height: size * 0.42)
-        .offset(y: size * 0.02)
+        .frame(width: size * 0.36, height: size * 0.36)
+        .background {
+            Circle()
+                .fill(AchievementPalette.ringBack)
+                .padding(-line)
+        }
+        .offset(x: size * 0.26, y: size * 0.28)
     }
 }
 

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import BroccoliCam
 
@@ -45,6 +46,13 @@ final class AchievementStoreTests: XCTestCase {
         XCTAssertFalse(ids.contains("streak7"))
         XCTAssertEqual(Achievement.all.filter(\.secret).map(\.id), ["longTake"])
         XCTAssertEqual(achievement("firstRecording").imageName, "sticker-firstRecording")
+    }
+
+    func testEveryStickerHasBothImages() {
+        for item in Achievement.all {
+            XCTAssertNotNil(UIImage(named: item.imageName), item.imageName)
+            XCTAssertNotNil(UIImage(named: item.lockedImageName), item.lockedImageName)
+        }
     }
 
     func testCategoriesInOrder() {
