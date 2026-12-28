@@ -306,37 +306,101 @@ final class ScreensUITests: XCTestCase {
         }
     }
 
+    /// 成就頁：拿到 6 個的樣子（錄了 23 段、5 天、存了 4 次）。
     func testAchievements() throws {
         let app = launch("achievements")
-        XCTAssertTrue(text(app, "開錄了").waitForExistence(timeout: 30)
-                      || app.staticTexts.count > 3, "成就頁沒打開")
+        XCTAssertTrue(contains(app, "還差 2 天").waitForExistence(timeout: 60), "最上面沒有寫還差幾天")
+        XCTAssertTrue(contains(app, "就拿到「熟面孔」").exists, "沒有寫下一個是誰")
+        XCTAssertTrue(contains(app, "成就，拿到 6 個，共 12 個").exists, "拿到幾個不對")
+        XCTAssertTrue(contains(app, "存進照片，4 次").exists, "成品那條線沒有寫次數")
         sleep(2)
         shot(app, "screen-04-achievements")
+        for name in ["開錄了，", "越講越順，", "口播老手，", "熟面孔，", "老主顧，"] {
+            let node = sticker(app, name)
+            XCTAssertTrue(node.exists, "進度線上沒有：\(name)")
+            XCTAssertGreaterThanOrEqual(min(node.frame.width, node.frame.height), 44, "\(name) 太小，不好點")
+            XCTAssertTrue(node.frame.minX >= 0 && node.frame.maxX <= app.frame.maxX, "\(name) 跑出螢幕：\(node.frame)")
+        }
         app.swipeUp()
         sleep(1)
         shot(app, "screen-05-achievements-scrolled")
     }
 
-    /// 詳情：拿到的（開錄了）和累積型還沒拿到的（越講越順，有進度圈）各一張。
-    func testAchievementDetail() throws {
-        for (title, name) in [("開錄了", "screen-05b-achievement-got"), ("越講越順", "screen-05c-achievement-locked")] {
-            let app = launch("achievements")
-            let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title + "，")).firstMatch
-            XCTAssertTrue(sticker.waitForExistence(timeout: 60), "成就頁找不到「\(title)」")
-            sleep(1)
-            sticker.tap()
-            XCTAssertTrue(app.buttons["關閉"].firstMatch.waitForExistence(timeout: 15), "「\(title)」的詳情沒打開")
+    /// 一個都沒拿到、差一個、全部拿到。
+    func testAchievementsOtherStates() throws {
+        for (mode, words, name) in [
+            ("achievementsEmpty", "還差 7 天", "screen-04b-achievements-empty"),
+            ("achievementsLast", "漏講救回來", "screen-04c-achievements-last"),
+            ("achievementsFull", "錄了 132 段", "screen-04d-achievements-full")
+        ] {
+            let app = launch(mode)
+            XCTAssertTrue(contains(app, words).waitForExistence(timeout: 60), "\(mode) 最上面沒有「\(words)」")
             sleep(2)
             shot(app, name)
+            app.swipeUp()
+            sleep(1)
+            shot(app, name + "-scrolled")
             app.terminate()
         }
     }
 
+    /// 詳情：拿到的直郵票和橫郵票、累積型還沒拿到的（小孔照進度亮）、做一次就拿到但還沒做的。
+    func testAchievementDetail() throws {
+        for (title, words, name) in [
+            ("開錄了", "2026/12/13 拿到", "screen-05b-achievement-got"),
+            ("一鍵收工", "2026/12/27 拿到", "screen-05d-achievement-got-wide"),
+            ("熟面孔", "已經 5 天，還差 2 天", "screen-05c-achievement-locked"),
+            ("漏講救回來", "還沒拿到", "screen-05e-achievement-once")
+        ] {
+            let app = launch("achievements")
+            let target = sticker(app, title + "，")
+            XCTAssertTrue(target.waitForExistence(timeout: 60), "成就頁找不到「\(title)」")
+            sleep(1)
+            for _ in 0..<4 where !target.isHittable {
+                app.swipeUp()
+                sleep(1)
+            }
+            target.tap()
+            XCTAssertTrue(app.buttons["關閉"].firstMatch.waitForExistence(timeout: 15), "「\(title)」的詳情沒打開")
+            sleep(2)
+            shot(app, name)
+            XCTAssertTrue(text(app, words).exists, "「\(title)」的詳情沒有寫「\(words)」")
+            app.terminate()
+        }
+    }
+
+    /// 拿到時從上面滑下來那一條。
+    func testAchievementBanner() throws {
+        let app = launch("achievementsBanner")
+        XCTAssertTrue(contains(app, "拿到新郵票：漏講救回來").waitForExistence(timeout: 60), "那一條沒有出現")
+        sleep(1)
+        shot(app, "screen-05f-achievement-banner")
+    }
+
+    /// 最大字級：進度線改成直排清單；詳情可以捲，「關閉」要在螢幕裡。
     func testAchievementsLargeText() throws {
         let app = launch("achievements", ["-UIPreferredContentSizeCategoryName",
-                                          "UICTContentSizeCategoryAccessibilityL"])
-        sleep(4)
+                                          "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(contains(app, "還差 2 天").waitForExistence(timeout: 60), "成就頁沒打開")
+        sleep(2)
         shot(app, "screen-06-achievements-large")
+        let target = sticker(app, "熟面孔，")
+        for index in 1...10 where !target.isHittable {
+            app.swipeUp(velocity: .slow)
+            sleep(1)
+            shot(app, "screen-06-achievements-large-\(index)")
+        }
+        XCTAssertTrue(target.isHittable, "捲不到「熟面孔」")
+        target.tap()
+        XCTAssertTrue(app.buttons["關閉"].firstMatch.waitForExistence(timeout: 15), "詳情沒打開")
+        sleep(2)
+        shot(app, "screen-06b-achievement-large")
+        checkControlsOnScreen(app, ["關閉"])
+    }
+
+    /// 成就頁上的一個成就：旁白唸的字從名稱開始。
+    private func sticker(_ app: XCUIApplication, _ start: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
     func testSettings() throws {

@@ -11,6 +11,10 @@ struct BroccoliCamApp: App {
     init() {
         // 以前有沒有用過，要在下面兩個寫進任何東西之前先看好（更新提示判斷是不是舊使用者）。
         _ = UpdateNoticeSetup.usedBefore
+        #if targetEnvironment(simulator)
+        // 成就的示範資料要趕在 AchievementStore.shared 建好之前寫。
+        DemoProject.seedAchievements()
+        #endif
         let settings = SettingsStore()
         let library = ScriptLibrary(settings: settings)
         _settings = StateObject(wrappedValue: settings)

@@ -12,10 +12,54 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements、settings、patch、patches、misses、resume、updateNotice、support、paywall、pass。
+    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements（後面可以接 Empty、Last、Full、Banner）、settings、patch、patches、misses、resume、updateNotice、support、paywall、pass。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
+    }
+
+    /// 成就頁和設定頁的示範紀錄，每次打開都寫成一樣的，不會越積越多。App 一啟動、AchievementStore 建好之前呼叫。
+    /// achievements、settings、achievementsBanner：錄了 23 段、有錄影的日子 5 天、存了 4 次，拿到 6 個；
+    /// achievementsEmpty 什麼都沒做過；achievementsLast 只差補錄；achievementsFull 全部拿到。
+    static func seedAchievements() {
+        guard let mode, mode == "settings" || mode.hasPrefix("achievements") else { return }
+        var counts: [String: Int] = [:]
+        var days: [String] = []
+        var got: [String: String] = [:]
+        var fresh: [String] = []
+        switch mode {
+        case "achievementsEmpty":
+            break
+        case "achievementsLast", "achievementsFull":
+            counts = ["recording": 132, "cut": 9, "caption": 8, "tidy": 6, "export": 25, "longTake": 3]
+            days = (1...30).map { String(format: "2026-11-%02d", $0) } + (1...11).map { String(format: "2026-12-%02d", $0) }
+            for achievement in Achievement.all where achievement.id != "firstPatch" {
+                got[achievement.id] = "2026-12-01"
+            }
+            if mode == "achievementsFull" {
+                counts["patch"] = 2
+                got["firstPatch"] = "2026-12-11"
+            }
+        default:
+            counts = ["recording": 23, "cut": 3, "caption": 2, "tidy": 1, "export": 4]
+            days = ["2026-12-13", "2026-12-14", "2026-12-18", "2026-12-22", "2026-12-27"]
+            got = ["firstRecording": "2026-12-13", "firstCut": "2026-12-13", "firstCaption": "2026-12-14",
+                   "firstExport": "2026-12-14", "tenRecordings": "2026-12-22", "firstTidy": "2026-12-27"]
+            fresh = ["firstTidy"]
+        }
+        let defaults = UserDefaults.standard
+        defaults.set(counts, forKey: "achievementCounts")
+        defaults.set(days, forKey: "achievementDays")
+        defaults.set(got.mapValues { noon($0) }, forKey: "achievementUnlocked")
+        defaults.set(fresh, forKey: "achievementFresh")
+    }
+
+    /// 「2026-12-13」那天中午（秒，1970 起算）。
+    private static func noon(_ key: String) -> Double {
+        let parts: [Int] = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return 0 }
+        let day = DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)
+        return (Calendar(identifier: .gregorian).date(from: day) ?? Date()).timeIntervalSince1970
     }
 
     private static let lastKey = "debugDemoProjectID"
@@ -572,8 +616,9 @@ private final class CreatorFrames {
 /// finish 顯示完成頁（剛錄完那支），從那裡一鍵整理、匯出；匯出的截圖另外加 -debugPhotoResult ok／denied。
 /// 畫面截圖用的另外四種：home 直接開相機主畫面（不等相機權限，模擬器沒有鏡頭、預覽是黑的），
 /// materials 先做一支示範專案、另存整支和剪出來的 4 段（收藏一段）再開素材頁，一共 6 格，
-/// achievements 先記幾次錄影、剪一剪、字幕、一鍵整理、補錄、匯出再開成就頁（6 張貼紙），
-/// settings 跟 achievements 一樣先記幾次再開設定頁（最上面的成就卡才有貼紙可以排）。
+/// achievements 開成就頁（拿到 6 個），achievementsEmpty、achievementsLast、achievementsFull 是一個都沒有、差一個、全部拿到，
+/// achievementsBanner 打開後再記一次補錄，看上面滑下來那一條。紀錄都在 seedAchievements 寫好。
+/// settings 用跟 achievements 一樣的紀錄開設定頁（最上面的成就卡才有郵票可以排）。
 /// patch 直接開補錄畫面（整篇漏講的長稿），patches 是一次補三處（-debugPatchCount 改處數），misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
 /// paywall 直接打開付費頁，pass 打開設定裡的「後製全開」內頁；額度和買斷的結果用 -debugPass、-debugPurchase 指定（見 PassDemo）。
 /// updateNotice 是更新提示在首頁的樣子（UpdateNoticeDemoView），App Store 的回應是假的，不連網。
@@ -628,7 +673,7 @@ struct DemoProjectView: View {
                 }
             } else if screenReady, mode == "materials" {
                 NavigationStack { MaterialsView(checker: checker, onCaptionEditing: { _ in }) }
-            } else if screenReady, mode == "achievements" {
+            } else if screenReady, mode.hasPrefix("achievements") {
                 // 跟主畫面打開成就頁一樣有「完成」，導覽列才會在。
                 NavigationStack {
                     AchievementsView()
@@ -661,18 +706,12 @@ struct DemoProjectView: View {
                     await DemoProject.keep(made.url)
                     await DemoProject.keepExtras(from: made.url)
                     screenReady = true
-                } else if mode == "achievements" || mode == "settings" {
-                    // 錄過 4 段、分在 3 天；剪一剪、字幕、一鍵整理、補錄、匯出各一次：拿到 6 張，其他是進度圈。
-                    let store = AchievementStore.shared
-                    let calendar = Calendar.current
-                    for daysAgo in [3, 1, 0, 0] {
-                        store.record(.recording, on: calendar.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date())
-                    }
-                    for event in [AchievementEvent.cut, .caption, .tidy, .patch, .export] {
-                        store.record(event)
-                    }
-                    store.clearBanner()
+                } else if mode == "settings" || mode.hasPrefix("achievements") {
                     screenReady = true
+                    if mode == "achievementsBanner" {
+                        try await Task.sleep(nanoseconds: 2_000_000_000)
+                        AchievementStore.shared.record(.patch)
+                    }
                 } else if mode == "resume" {
                     try await DemoProject.makeInterrupted()
                     screenReady = true
