@@ -141,9 +141,12 @@ jobs:
           - name: 編譯與單元測試
             key: unit
             only: -only-testing:BroccoliCamTests
-          - name: 新畫面截圖
+          - name: 「畫面」頁截圖
             key: look
-            only: -only-testing:BroccoliCamUITests/LookEditorUITests -only-testing:BroccoliCamUITests/MyStyleUITests
+            only: -only-testing:BroccoliCamUITests/LookEditorUITests
+          - name: 「我的風格」截圖
+            key: style
+            only: -only-testing:BroccoliCamUITests/MyStyleUITests
     steps:
       - uses: actions/checkout@v4
 

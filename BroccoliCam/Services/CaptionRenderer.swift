@@ -589,6 +589,8 @@ final class CaptionBitmap: @unchecked Sendable {
     private let lumaAdd: [UInt8]
     private let chromaKeep: [UInt8]
     private let chromaAdd: [UInt8]
+    /// 整塊都不透明（全螢幕的配圖）：直接整排蓋過去，不用一點一點算。
+    private let isOpaque: Bool
 
     /// pixels 是 RGBA、已經乘過透明度、第一列在最上面。數值直接當成 709 的 RGB，和影格同一套。
     init(pixels: [UInt8], x: Int, y: Int, width: Int, height: Int, canvasWidth: Int, canvasHeight: Int) {
@@ -615,12 +617,14 @@ final class CaptionBitmap: @unchecked Sendable {
         var alphaSum = [Float](repeating: 0, count: cells)
         var cbSum = [Float](repeating: 0, count: cells)
         var crSum = [Float](repeating: 0, count: cells)
+        var solid = true
 
         pixels.withUnsafeBufferPointer { (source: UnsafeBufferPointer<UInt8>) in
             for row in 0..<height {
                 for column in 0..<width {
                     let index: Int = row * width + column
                     let alphaByte: UInt8 = source[index * 4 + 3]
+                    if alphaByte != 255 { solid = false }
                     if alphaByte == 0 { continue }
                     let red = Float(source[index * 4])
                     let green = Float(source[index * 4 + 1])
@@ -652,6 +656,7 @@ final class CaptionBitmap: @unchecked Sendable {
         lumaAdd = add
         chromaKeep = colorKeep
         chromaAdd = colorAdd
+        isOpaque = solid
     }
 
     /// 直接疊到影格上：字以外的像素完全不動，也不用顯示晶片，所以在背景也能做。
@@ -675,6 +680,10 @@ final class CaptionBitmap: @unchecked Sendable {
                 for row in 0..<height {
                     let start: Int = (y + row) * rowBytes + x
                     let target = (base + start).assumingMemoryBound(to: UInt8.self)
+                    if isOpaque, let from = add.baseAddress {
+                        memcpy(target, from + row * width, width)
+                        continue
+                    }
                     for column in 0..<width {
                         let index: Int = row * width + column
                         let kept: UInt8 = keep[index]
@@ -694,6 +703,10 @@ final class CaptionBitmap: @unchecked Sendable {
                 for row in 0..<halfHeight {
                     let start: Int = (y / 2 + row) * rowBytes + x
                     let target = (base + start).assumingMemoryBound(to: UInt8.self)
+                    if isOpaque, let from = add.baseAddress {
+                        memcpy(target, from + row * halfWidth * 2, halfWidth * 2)
+                        continue
+                    }
                     for column in 0..<halfWidth {
                         let index: Int = row * halfWidth + column
                         let kept: UInt8 = keep[index]

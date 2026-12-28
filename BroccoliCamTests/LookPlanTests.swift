@@ -271,6 +271,39 @@ final class LookPlanTests: XCTestCase {
         XCTAssertLessThan(made.frame.maxY, canvas.height * 0.58, "不能擠到字幕")
     }
 
+    /// 不透明的圖整排蓋過去，顏色要跟一點一點算的一樣：只差一個角落透明的那張走原本的路，拿來對。
+    func testOpaquePictureMatchesSlowPath() throws {
+        let size = 32
+        func blended(cornerAlpha: UInt8) throws -> [UInt8] {
+            var pixels: [UInt8] = []
+            for index in 0..<(size * size) {
+                pixels += [UInt8(index % 256), UInt8((index * 3) % 256), UInt8((index * 7) % 256), 255]
+            }
+            if cornerAlpha == 0 { pixels.replaceSubrange((pixels.count - 4)..., with: [0, 0, 0, 0]) }
+            let bitmap = CaptionBitmap(pixels: pixels, x: 2, y: 4, width: size, height: size,
+                                       canvasWidth: 64, canvasHeight: 64)
+            var made: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 64, 64, CaptionFrameMaker.pixelFormat, nil, &made)
+            let buffer = try XCTUnwrap(made)
+            CaptionFrameMaker.clear(buffer)
+            XCTAssertTrue(bitmap.blend(onto: buffer))
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            var seen: [UInt8] = []
+            for plane in 0..<2 {
+                let base = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
+                    .assumingMemoryBound(to: UInt8.self)
+                let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+                // 透明的角落在最後兩排，不比。
+                for row in 0..<(plane == 0 ? 34 : 17) {
+                    for column in 0..<64 { seen.append(base[row * rowBytes + column]) }
+                }
+            }
+            return seen
+        }
+        XCTAssertEqual(try blended(cornerAlpha: 255), try blended(cornerAlpha: 0))
+    }
+
     /// 沒有網路也不能失敗，只把這台系統給得出來的字型印出來看。
     func testFontsOffered() {
         let offered = CaptionFontStore.shared.offered()
