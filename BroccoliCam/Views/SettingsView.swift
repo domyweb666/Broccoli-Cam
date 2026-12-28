@@ -402,7 +402,7 @@ struct SettingsView: View {
                 lines.append("消除風聲：錄的時候就處理掉，錄完拿不回原本的風聲。")
             }
         }
-        lines.append("麥克風模式由系統管，按一下會打開系統選單，選了只對河馬相機 有效。要 iOS 26 以上，有些手機選不了。")
+        lines.append("麥克風模式由系統管，按一下會打開系統選單，選了只對河馬相機有效。要 iOS 26 以上，有些手機選不了。")
         return lines.joined(separator: "\n")
     }
 
