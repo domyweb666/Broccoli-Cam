@@ -262,6 +262,15 @@ final class LookPlanTests: XCTestCase {
         }
     }
 
+    /// 臉還沒量到時，直式的大標題要在一般自拍的臉下面，不能蓋住嘴巴。
+    func testOpenerKeepsOffTheMouthBeforeFaceIsMeasured() throws {
+        let canvas = CGSize(width: 1080, height: 1920)
+        let made = try XCTUnwrap(CaptionRenderer.opener(text: "時間不夠用？", style: CaptionStyle(), canvas: canvas,
+                                                        avoiding: nil))
+        XCTAssertGreaterThan(made.frame.midY, canvas.height * 0.45)
+        XCTAssertLessThan(made.frame.maxY, canvas.height * 0.58, "不能擠到字幕")
+    }
+
     /// 沒有網路也不能失敗，只把這台系統給得出來的字型印出來看。
     func testFontsOffered() {
         let offered = CaptionFontStore.shared.offered()

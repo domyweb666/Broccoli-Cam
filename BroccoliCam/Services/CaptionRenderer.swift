@@ -54,7 +54,9 @@ enum CaptionRenderer {
     }
 
     /// 開場大標題：和封面標題同一個樣子，疊到影格上用。
-    static func opener(text: String, style: CaptionStyle, canvas: CGSize, avoiding face: CGRect?) -> CaptionBitmap? {
+    static func opener(text: String, style: CaptionStyle, canvas: CGSize, avoiding measured: CGRect?) -> CaptionBitmap? {
+        // 臉還沒量到、或量不到：直式先當成臉在一般自拍的位置，字才不會蓋在嘴上，量好之後也不會跳很遠。
+        let face: CGRect? = measured ?? (canvas.height > canvas.width ? usualFace : nil)
         let width = Int(canvas.width.rounded())
         let height = Int(canvas.height.rounded())
         let spot: String = face.map { String(format: "%.3f,%.3f,%.3f,%.3f", $0.minX, $0.minY, $0.width, $0.height) } ?? ""
@@ -66,6 +68,9 @@ enum CaptionRenderer {
         cache.setObject(made, forKey: key, cost: made.byteCount)
         return made
     }
+
+    /// 直式自拍時臉大概的位置（0…1、原點左上）。
+    static let usualFace = CGRect(x: 0.3, y: 0.16, width: 0.4, height: 0.27)
 
     private static func title(text: String, style: CaptionStyle, canvas: CGSize, avoiding face: CGRect?) -> Painted? {
         let width = Int(canvas.width.rounded())

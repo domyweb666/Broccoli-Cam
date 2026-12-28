@@ -76,6 +76,11 @@ final class MyStyleUITests: XCTestCase {
         let name = app.textFields["名字"].firstMatch
         scrollTo(name, in: app)
         XCTAssertTrue(name.exists, "打開人名條，沒有名字可以填")
+        // 只露出上緣也算按得到，但點正中間會點到螢幕外；再捲到整格都在畫面裡。
+        for _ in 0..<4 where name.frame.maxY > app.frame.height * 0.85 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.85))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.6)))
+        }
         let isBlank: Bool = !((name.value as? String) ?? "").contains("陳多米")
         name.tap()
         if isBlank { name.typeText("陳多米") }

@@ -767,6 +767,8 @@ struct DemoProjectView: View {
                     await DemoProject.keepExtras(from: made.url)
                     screenReady = true
                 } else if mode == "settings" || mode.hasPrefix("achievements") {
+                    // 「我的風格」從預設開始，不留前一個測試記住的。
+                    UserDefaults.standard.removeObject(forKey: LookPreset.key)
                     screenReady = true
                     if mode == "achievementsBanner" {
                         try await Task.sleep(nanoseconds: 2_000_000_000)

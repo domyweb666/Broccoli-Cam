@@ -169,7 +169,8 @@ final class LookEditorUITests: XCTestCase {
     /// 完成頁的「畫面」列：寫做了什麼，點了打開「畫面」頁，完成回來。
     func testFinishRow() throws {
         let app = launch("lookFinish")
-        expect(button(app, "匯出到照片"), "匯出到照片", timeout: 420)
+        // 整輪第一條，模擬器剛開機；Intel 的機器做示範影片量到過八分多鐘。
+        expect(button(app, "匯出到照片"), "匯出到照片", timeout: 900)
         let row = buttonStarting(app, "畫面：推近 ")
         expect(row, "畫面：推近 N 處", timeout: 30)
         XCTAssertTrue(row.label.hasSuffix("・配圖 2 張・大標題・人名條"), "畫面列寫的不對：\(row.label)")
