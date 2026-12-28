@@ -19,31 +19,8 @@ enum AchievementEvent: String, CaseIterable {
     case longTake
 }
 
-/// 一張貼紙（成就）。
+/// 一個成就（一張郵票）。
 struct Achievement: Identifiable, Hashable {
-    /// 成就頁的分區。
-    enum Category: String, CaseIterable {
-        case recording
-        case editing
-        case export
-
-        var title: String {
-            switch self {
-            case .recording: return "錄影"
-            case .editing: return "剪輯"
-            case .export: return "出片"
-            }
-        }
-
-        var subtitle: String {
-            switch self {
-            case .recording: return "講完一段就算"
-            case .editing: return "錄完之後的收尾"
-            case .export: return "存進照片的成品"
-            }
-        }
-    }
-
     /// 怎樣算拿到。
     enum Rule: Hashable {
         /// 這件事做了幾次
@@ -56,9 +33,6 @@ struct Achievement: Identifiable, Hashable {
     let title: String
     /// 條件，畫面上寫在名稱下面。
     let detail: String
-    /// 貼紙圖還沒放進來時，占位圖中間畫的 SF Symbol。
-    let icon: String
-    let category: Category
     let rule: Rule
     /// 秘密的：沒拿到前不說名稱和條件。
     var secret = false
@@ -70,10 +44,19 @@ struct Achievement: Identifiable, Hashable {
         }
     }
 
-    /// 累積型：沒拿到時郵票上一圈進度環。
+    /// 累積型：沒拿到時，郵票邊上的小孔照進度亮。
     var isCumulative: Bool { goal > 1 }
 
-    /// Assets.xcassets 裡的貼紙圖名稱。
+    /// 畫面上數字後面的單位。存進照片算的是次數，同一支存兩次算兩次，所以不寫「支」。
+    var unit: String {
+        switch rule {
+        case .count(.recording, _): return "段"
+        case .count: return "次"
+        case .days: return "天"
+        }
+    }
+
+    /// Assets.xcassets 裡的郵票圖名稱。
     var imageName: String { "sticker-" + id }
     /// 沒拿到時用的深灰那張。兩張都由 tools/achievement_stamps.py 畫。
     var lockedImageName: String { imageName + "-locked" }
@@ -84,31 +67,29 @@ struct Achievement: Identifiable, Hashable {
 
     /// 舊版的 streak3、streak7 拿掉了；其他 id 沿用，已經拿到的不會不見。
     static let all: [Achievement] = [
-        Achievement(id: "firstRecording", title: "開錄了", detail: "錄完第一段", icon: "video.fill",
-                    category: .recording, rule: .count(.recording, 1)),
-        Achievement(id: "tenRecordings", title: "越講越順", detail: "錄完 10 段", icon: "video.badge.checkmark",
-                    category: .recording, rule: .count(.recording, 10)),
-        Achievement(id: "fiftyRecordings", title: "口播老手", detail: "錄完 50 段", icon: "star.fill",
-                    category: .recording, rule: .count(.recording, 50)),
-        Achievement(id: "days7", title: "熟面孔", detail: "有錄影的日子，加起來 7 天", icon: "calendar",
-                    category: .recording, rule: .days(7)),
-        Achievement(id: "days30", title: "老主顧", detail: "有錄影的日子，加起來 30 天，中間隔幾天都算",
-                    icon: "calendar.badge.checkmark", category: .recording, rule: .days(30)),
-        Achievement(id: "firstCut", title: "第一刀", detail: "第一次用剪一剪", icon: "scissors",
-                    category: .editing, rule: .count(.cut, 1)),
-        Achievement(id: "firstPatch", title: "漏講救回來", detail: "第一次補錄", icon: "record.circle",
-                    category: .editing, rule: .count(.patch, 1)),
-        Achievement(id: "firstCaption", title: "字幕上身", detail: "第一次做字幕", icon: "captions.bubble.fill",
-                    category: .editing, rule: .count(.caption, 1)),
-        Achievement(id: "firstTidy", title: "一鍵收工", detail: "第一次用一鍵整理", icon: "checklist",
-                    category: .editing, rule: .count(.tidy, 1)),
-        Achievement(id: "firstExport", title: "出片", detail: "第一次把成品存進照片", icon: "square.and.arrow.down.fill",
-                    category: .export, rule: .count(.export, 1)),
-        Achievement(id: "tenExports", title: "十支成品", detail: "存了 10 支成品", icon: "trophy.fill",
-                    category: .export, rule: .count(.export, 10)),
-        Achievement(id: "longTake", title: "一鏡到底", detail: "一口氣錄完一段超過 1 分鐘", icon: "timer",
-                    category: .export, rule: .count(.longTake, 1), secret: true)
+        Achievement(id: "firstRecording", title: "開錄了", detail: "錄完第一段", rule: .count(.recording, 1)),
+        Achievement(id: "tenRecordings", title: "越講越順", detail: "錄完 10 段", rule: .count(.recording, 10)),
+        Achievement(id: "fiftyRecordings", title: "口播老手", detail: "錄完 50 段", rule: .count(.recording, 50)),
+        Achievement(id: "days7", title: "熟面孔", detail: "有錄影的日子，加起來 7 天", rule: .days(7)),
+        Achievement(id: "days30", title: "老主顧", detail: "有錄影的日子，加起來 30 天，中間隔幾天都算", rule: .days(30)),
+        Achievement(id: "firstCut", title: "第一刀", detail: "第一次用剪一剪", rule: .count(.cut, 1)),
+        Achievement(id: "firstPatch", title: "漏講救回來", detail: "第一次補錄", rule: .count(.patch, 1)),
+        Achievement(id: "firstCaption", title: "字幕上身", detail: "第一次做字幕", rule: .count(.caption, 1)),
+        Achievement(id: "firstTidy", title: "一鍵收工", detail: "第一次用一鍵整理", rule: .count(.tidy, 1)),
+        Achievement(id: "firstExport", title: "出片", detail: "第一次把成品存進照片", rule: .count(.export, 1)),
+        Achievement(id: "tenExports", title: "十支成品", detail: "存了 10 支成品", rule: .count(.export, 10)),
+        Achievement(id: "longTake", title: "一鏡到底", detail: "一口氣錄完一段超過 1 分鐘", rule: .count(.longTake, 1), secret: true)
     ]
+}
+
+/// 成就頁最上面「下一個」放什麼。
+enum AchievementNext: Equatable {
+    /// 可以累積的：現在數到多少
+    case counting(Achievement, value: Int)
+    /// 可以累積的都拿到了，剩下做一次就拿到的
+    case once(Achievement)
+    /// 全部拿到了
+    case allDone
 }
 
 /// 算進度、算有沒有拿到。都是純函式，不碰存檔和畫面。
@@ -124,11 +105,37 @@ enum AchievementRules {
         }
     }
 
-    /// 進度環的百分比：0 是還沒開始，有進度就落在 1～99（100 是拿到了，不畫環）。
-    static func percent(value: Int, goal: Int) -> Int {
-        guard value > 0, goal > 0 else { return 0 }
-        let rounded = Int((Double(value) / Double(goal) * 100).rounded())
-        return min(99, max(1, rounded))
+    /// 還差多少，最少 0。
+    static func remaining(value: Int, goal: Int) -> Int {
+        max(0, goal - value)
+    }
+
+    /// 「下一個」：還沒拿到、可以累積的裡面，完成比例最高的；一樣高就挑還差最少的；再一樣照清單順序。
+    /// 可以累積的都拿到了，才輪到清單裡第一個還沒做的。
+    static func next(counts: [String: Int], dayCount: Int, unlocked: Set<String>) -> AchievementNext {
+        let left: [Achievement] = Achievement.all.filter { !unlocked.contains($0.id) }
+        var best: Achievement?
+        var bestValue = 0
+        for achievement in left where achievement.isCumulative && !achievement.secret {
+            let now: Int = min(achievement.goal, value(achievement, counts: counts, dayCount: dayCount))
+            if let current = best,
+               !isCloser(value: now, goal: achievement.goal, than: bestValue, of: current.goal) {
+                continue
+            }
+            best = achievement
+            bestValue = now
+        }
+        if let best { return .counting(best, value: bestValue) }
+        if let first = left.first { return .once(first) }
+        return .allDone
+    }
+
+    /// 前面那個是不是比後面那個更快拿到。比例用整數交叉相乘比，不會有小數誤差。
+    static func isCloser(value: Int, goal: Int, than otherValue: Int, of otherGoal: Int) -> Bool {
+        let mine: Int = value * otherGoal
+        let other: Int = otherValue * goal
+        if mine != other { return mine > other }
+        return remaining(value: value, goal: goal) < remaining(value: otherValue, goal: otherGoal)
     }
 
     /// 這次新拿到的：還沒拿過、數字到了。
@@ -153,7 +160,7 @@ enum AchievementRules {
 }
 
 /// 成就：次數、有錄影的日子、拿到的時間、還沒看過的，都存在 UserDefaults。只在主執行緒用。
-/// 永遠開著，沒有開關：數成就、拿貼紙不該讓人選要不要。
+/// 永遠開著，沒有開關：數成就、拿郵票不該讓人選要不要。
 final class AchievementStore: ObservableObject {
     static let shared = AchievementStore()
 
@@ -203,19 +210,21 @@ final class AchievementStore: ObservableObject {
         min(achievement.goal, AchievementRules.value(achievement, counts: counts, dayCount: dayCount))
     }
 
-    /// 進度環的百分比：累積型、沒拿到、不是秘密才有。
-    func ringPercent(_ achievement: Achievement) -> Int? {
+    /// 沒拿到的累積型數到多少；拿到了、做一次就拿到的、秘密的是 nil。
+    func progress(_ achievement: Achievement) -> Int? {
         guard achievement.isCumulative, !achievement.secret, !isUnlocked(achievement) else { return nil }
-        return AchievementRules.percent(
-            value: AchievementRules.value(achievement, counts: counts, dayCount: dayCount),
-            goal: achievement.goal
-        )
+        return value(achievement)
+    }
+
+    /// 成就頁最上面「下一個」放什麼。
+    var next: AchievementNext {
+        AchievementRules.next(counts: counts, dayCount: dayCount, unlocked: Set(unlocked.keys))
     }
 
     /// 拿到幾張（只算現在清單上的）。
     var unlockedCount: Int { Achievement.all.filter { isUnlocked($0) }.count }
 
-    /// 拿到的貼紙，新到舊（只算現在清單上的）。同一個時間拿到的照清單順序。設定頁最上面那一排用。
+    /// 拿到的郵票，新到舊（只算現在清單上的）。同一個時間拿到的照清單順序。設定頁最上面那一排用。
     var recent: [Achievement] {
         var got: [(order: Int, time: Double, achievement: Achievement)] = []
         for (order, achievement) in Achievement.all.enumerated() {

@@ -2,7 +2,7 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// 拿到新貼紙時從上面滑下來的一條：貼紙小圖＋「拿到新郵票：名稱」。
+/// 拿到新郵票時從上面滑下來的一條：郵票小圖＋「拿到新郵票：名稱」。
 /// 好幾張一起拿到合成一條「拿到 3 張新郵票」。5 秒後自己收；不發通知、不蓋整頁。
 struct AchievementBanner: View {
     let achievements: [Achievement]
@@ -12,8 +12,10 @@ struct AchievementBanner: View {
         Button(action: onTap) {
             HStack(spacing: 12) {
                 if let first = achievements.first {
-                    StickerView(achievement: first, got: true, size: 52)
+                    // 橫的比直的寬，一樣留 60 寬，字的位置才不會跟著跳。
+                    StickerView(achievement: first, got: true, box: CGSize(width: 60, height: 52))
                         .rotationEffect(.degrees(-6))
+                        .frame(width: 60, height: 52)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(AchievementText.bannerTitle(achievements))
@@ -31,7 +33,7 @@ struct AchievementBanner: View {
                     .foregroundStyle(AchievementPalette.creamTertiary)
                     .accessibilityHidden(true)
             }
-            .padding(.leading, 8)
+            .padding(.leading, 12)
             .padding(.trailing, 16)
             .padding(.vertical, 6)
             .background(AchievementPalette.banner, in: RoundedRectangle(cornerRadius: 32, style: .continuous))

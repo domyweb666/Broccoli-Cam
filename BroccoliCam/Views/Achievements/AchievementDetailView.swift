@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// 一張貼紙的詳情：日期膠囊、名稱、條件、大貼紙、「關閉」。
-/// 大貼紙可以用手指拖著轉（上限 ±34 度，放開彈回），一條斜的反光跟著角度走、只落在貼紙上。
-/// 新拿到的第一次打開時貼紙「啪」貼上來。減少動態開著：不轉、不貼。
+/// 一張郵票的詳情：名稱、條件、大郵票、哪天拿到或還差多少、「關閉」。
+/// 大郵票可以用手指拖著轉（上限 ±34 度，放開彈回），一條斜的反光跟著角度走、只落在郵票上。
+/// 拿到的右下角蓋日期章；還沒拿到的，邊上的小孔照進度亮。
+/// 新拿到的第一次打開時郵票「啪」貼上來。減少動態開著：不轉、不貼。
 struct AchievementDetailView: View {
     let achievement: Achievement
     /// 從拿到那一條打開時（UIKit 直接蓋上來）由外面收；nil 用環境的 dismiss。
@@ -10,6 +11,7 @@ struct AchievementDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var store = AchievementStore.shared
     /// 已經貼好了。新拿到的（還沒看過）一開始是 false，打開時貼上來
     @State private var stuck: Bool
@@ -28,28 +30,24 @@ struct AchievementDetailView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            dateCapsule
-            Text(AchievementText.shownName(achievement, got: date != nil))
-                .font(.title.bold())
-                .foregroundStyle(AchievementPalette.cream)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 20)
-                .accessibilityAddTraits(.isHeader)
-            Text(AchievementText.shownCondition(achievement, got: date != nil))
-                .font(.body)
-                .foregroundStyle(AchievementPalette.creamSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
-            stage
-            if !reduceMotion {
-                Text(date != nil ? AchievementText.hintGot : AchievementText.hintLocked)
-                    .font(.footnote)
-                    .foregroundStyle(AchievementPalette.creamTertiary)
-                    .padding(.bottom, 12)
-                    .accessibilityHidden(true)
+        VStack(spacing: 12) {
+            // 輔助使用的大字放不進一頁，改成可以捲，「關閉」留在最下面。
+            if typeSize.isAccessibilitySize {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        words
+                        stage
+                            .frame(height: 260)
+                        status
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    words
+                    stage
+                    status
+                }
             }
             Button(AchievementText.close) {
                 close()
@@ -76,25 +74,64 @@ struct AchievementDetailView: View {
         .onAppear(perform: appear)
     }
 
-    /// 「2026/12/13 拿到」「6／20」「還沒拿到」
-    private var dateCapsule: some View {
-        let text: String
-        if let date {
-            text = AchievementText.day(date) + " 拿到"
-        } else if achievement.isCumulative, !achievement.secret {
-            text = AchievementText.count(store.value(achievement), of: achievement.goal)
-        } else {
-            text = AchievementText.notYet
+    private var words: some View {
+        VStack(spacing: 8) {
+            Text(AchievementText.shownName(achievement, got: date != nil))
+                .font(.title.weight(.black))
+                .foregroundStyle(AchievementPalette.cream)
+                .accessibilityAddTraits(.isHeader)
+            Text(AchievementText.shownCondition(achievement, got: date != nil))
+                .font(.body)
+                .foregroundStyle(AchievementPalette.creamSecondary)
         }
-        let color: Color = date != nil ? AchievementPalette.accent : AchievementPalette.creamSecondary
-        return AchievementPill(text: text, color: color)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// 放大貼紙的地方。整塊都能拖（手指不用剛好按在貼紙上）
+    /// 「2026/12/13 拿到」「5／7 天，還差 2 天」「還沒拿到」，下面一句小字。
+    private var status: some View {
+        let progress: Int? = store.progress(achievement)
+        let shown: String
+        let spoken: String
+        if let date {
+            shown = AchievementText.day(date) + " " + AchievementText.got
+            spoken = shown
+        } else if let progress {
+            shown = AchievementText.progress(progress, of: achievement)
+            spoken = AchievementText.spokenProgress(progress, of: achievement)
+        } else {
+            shown = AchievementText.notYet
+            spoken = shown
+        }
+        return VStack(spacing: 6) {
+            Text(shown)
+                .font(.title2.weight(.bold).monospacedDigit())
+                .foregroundStyle(AchievementPalette.accent)
+                .accessibilityLabel(spoken)
+            if let small = hint(progress) {
+                Text(small)
+                    .font(.footnote)
+                    .foregroundStyle(AchievementPalette.creamSecondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, 4)
+    }
+
+    /// 減少動態開著時不能轉，就不寫可以轉。
+    private func hint(_ progress: Int?) -> String? {
+        if progress != nil { return AchievementText.hintHoles }
+        if reduceMotion { return nil }
+        return date != nil ? AchievementText.hintGot : AchievementText.hintLocked
+    }
+
+    /// 放大郵票的地方。整塊都能拖（手指不用剛好按在郵票上）
     private var stage: some View {
         GeometryReader { geo in
-            let side: CGFloat = min(min(geo.size.width, geo.size.height) * 0.9, 290)
-            sticker(side)
+            let widest: CGFloat = achievement.stampSize.width > achievement.stampSize.height ? 330 : 240
+            stamp(CGSize(width: min(geo.size.width * 0.9, widest), height: geo.size.height * 0.86))
                 .frame(width: geo.size.width, height: geo.size.height)
         }
         .frame(minHeight: 160)
@@ -102,11 +139,18 @@ struct AchievementDetailView: View {
         .gesture(turn, including: reduceMotion ? .none : .all)
     }
 
-    private func sticker(_ side: CGFloat) -> some View {
-        let percent: Int? = store.ringPercent(achievement)
-        return StickerView(achievement: achievement, got: date != nil, size: side, percent: percent)
+    private func stamp(_ box: CGSize) -> some View {
+        let scale: CGFloat = achievement.stampScale(in: box)
+        return StickerView(achievement: achievement, got: date != nil, box: box, progress: store.progress(achievement))
             .overlay {
-                glare(side)
+                glare
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let date {
+                    // 章的中心離右邊 13、離下面 9，會蓋出郵票外面一點。
+                    StampPostmark(date: date, scale: scale)
+                        .offset(x: (StampPostmark.radius - 13) * scale, y: (StampPostmark.radius - 9) * scale)
+                }
             }
             .rotationEffect(.degrees(-4))
             .rotation3DEffect(.degrees(tilt.y), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
@@ -117,8 +161,8 @@ struct AchievementDetailView: View {
             .opacity(stuck ? 1 : 0)
     }
 
-    /// 反光：一條斜的亮帶，左右轉時從一邊掃到另一邊；用貼紙的形狀當遮罩，只亮在貼紙上
-    private func glare(_ side: CGFloat) -> some View {
+    /// 反光：一條斜的亮帶，左右轉時從一邊掃到另一邊；用郵票的形狀當遮罩，只亮在郵票上
+    private var glare: some View {
         let center: Double = 1.4925 - 2 * (0.5 - tilt.y / StickerTilt.limit * 0.45)
         return LinearGradient(
             stops: [
@@ -130,10 +174,9 @@ struct AchievementDetailView: View {
             startPoint: UnitPoint(x: center - 1.36, y: -0.13),
             endPoint: UnitPoint(x: center + 1.36, y: 1.13)
         )
-        .frame(width: side, height: side)
         .mask {
-            StickerShape(achievement: achievement, color: .white)
-                .frame(width: side, height: side)
+            Image(date != nil ? achievement.imageName : achievement.lockedImageName)
+                .resizable()
         }
         .opacity(date != nil ? 1 : 0.35)
         .allowsHitTesting(false)
@@ -183,7 +226,7 @@ struct AchievementDetailView: View {
     }
 }
 
-/// 大貼紙的角度（度）。沒人碰時微微斜著放。
+/// 大郵票的角度（度）。沒人碰時微微斜著放。
 private struct StickerTilt: Equatable {
     static let rest = StickerTilt(x: 6, y: -12)
     /// 最多轉幾度

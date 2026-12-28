@@ -19,7 +19,7 @@ struct SettingsView: View {
 
     /// 想關掉分段錄影，等使用者確認已錄的段落先收起來。
     @State private var wantedSegmented: Bool?
-    /// 成就卡上點的那張貼紙，蓋上來看詳情。
+    /// 成就卡上點的那張郵票，蓋上來看詳情。
     @State private var stickerDetail: Achievement?
 
     private var fpsOptions: [Int] {
@@ -128,10 +128,10 @@ struct SettingsView: View {
     }
 
     /// 成就卡，放在最上面：一個 Section 兩列，系統畫成一張圓角卡。
-    /// 上面一列是拿到幾張和拿到的貼紙，點一張看詳情；下面一列進成就頁。成就永遠開著，不放開關。
+    /// 上面一列是拿到幾張和拿到的郵票，點一張看詳情；下面一列進成就頁。成就永遠開著，不放開關。
     private var achievementSection: some View {
         Section {
-            // 左右邊距拿掉，那排貼紙才能捲到卡片邊緣（字和小卡自己留 16）。
+            // 左右邊距拿掉，那排郵票才能捲到卡片邊緣（字和小卡自己留 16）。
             AchievementSummaryRow(store: achievements) { achievement in
                 stickerDetail = achievement
             }

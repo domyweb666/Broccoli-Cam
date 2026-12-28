@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 設定頁最上面那張成就卡的上面一列：「成就」和拿到幾張，下面一排拿到的貼紙小卡（新到舊，可以橫著捲）。
+/// 設定頁最上面那張成就卡的上面一列：「成就」和拿到幾張，下面一排拿到的郵票小卡（新到舊，可以橫著捲）。
 /// 點一張由外面打開詳情。一張都還沒拿到時，改寫一行怎麼拿第一張。
 /// 底下「所有成就」那一列在 SettingsView，兩列同一個 Section，系統畫成一張圓角卡。
 struct AchievementSummaryRow: View {
@@ -10,7 +10,7 @@ struct AchievementSummaryRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            stickers
+            stamps
         }
     }
 
@@ -33,7 +33,7 @@ struct AchievementSummaryRow: View {
     }
 
     /// 這一列的左右邊距在設定頁拿掉了（listRowInsets），小卡才能捲到卡片邊緣；字和第一張小卡自己留 16。
-    @ViewBuilder private var stickers: some View {
+    @ViewBuilder private var stamps: some View {
         let recent: [Achievement] = store.recent
         if recent.isEmpty {
             Text(AchievementText.firstHint)
@@ -57,7 +57,7 @@ struct AchievementSummaryRow: View {
         }
     }
 
-    /// 一張小卡：貼紙、名稱、哪一天拿到。還沒點開看過的右上有「新」。
+    /// 一張小卡：郵票、名稱、哪一天拿到。郵票有直有橫，放進一樣大的框，下面的字才對得齊。還沒點開看過的右上有「新」。
     /// 按鈕一定要用自訂樣式：List 的一列裡用預設樣式，整列會變成同一顆，分不出按的是哪一張。
     private func card(_ achievement: Achievement, date: Date) -> some View {
         let isNew: Bool = store.fresh.contains(achievement.id)
@@ -66,13 +66,14 @@ struct AchievementSummaryRow: View {
             onOpen(achievement)
         } label: {
             VStack(spacing: 4) {
-                StickerView(achievement: achievement, got: true, size: 84)
+                StickerView(achievement: achievement, got: true, box: CGSize(width: 104, height: 84))
+                    .frame(height: 84)
                 Text(achievement.title)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AchievementPalette.cream)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                Text(AchievementText.shortDay(date) + " 拿到")
+                Text(AchievementText.gotOn(date))
                     .font(.system(size: 14).monospacedDigit())
                     .foregroundStyle(AchievementPalette.creamSecondary)
                     .lineLimit(1)
@@ -83,11 +84,12 @@ struct AchievementSummaryRow: View {
             .overlay(alignment: .topTrailing) {
                 if isNew {
                     AchievementNewTag()
+                        .padding(8)
                 }
             }
             .contentShape(shape)
         }
         .buttonStyle(StickerPressStyle())
-        .accessibilityLabel(AchievementText.spoken(achievement, date: date, percent: nil))
+        .accessibilityLabel(AchievementText.spoken(achievement, date: date, progress: nil))
     }
 }
