@@ -412,6 +412,12 @@ struct VideoReviewView: View {
                     .foregroundStyle(Theme.accent)
                     .multilineTextAlignment(.center)
             }
+            if finish.hasOnlyCards, let project = finish.project, let reason = pass.cardsNote(for: project) {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(CutLook.text72)
+                    .multilineTextAlignment(.center)
+            }
             Text(primaryNote)
                 .font(.caption)
                 .foregroundStyle(CutLook.text60)
@@ -444,7 +450,7 @@ struct VideoReviewView: View {
     }
 
     /// 什麼加工都沒有：匯出就是原片。
-    private var isFresh: Bool { !ExportPlan.hasWork(finish.project, captions: true) }
+    private var isFresh: Bool { !finish.hasWork }
 
     private var primaryNote: String {
         isFresh ? "原片照樣存一支" : "剪輯、聲音、字幕一次做進去；原片留在 App 裡"
@@ -642,10 +648,10 @@ struct VideoReviewView: View {
             let isListening: Bool = finish.project?.lines.isEmpty ?? true
             return FinishRowValue(text: isListening ? "正在準備，先聽你講了什麼…" : "正在準備…", isDone: false)
         }
-        guard let project = finish.project, ExportPlan.hasLook(project) else {
+        guard let project = finish.project, finish.hasLook else {
             return FinishRowValue(text: "還沒加", isDone: false)
         }
-        let plan: LookPlan = project.lookPlan
+        let plan: LookPlan = finish.lookPlan
         var parts: [String] = []
         if project.clips.count > 1, project.visuals.pushIn {
             // 分段錄、補錄過的接點要打開影片才知道，這裡算出來的會少，不寫幾處。

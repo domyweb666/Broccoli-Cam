@@ -25,8 +25,20 @@ final class FinishModel: ObservableObject {
     let video: RecordedVideo
     /// 這支影片的字幕專案。沒有是 nil。換了之後看補錄還能不能復原（之後又剪過、改過字就不能）。
     @Published private(set) var project: CaptionProject? {
-        didSet { checkPatchUndo() }
+        didSet {
+            if project != oldValue { measureWork() }
+            checkPatchUndo()
+        }
     }
+    // 下面四樣跟著 project 走，換專案時算一次存著。要斷詞、排推近，不能每次重畫都算。
+    /// 推近、配圖、標題。沒有專案是空的。
+    private(set) var lookPlan = LookPlan()
+    /// 「畫面」有加東西（ExportPlan.hasLook）。
+    private(set) var hasLook = false
+    /// 有加工，要字幕的也算（ExportPlan.hasWork）。
+    private(set) var hasWork = false
+    /// 只因為大標題、人名條才算加工（ExportPlan.hasOnlyCards）。
+    private(set) var hasOnlyCards = false
     /// 正在準備補錄畫面、或把補錄插進去、復原。
     @Published private(set) var isPatching = false
     /// 這次開著完成頁補錄的，照先後。復原從最後一筆開始，退掉一筆，前一筆就接著能退。
@@ -80,8 +92,10 @@ final class FinishModel: ObservableObject {
     /// 一鍵整理之前有沒有開自動推近，「復原」退回去。
     private var pushInBeforeTidy: Bool?
     private var pushInAfterTidy: Bool?
-    /// 為了自動放大標題、人名條才建的專案。影片丟掉時，沒動過的一起收掉。
+    /// 為了自動放大標題、人名條才建的專案。影片丟掉、完成頁關掉時，沒動過的一起收掉。素材頁打開的不會有。
     private var presetProject: (id: UUID, visuals: VisualSettings)?
+    /// 完成頁關掉了。
+    private var isClosed = false
 
     var changedSinceTidy: Bool {
         guard tidy == .done, let project, let after = afterTidy else { return false }
@@ -157,6 +171,21 @@ final class FinishModel: ObservableObject {
     }
 
     // MARK: - 給畫面的
+
+    /// 專案換了，跟著算一次。
+    private func measureWork() {
+        guard let project else {
+            lookPlan = LookPlan()
+            hasLook = false
+            hasWork = false
+            hasOnlyCards = false
+            return
+        }
+        lookPlan = project.lookPlan
+        hasLook = ExportPlan.hasLook(project, plan: lookPlan)
+        hasWork = hasLook || ExportPlan.hasOtherWork(project, captions: true)
+        hasOnlyCards = ExportPlan.hasOnlyCards(project, plan: lookPlan)
+    }
 
     var isTidying: Bool {
         if case .working = tidy { return true }
@@ -386,9 +415,23 @@ final class FinishModel: ObservableObject {
         defer { isBusy = false }
         do {
             let made: CaptionProject = try await freshProject(sources: sources, whole: whole, style: style).0
-            project = made
             presetProject = (made.id, made.visuals)
+            guard !isClosed else {
+                // 還在建的時候頁面就關掉了。
+                leavePresetProject()
+                return
+            }
+            project = made
             sound.sync(made)
+            reloadPreview()
+            // 大標題要避開臉。
+            guard made.visuals.opener.shown != nil, made.visuals.face == nil,
+                  let face = await FaceFinder.find(made), !isClosed else { return }
+            var latest: CaptionProject = try await store.open(made.id)
+            guard latest.visuals.face == nil else { return }
+            latest.visuals.face = face
+            try await save(latest)
+            project = latest
             reloadPreview()
         } catch {
             problem = "「我的風格」沒套上：\(error.localizedDescription)"
@@ -400,6 +443,14 @@ final class FinishModel: ObservableObject {
         guard let made = presetProject else { return }
         presetProject = nil
         Task { await CaptionStore.shared.discardIfEmpty(made.id, preset: made.visuals) }
+    }
+
+    /// 完成頁關掉：自動建的那份，沒動過、沒匯出過的收掉，不然素材頁會多一份沒人做過的。同一支再打開會重新建。
+    /// 算過額度的留著：收掉再建會換編號，同一支影片就多扣一次。原片不見了的也留著，那份是最後一份。
+    private func leavePresetProject() {
+        guard let made = presetProject, !PurchaseStore.shared.ledger.contains(made.id),
+              FileManager.default.fileExists(atPath: video.url.path) else { return }
+        dropPresetProject()
     }
 
     // MARK: - 聲音
@@ -513,9 +564,9 @@ final class FinishModel: ObservableObject {
                 var base = current
                 base.cuts = base.cuts.filter { $0.reason == .manual }
                 let before = (cuts: current.cuts, sound: current.sound)
+                let pushedBefore: Bool = current.visuals.pushIn
                 current.cuts = base.oneTapCuts(levels: levels)
                 current.sound.isOn = true
-                pushInBeforeTidy = pushInBeforeTidy ?? current.visuals.pushIn
                 if LookPreset.load().pushIn, !current.visuals.pushIn {
                     current.visuals.pushIn = true
                     if current.visuals.face == nil { current.visuals.face = await FaceFinder.find(current) }
@@ -526,6 +577,7 @@ final class FinishModel: ObservableObject {
                 project = current
                 // 沒聽到、再試一次的，復原要回到第一次整理之前。
                 beforeTidy = beforeTidy ?? before
+                pushInBeforeTidy = pushInBeforeTidy ?? pushedBefore
                 afterTidy = (cuts: current.cuts, sound: current.sound)
                 pushInAfterTidy = current.visuals.pushIn
                 for index in patchSteps.indices { patchSteps[index].tidyCuts = nil }
@@ -906,7 +958,7 @@ final class FinishModel: ObservableObject {
             let lines: [CaptionLine] = ExportPlan.burnsCaptions(current) ? ExportPlan.captionLines(current) : []
             let cuts: [CaptionCut] = ExportPlan.hasCuts(current) ? current.activeCuts : []
             let patched: Bool = ExportPlan.hasPatch(current)
-            let look: LookSource? = ExportPlan.hasLook(current) ? CaptionBridge.lookSource(current) : nil
+            let look: LookSource? = hasLook ? CaptionBridge.lookSource(current) : nil
             guard patched || look != nil || video.projectID != nil || !cuts.isEmpty || !lines.isEmpty || soundFile != nil else { return nil }
             return PreviewKey(clips: patched ? current.clips : [], cuts: cuts, lines: lines,
                               style: current.style, sound: soundFile, look: look)
@@ -996,6 +1048,8 @@ final class FinishModel: ObservableObject {
         freshTask?.cancel()
         previewTask?.cancel()
         sound.cancel()
+        isClosed = true
+        leavePresetProject()
     }
 
     func show(_ text: String) {

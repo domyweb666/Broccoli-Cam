@@ -63,7 +63,7 @@ final class CaptionVideo: @unchecked Sendable {
     private var loaded: Media?
     /// 每改一次加一，等 0.2 秒後還是同一號才重畫，連續打字只畫最後一次。
     private var refreshTicket = 0
-    /// 上次檢查之後第一次改之前的字幕，用來判斷停著的那一格有沒有變。
+    /// 上次檢查之後第一次改之前的字幕和「畫面」，用來判斷停著的那一格有沒有變。
     private var refreshBaseline: CaptionOverlay.State?
     @MainActor private weak var currentItem: AVPlayerItem?
 
@@ -209,7 +209,7 @@ final class CaptionVideo: @unchecked Sendable {
             if loaded == nil { loaded = media }
             return rawCaptions
         }
-        applyLook(media)
+        overlay.setPlan(lookPlan(media))
         // prepare 之前就給過字幕的，現在才知道怎麼換時間。
         if isEdited, let waiting {
             overlay.set(lines: media.timeline.lines(waiting.lines), style: waiting.style)
@@ -227,20 +227,16 @@ final class CaptionVideo: @unchecked Sendable {
 
     // MARK: - 畫面（推近、配圖、標題）
 
-    /// 換一份「畫面」。還沒 prepare 先記著，準備好再算（要知道接點在哪）。停著的那一格會重畫。
+    /// 換一份「畫面」。還沒 prepare 先記著，準備好再算（要知道接點在哪）。
+    /// 算出來一樣就不動；不一樣的，停手 0.2 秒後，停著的那一格附近真的變了才重畫，跟 update 共用同一次。
     func setLook(_ source: LookSource?) {
         let media: Media? = lock.withLock {
             guard look != source else { return nil }
             look = source
             return loaded
         }
-        guard let media else { return }
-        applyLook(media)
-        Task { @MainActor [weak self] in self?.refresh() }
-    }
-
-    private func applyLook(_ media: Media) {
-        overlay.setPlan(lookPlan(media))
+        guard let media, let previous = overlay.setPlan(lookPlan(media)) else { return }
+        refreshSoon(since: previous)
     }
 
     /// 照這條時間軸算好的計畫。燒錄也用這一份。
@@ -345,6 +341,11 @@ final class CaptionVideo: @unchecked Sendable {
     /// lines 一律給原時間的（專案裡存的那樣），有剪法時這裡會換成成品時間。
     func update(lines: [CaptionLine], style: CaptionStyle) {
         guard let previous = overlay.replace(lines: placed(lines, style: style), style: style) else { return }
+        refreshSoon(since: previous)
+    }
+
+    /// 字幕或「畫面」改了，previous 是改之前的。連著改只重畫最後一次，比的是第一次改之前的樣子。
+    private func refreshSoon(since previous: CaptionOverlay.State) {
         let ticket: Int = lock.withLock {
             if refreshBaseline == nil { refreshBaseline = previous }
             refreshTicket += 1
@@ -379,7 +380,7 @@ final class CaptionVideo: @unchecked Sendable {
         refresh(since: nil)
     }
 
-    /// previous 是改之前的字幕；停著那一格前後的句子跟它一樣就不換。nil 一律換。
+    /// previous 是改之前的字幕和「畫面」；停著那一格前後跟它一樣就不換。nil 一律換。
     @MainActor
     private func refresh(since previous: CaptionOverlay.State?) {
         guard let media = current, let item = currentItem else { return }
@@ -404,10 +405,11 @@ final class CaptionOverlay: @unchecked Sendable {
         let emphasis: String
     }
 
-    /// 某一刻的全部字幕，給 CaptionVideo 比對改之前和改之後。
+    /// 某一刻的全部字幕和「畫面」，給 CaptionVideo 比對改之前和改之後。
     struct State {
         fileprivate let entries: [Entry]
         fileprivate let style: CaptionStyle
+        fileprivate let plan: LookPlan
     }
 
     private let lock = NSLock()
@@ -417,8 +419,15 @@ final class CaptionOverlay: @unchecked Sendable {
     private var isHidden = false
     private var plan = LookPlan()
 
-    func setPlan(_ next: LookPlan) {
-        lock.withLock { plan = next }
+    /// 有變化時回改之前的，沒有變化回 nil。兩份都是空的，裡面的設定不一樣也畫不出東西，不算變。
+    @discardableResult
+    func setPlan(_ next: LookPlan) -> State? {
+        lock.withLock {
+            if next == plan || (next.isEmpty && plan.isEmpty) { return nil }
+            let previous = State(entries: entries, style: style, plan: plan)
+            plan = next
+            return previous
+        }
     }
 
     /// 這個時間推近多少、中心在哪。沒推近是 nil。
@@ -479,7 +488,7 @@ final class CaptionOverlay: @unchecked Sendable {
             .map { Entry(start: $0.start, end: $0.end, text: $0.text, emphasis: $0.emphasis ?? "") }
         return lock.withLock {
             if fresh == entries && newStyle == style { return nil }
-            let previous = State(entries: entries, style: style)
+            let previous = State(entries: entries, style: style, plan: plan)
             entries = fresh
             style = newStyle
             return previous
@@ -495,6 +504,7 @@ final class CaptionOverlay: @unchecked Sendable {
         }
         return lock.withLock {
             if style != previous.style { return true }
+            if plan.differs(from: previous.plan, start: seconds - margin, end: seconds + margin) { return true }
             return near(entries) != near(previous.entries)
         }
     }
@@ -565,15 +575,18 @@ final class CaptionFrameMaker {
     private let placements: [Placement]
     private let overlay: CaptionOverlay
     private let isPreview: Bool
+    private let usesGPU: Bool
     private var transfer: VTPixelTransferSession?
 
-    init(size: CGSize, placements: [Placement], overlay: CaptionOverlay, isPreview: Bool) {
+    /// usesGPU 給 false 就一律不用顯示晶片，只有測試會給。
+    init(size: CGSize, placements: [Placement], overlay: CaptionOverlay, isPreview: Bool, usesGPU: Bool = true) {
         self.size = size
         self.width = Int(size.width)
         self.height = Int(size.height)
         self.placements = placements
         self.overlay = overlay
         self.isPreview = isPreview
+        self.usesGPU = usesGPU
         // 要在前景就開始聽，之後才知道進了背景。
         _ = CaptionGPUAccess.shared
     }
@@ -627,7 +640,7 @@ final class CaptionFrameMaker {
             return Pending(output: output, drawing: nil)
         }
 
-        if CaptionGPUAccess.shared.isAllowed,
+        if usesGPU, CaptionGPUAccess.shared.isAllowed,
            let drawing = startDrawing(source, placement: placement, layers: layers, zoom: zoom, to: output) {
             return Pending(output: output, drawing: drawing)
         }
@@ -756,14 +769,18 @@ final class CaptionFrameMaker {
         // 推近：標出來源要用的那一塊，系統只拿那一塊去縮放。
         let wide = Double(CVPixelBufferGetWidth(source))
         let tall = Double(CVPixelBufferGetHeight(source))
-        let part = CGSize(width: wide / zoom.scale, height: tall / zoom.scale)
-        let left: Double = wide * zoom.center.x * (1 - 1 / zoom.scale)
-        let top: Double = tall * zoom.center.y * (1 - 1 / zoom.scale)
+        let partWidth: Double = wide / zoom.scale
+        let partHeight: Double = tall / zoom.scale
+        let left: Double = (wide - partWidth) * Double(zoom.center.x)
+        let top: Double = (tall - partHeight) * Double(zoom.center.y)
+        // 這一塊的中心離整張的中心多遠，往右、往下是正的。
+        let offsetX: Double = left + partWidth / 2 - wide / 2
+        let offsetY: Double = top + partHeight / 2 - tall / 2
         let aperture: [String: Any] = [
-            kCVImageBufferCleanApertureWidthKey as String: part.width,
-            kCVImageBufferCleanApertureHeightKey as String: part.height,
-            kCVImageBufferCleanApertureHorizontalOffsetKey as String: left + part.width / 2 - wide / 2,
-            kCVImageBufferCleanApertureVerticalOffsetKey as String: top + part.height / 2 - tall / 2
+            kCVImageBufferCleanApertureWidthKey as String: partWidth,
+            kCVImageBufferCleanApertureHeightKey as String: partHeight,
+            kCVImageBufferCleanApertureHorizontalOffsetKey as String: offsetX,
+            kCVImageBufferCleanApertureVerticalOffsetKey as String: offsetY
         ]
         CVBufferSetAttachment(source, kCVImageBufferCleanApertureKey, aperture as CFDictionary, .shouldNotPropagate)
         defer { CVBufferRemoveAttachment(source, kCVImageBufferCleanApertureKey) }

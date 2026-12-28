@@ -42,6 +42,8 @@ final class CaptionFontStore: @unchecked Sendable {
 
     private let lock = NSLock()
     private var ready: [CaptionFont: String] = [.pingfang: CaptionFontStore.fallback]
+    /// 找過、手機裡現在沒有的。跟系統要過（load）才再找一次，畫每一格時不用一直找。
+    private var missing = Set<CaptionFont>()
     private var asked = Set<CaptionFont>()
 
     /// 現在畫得出來的字型名。沒有就給黑體，並在背景要一次（以前下載過的，新開 App 要先跟系統要才用得到）。
@@ -55,10 +57,25 @@ final class CaptionFontStore: @unchecked Sendable {
     func isReady(_ font: CaptionFont) -> Bool { readyName(font) != nil }
 
     private func readyName(_ font: CaptionFont) -> String? {
-        if let known = lock.withLock({ ready[font] }) { return known }
-        guard let found = font.names.first(where: Self.isInstalled) else { return nil }
-        lock.withLock { ready[font] = found }
-        return found
+        let known: (name: String?, isMissing: Bool) = lock.withLock { (ready[font], missing.contains(font)) }
+        if let name = known.name { return name }
+        return known.isMissing ? nil : search(font)
+    }
+
+    /// 真的去找一次，記住有沒有。
+    @discardableResult
+    private func search(_ font: CaptionFont) -> String? {
+        let found: String? = font.names.first(where: Self.isInstalled)
+        return lock.withLock {
+            if let found {
+                ready[font] = found
+                missing.remove(font)
+            } else if ready[font] == nil {
+                missing.insert(font)
+            }
+            // 找的時候別人剛好下載好了，以有的為準。
+            return ready[font]
+        }
     }
 
     /// 找不到的字型 CoreText 會悄悄換成別的，要對名字才知道。
@@ -85,33 +102,42 @@ final class CaptionFontStore: @unchecked Sendable {
         }
     }
 
-    /// 向系統要這個字型，沒有就下載。progress 0…1，可能在任何執行緒。最多等 timeout 秒。
+    /// 向系統要這個字型，沒有就下載。progress 0…1，可能在任何執行緒。最多等 timeout 秒，Task 取消就馬上不等。
     @discardableResult
     func load(_ font: CaptionFont, timeout: Double = 60,
               progress: @escaping @Sendable (Double) -> Void = { _ in }) async -> Bool {
         if isReady(font) { return true }
         guard let name = Self.downloadable(font).first ?? font.names.first else { return false }
         let gate = Gate()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            gate.set(continuation)
-            let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontNameAttribute as String: name] as CFDictionary)
-            let started = CTFontDescriptorMatchFontDescriptorsWithProgressHandler([descriptor] as CFArray, nil) { state, info in
-                switch state {
-                case .downloading:
-                    let key = kCTFontDescriptorMatchingPercentage as String
-                    if let percent = (info as NSDictionary)[key] as? NSNumber { progress(percent.doubleValue / 100) }
-                case .didFinish, .didFailWithError:
-                    gate.open()
-                default:
-                    break
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                // 還沒開始就取消了，不用去要。
+                guard gate.set(continuation) else { return }
+                let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontNameAttribute as String: name] as CFDictionary)
+                let started = CTFontDescriptorMatchFontDescriptorsWithProgressHandler([descriptor] as CFArray, nil) { state, info in
+                    switch state {
+                    case .downloading:
+                        let key = kCTFontDescriptorMatchingPercentage as String
+                        if let percent = (info as NSDictionary)[key] as? NSNumber { progress(percent.doubleValue / 100) }
+                    case .didFinish:
+                        // 可能已經沒有人在等了，先找一次記起來，之後就用得到。
+                        self.search(font)
+                        gate.open()
+                    case .didFailWithError:
+                        gate.open()
+                    default:
+                        break
+                    }
+                    // 等太久或取消了就不等，回 false 會停止下載。
+                    return !gate.isOpen || state == .didFinish
                 }
-                // 等太久就不等了，回 false 會停止下載。
-                return !gate.isOpen || state == .didFinish
+                if !started { gate.open() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { gate.open() }
             }
-            if !started { gate.open() }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { gate.open() }
+        } onCancel: {
+            gate.open()
         }
-        return isReady(font)
+        return search(font) != nil
     }
 
     /// 只放行一次。
@@ -120,7 +146,15 @@ final class CaptionFontStore: @unchecked Sendable {
         private var waiting: CheckedContinuation<Void, Never>?
         private var opened = false
         var isOpen: Bool { lock.withLock { opened } }
-        func set(_ continuation: CheckedContinuation<Void, Never>) { lock.withLock { waiting = continuation } }
+        /// 已經放行了（還沒開始等就取消）就直接放，回 false。
+        func set(_ continuation: CheckedContinuation<Void, Never>) -> Bool {
+            let isLate: Bool = lock.withLock {
+                if !opened { waiting = continuation }
+                return opened
+            }
+            if isLate { continuation.resume() }
+            return !isLate
+        }
         func open() {
             let next: CheckedContinuation<Void, Never>? = lock.withLock {
                 opened = true

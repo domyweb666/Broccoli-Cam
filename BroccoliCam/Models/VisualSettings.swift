@@ -83,15 +83,36 @@ struct LinePicture: Codable, Equatable {
     static func newFileName() -> String { filePrefix + UUID().uuidString + ".jpg" }
 
     /// 重新對字幕之後，把舊句子的圖和推近的選擇搬到新句子上：照中間那一刻落在哪一句。
+    /// 圖是使用者自己選的，不能弄丟：沒對到句子、或那一句已經有圖的，放到時間最近、還沒有圖的句子。
     static func carry(from old: [CaptionLine], to fresh: [CaptionLine]) -> [CaptionLine] {
         var result = fresh
+        var waiting: [(picture: LinePicture, middle: Double)] = []
         for line in old where line.picture != nil || line.pushIn != nil {
             let middle: Double = (line.start + line.end) / 2
-            guard let index = result.firstIndex(where: { $0.start <= middle && middle < $0.end }) else { continue }
-            if result[index].picture == nil { result[index].picture = line.picture }
-            if result[index].pushIn == nil { result[index].pushIn = line.pushIn }
+            let match: Int? = result.firstIndex { canHold($0) && $0.start <= middle && middle < $0.end }
+            if let match, result[match].pushIn == nil { result[match].pushIn = line.pushIn }
+            guard let picture = line.picture else { continue }
+            if let match, result[match].picture == nil {
+                result[match].picture = picture
+            } else {
+                waiting.append((picture, middle))
+            }
+        }
+        // 對得到的都放好了才輪到這些，不會搶走別人的句子。
+        for item in waiting {
+            func distance(_ index: Int) -> Double {
+                max(0, result[index].start - item.middle, item.middle - result[index].end)
+            }
+            let free: [Int] = result.indices.filter { canHold(result[$0]) && result[$0].picture == nil }
+            guard let nearest = free.min(by: { distance($0) < distance($1) }) else { continue }
+            result[nearest].picture = item.picture
         }
         return result
+    }
+
+    /// 漏講的句子不會出現在影片上，圖放上去就看不到了。
+    private static func canHold(_ line: CaptionLine) -> Bool {
+        line.status != .missing && line.end > line.start
     }
 }
 

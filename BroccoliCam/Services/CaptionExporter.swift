@@ -101,6 +101,8 @@ final class CaptionExporter: ObservableObject {
     private var job: CaptionBurnJob?
     /// 聲音處理階段看的停止旗標。那時候還沒有 job，取消要另外告訴它。
     private var soundStop: CaptionStopFlag?
+    /// 正在等字型下載。
+    private var fontTask: Task<Bool, Never>?
     private var runID = UUID()
     private var keeper: CaptionBurnKeeper?
     private var observers: [NSObjectProtocol] = []
@@ -153,8 +155,9 @@ final class CaptionExporter: ObservableObject {
         stopRunning()
     }
 
-    /// 寫檔的 job 和還在算的聲音處理都停。
+    /// 等字型、寫檔的 job 和還在算的聲音處理都停。
     private func stopRunning() {
+        fontTask?.cancel()
         soundStop?.set()
         job?.cancel()
     }
@@ -242,11 +245,24 @@ final class CaptionExporter: ObservableObject {
             try? FileManager.default.removeItem(at: soundFile)
         }
         do {
-            // 自己選的字型要先在手機裡，不然會燒成黑體。沒網路、下載不到就照黑體燒，跟預覽看到的一樣。
-            await CaptionFontStore.shared.load(request.style.font, timeout: 20)
             try await request.video.prepare()
             try checkStop()
             let media = try request.video.media()
+            // 影片帶著剪法的話，字幕換成剪完之後的時間；沒有剪法原樣。
+            let lines: [CaptionLine] = media.timeline.lines(request.lines)
+            var style: CaptionStyle = request.style
+            var look: LookPlan = request.video.lookPlan(media)
+            let hasText: Bool = look.opener != nil || look.nameTag != nil || lines.contains(where: \.isBurnable)
+            // 自己選的字型要先在手機裡，不然會燒成黑體。沒有字要畫的不用等。
+            if hasText {
+                let isReady: Bool = await waitForFont(style.font)
+                try checkStop()
+                if !isReady {
+                    // 沒網路、下載不到：這一次從頭到尾都用黑體。燒到一半才下載好也不換，字型不會前後不一樣。
+                    style.font = .pingfang
+                    look.style.font = .pingfang
+                }
+            }
             let wanted: CaptionResolution = media.is4K ? request.resolution : .hd1080
             resolution = wanted
             let size: CGSize = try request.video.pixelSize(wanted)
@@ -276,9 +292,8 @@ final class CaptionExporter: ObservableObject {
             }
 
             let overlay = CaptionOverlay()
-            // 影片帶著剪法的話，字幕換成剪完之後的時間；沒有剪法原樣。
-            overlay.set(lines: media.timeline.lines(request.lines), style: request.style)
-            overlay.setPlan(request.video.lookPlan(media))
+            overlay.set(lines: lines, style: style)
+            overlay.setPlan(look)
             let plan = CaptionBurnJob.SoundPlan(file: processed, reencode: request.sound.isOn)
             let job = CaptionBurnJob(media: media, size: size, bitRate: bitRate, overlay: overlay,
                                      sound: plan, output: temp) { [weak self] fraction in
@@ -300,6 +315,14 @@ final class CaptionExporter: ObservableObject {
             try? FileManager.default.removeItem(at: temp)
             return outcome(of: error, purpose: request.purpose)
         }
+    }
+
+    /// 等字型下載好，最多 20 秒。按了取消（或換設定重來）馬上回來。
+    private func waitForFont(_ font: CaptionFont) async -> Bool {
+        let task = Task { await CaptionFontStore.shared.load(font, timeout: 20) }
+        fontTask = task
+        defer { fontTask = nil }
+        return await task.value
     }
 
     private func checkStop() throws {

@@ -12,10 +12,17 @@ struct LookSource: Equatable {
     /// 漏講的句子沒有真的時間，不算；講話都剪掉、只剩一點空白的也不算，圖才不會閃一下。藏起來的字幕照算：不要字幕也能配圖。
     init(project: CaptionProject, folder: URL) {
         let gone: Set<UUID> = project.cutLineIDs
-        lines = project.withEmphasis(project.lines.filter {
-            $0.status != .missing && $0.end > $0.start && !gone.contains($0.id)
-        })
+        var used: [CaptionLine] = project.lines
+            .filter { $0.status != .missing && $0.end > $0.start && !gone.contains($0.id) }
             .sorted { $0.start < $1.start }
+        // 重點字只有推近在看。挑重點字要斷詞，沒開就不挑，校對頁打字才不會每個字都多算一次。
+        if project.visuals.pushIn {
+            // 字幕關掉「重點字放大」，重點句照樣推近。
+            var marked = project
+            marked.style.emphasize = true
+            used = marked.withEmphasis(used)
+        }
+        lines = used
         visuals = project.visuals
         style = project.style
         self.folder = folder
@@ -179,6 +186,29 @@ struct LookPlan: Equatable {
 
     func picture(at time: Double) -> Picture? {
         pictures.last { $0.start <= time && time < $0.end }
+    }
+
+    /// start 到 end 這一小段，畫出來會不會跟 other 不一樣。只比這一段看得到的，別的地方改了不算。
+    func differs(from other: LookPlan, start: Double, end: Double) -> Bool {
+        func near(_ plan: LookPlan) -> LookPlan {
+            var part = LookPlan()
+            part.pushes = plan.pushes.filter { $0.end > start && $0.start < end }
+            if !part.pushes.isEmpty { part.center = plan.center }
+            part.pictures = plan.pictures.filter { $0.end > start && $0.start < end }
+            if let span = plan.opener, span.end > start, span.start < end {
+                part.opener = span
+                part.visuals.opener = plan.visuals.opener
+                part.visuals.face = plan.visuals.face
+                part.style = plan.style
+            }
+            if let span = plan.nameTag, span.end > start, span.start < end {
+                part.nameTag = span
+                part.visuals.nameTag = plan.visuals.nameTag
+                part.style = plan.style
+            }
+            return part
+        }
+        return near(self) != near(other)
     }
 }
 

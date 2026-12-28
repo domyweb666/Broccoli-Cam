@@ -52,18 +52,34 @@ enum ExportPlan {
 
     /// 畫面有沒有加東西。分段錄的接點這裡算不出來，打開推近、又不只一段，就當有。
     static func hasLook(_ project: CaptionProject) -> Bool {
+        hasLook(project, plan: project.lookPlan)
+    }
+
+    /// plan 是這個專案的 lookPlan。已經算好的直接給，不用再算一次。
+    static func hasLook(_ project: CaptionProject, plan: @autoclosure () -> LookPlan) -> Bool {
         if project.visuals.hasCards { return true }
-        if project.visuals.pushIn { return project.clips.count > 1 || !project.lookPlan.isEmpty }
-        // 沒有配圖就不用算，畫面上會一直問。
+        if project.visuals.pushIn { return project.clips.count > 1 || !plan().isEmpty }
+        // 沒有配圖就不用算。
         guard project.lines.contains(where: { $0.picture != nil }) else { return false }
-        return !project.lookPlan.isEmpty
+        return !plan().isEmpty
+    }
+
+    /// 只因為開場大標題、人名條才算加工，別的都沒做。完成頁要說為什麼算後製。
+    static func hasOnlyCards(_ project: CaptionProject, plan: LookPlan) -> Bool {
+        guard project.visuals.hasCards, plan.pictures.isEmpty else { return false }
+        let pushes: Bool = project.visuals.pushIn && (project.clips.count > 1 || !plan.pushes.isEmpty)
+        return !pushes && !hasOtherWork(project, captions: true)
     }
 
     /// 有沒有任何加工。captions：這次要不要燒字幕（被問過「不加字幕匯出」的是 false）。
     /// 補錄過也算：原片裡沒有補錄的那段，不能直接存原片。
     static func hasWork(_ project: CaptionProject?, captions: Bool) -> Bool {
         guard let project else { return false }
-        return hasCuts(project) || hasPatch(project) || project.sound.isOn || hasLook(project)
-            || (captions && burnsCaptions(project))
+        return hasOtherWork(project, captions: captions) || hasLook(project)
+    }
+
+    /// 「畫面」以外的加工。
+    static func hasOtherWork(_ project: CaptionProject, captions: Bool) -> Bool {
+        hasCuts(project) || hasPatch(project) || project.sound.isOn || (captions && burnsCaptions(project))
     }
 }

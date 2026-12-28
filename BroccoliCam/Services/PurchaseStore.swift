@@ -54,6 +54,14 @@ final class PurchaseStore: ObservableObject {
         return PassText.practiceNote
     }
 
+    /// 「我的風格」會自動放大標題、人名條，沒動過的影片也變成後製，要說為什麼。
+    /// 只給只加了這兩樣的那支叫（ExportPlan.hasOnlyCards）。買過、練習、這支已經算過的不用說。
+    func cardsNote(for project: CaptionProject) -> String? {
+        guard book.isLoaded, !ledger.isOwned, !ledger.contains(project.id),
+              !ledger.isFreePractice(project.id, practice: Self.isPractice(project)) else { return nil }
+        return PassText.cardsNote(title: project.visuals.opener.shown != nil, nameTag: project.visuals.nameTag.isShown)
+    }
+
     /// 照練習稿錄的。有專案看專案記的稿子（補錄過的看補錄前的片段），還沒有專案看影片帶來的稿子。
     private static func isPractice(_ project: CaptionProject?, script: String = "") -> Bool {
         #if DEBUG && targetEnvironment(simulator)

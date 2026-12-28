@@ -107,6 +107,134 @@ final class LookPlanTests: XCTestCase {
         XCTAssertEqual(fresh[1].picture?.file, "picture-1.jpg")
     }
 
+    func testPictureWithoutMatchGoesToNearestFreeLine() {
+        let old = [line("舊一", 1, 2, picture: LinePicture(file: "picture-1.jpg")),
+                   line("舊二", 5, 6, picture: LinePicture(file: "picture-2.jpg")),
+                   line("舊三", 2, 3, pushIn: true, picture: LinePicture(file: "picture-3.jpg"))]
+        var missing = line("漏講", 5, 6)
+        missing.status = .missing
+        // 舊二落在空檔，最近的新二已經給了舊三，改放新三；漏講的那句不能放。
+        let fresh = [line("新一", 0, 2), line("新二", 2, 4.8), missing, line("新三", 7, 8), line("新四", 9, 10)]
+        let made = LinePicture.carry(from: old, to: fresh)
+        XCTAssertEqual(made.map { $0.picture?.file },
+                       ["picture-1.jpg", "picture-3.jpg", nil, "picture-2.jpg", nil])
+        XCTAssertEqual(made[1].pushIn, true)
+        XCTAssertNil(made[3].pushIn)
+        // 兩張擠到同一句的，第二張也不能弄丟。
+        let merged = LinePicture.carry(from: Array(old.prefix(2)), to: [line("併成一句", 0, 7), line("後面", 7, 8)])
+        XCTAssertEqual(merged.map { $0.picture?.file }, ["picture-1.jpg", "picture-2.jpg"])
+    }
+
+    // MARK: 少算、少換
+
+    func testKeywordsArePickedOnlyWhenPushing() {
+        let folder = FileManager.default.temporaryDirectory
+        let lines = [line("成長 50% 的方法", 1, 3)]
+        let off = LookSource(project: project(lines), folder: folder)
+        XCTAssertNil(off.lines.first?.emphasis, "推近關著就不用挑重點字")
+        let on = LookSource(project: project(lines, visuals: VisualSettings(pushIn: true)), folder: folder)
+        XCTAssertFalse((on.lines.first?.emphasis ?? "").isEmpty)
+    }
+
+    func testStoppedFrameChangesOnlyWhenLookNearbyChanges() throws {
+        let overlay = CaptionOverlay()
+        XCTAssertNil(overlay.setPlan(project([], visuals: VisualSettings(pushIn: true)).lookPlan), "都是空的不算變")
+        let tag = project([], visuals: VisualSettings(nameTag: NameTag(isOn: true, name: "多米"))).lookPlan
+        let before = try XCTUnwrap(overlay.setPlan(tag))
+        XCTAssertNil(overlay.setPlan(tag), "一樣的不算變")
+        XCTAssertTrue(overlay.differs(from: before, near: 2), "只有「畫面」變了，停著的那格也要換")
+        XCTAssertFalse(overlay.differs(from: before, near: 9), "人名條早就收掉了")
+        let renamed = project([], visuals: VisualSettings(nameTag: NameTag(isOn: true, name: "陳多米"))).lookPlan
+        let named = try XCTUnwrap(overlay.setPlan(renamed))
+        XCTAssertTrue(overlay.differs(from: named, near: 2))
+    }
+
+    // MARK: 為什麼算後製
+
+    func testOnlyCardsSaysWhy() {
+        let cards = VisualSettings(opener: OpenerCard(isOn: true, text: "三個方法"))
+        var made = project([line("成長 50% 的方法", 2, 4)], visuals: cards)
+        XCTAssertTrue(ExportPlan.hasOnlyCards(made, plan: made.lookPlan))
+        made.sound.isOn = true
+        XCTAssertFalse(ExportPlan.hasOnlyCards(made, plan: made.lookPlan), "聲音也做了，本來就算後製")
+        made.sound.isOn = false
+        made.visuals.pushIn = true
+        XCTAssertFalse(ExportPlan.hasOnlyCards(made, plan: made.lookPlan))
+        XCTAssertEqual(PassText.cardsNote(title: true, nameTag: false), "這支有加大標題，算後製")
+        XCTAssertEqual(PassText.cardsNote(title: true, nameTag: true), "這支有加大標題和人名條，算後製")
+        XCTAssertNil(PassText.cardsNote(title: false, nameTag: false))
+    }
+
+    @MainActor
+    func testCardsNoteHidesAfterBuyingOrCounting() {
+        let made = project([], visuals: VisualSettings(opener: OpenerCard(isOn: true, text: "三個方法")))
+        let store = PurchaseStore(vault: MemoryPassVault(PassLedger(standing: .notOwned)))
+        XCTAssertEqual(store.cardsNote(for: made), "這支有加大標題，算後製")
+        store.count(made)
+        XCTAssertNil(store.cardsNote(for: made), "這支算過了")
+        let owned = PurchaseStore(vault: MemoryPassVault(PassLedger(standing: .owned)))
+        XCTAssertNil(owned.cardsNote(for: made))
+    }
+
+    // MARK: 推近的方向
+
+    private func makeBuffer(_ size: CGSize) throws -> CVPixelBuffer {
+        let attributes: [String: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            kCVPixelBufferMetalCompatibilityKey as String: NSNumber(value: true)
+        ]
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(kCFAllocatorDefault, Int(size.width), Int(size.height), CaptionFrameMaker.pixelFormat,
+                            attributes as CFDictionary, &made)
+        let buffer = try XCTUnwrap(made)
+        CaptionFrameMaker.clear(buffer)
+        return buffer
+    }
+
+    /// 正中間那一直排，從上往下第一個暗的在第幾列。
+    private func darkRow(_ buffer: CVPixelBuffer) throws -> Int {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let base = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, 0))
+        let rowBytes: Int = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let middle: Int = CVPixelBufferGetWidthOfPlane(buffer, 0) / 2
+        let rows: Int = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let found: Int? = (0..<rows).first { base.load(fromByteOffset: $0 * rowBytes + middle, as: UInt8.self) < 126 }
+        return found ?? rows
+    }
+
+    /// 切到背景時不能用顯示晶片，那條路推近的方向和位置要跟平常一樣，不能上下顛倒。
+    func testBothWaysPushTowardTheSamePlace() throws {
+        let size = CGSize(width: 320, height: 480)
+        let overlay = CaptionOverlay()
+        var plan = LookPlan()
+        plan.pushes = [LookPlan.Push(start: 0, end: 10, easesIn: false, easesOut: false)]
+        plan.center = CGPoint(x: 0.5, y: 0.2)
+        overlay.setPlan(plan)
+
+        func boundary(usesGPU: Bool) throws -> Int {
+            // 上半白、下半黑。
+            let source = try makeBuffer(size)
+            CVPixelBufferLockBaseAddress(source, [])
+            let base = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(source, 0))
+            memset(base, 235, CVPixelBufferGetBytesPerRowOfPlane(source, 0) * Int(size.height) / 2)
+            CVPixelBufferUnlockBaseAddress(source, [])
+            let target = try makeBuffer(size)
+            let maker = CaptionFrameMaker(size: size, placements: [], overlay: overlay, isPreview: false,
+                                          usesGPU: usesGPU)
+            return try darkRow(maker.frame(from: source, at: 5) { target })
+        }
+
+        // 中心在上面，黑白的交界會往下推：0.2 + 0.3 × 1.14 = 0.542。上下弄反的話會在 0.458。
+        let wanted: Double = Double(size.height) * (0.2 + 0.3 * LookPlan.scale)
+        let slow: Int = try boundary(usesGPU: false)
+        XCTAssertEqual(Double(slow), wanted, accuracy: 4, "不用顯示晶片那條")
+        try XCTSkipUnless(CaptionGPUAccess.shared.isAllowed, "這台不能用顯示晶片，沒得比")
+        let fast: Int = try boundary(usesGPU: true)
+        XCTAssertEqual(Double(fast), wanted, accuracy: 4, "用顯示晶片那條")
+        XCTAssertEqual(Double(slow), Double(fast), accuracy: 4)
+    }
+
     // MARK: 畫
 
     func testCardsAndPicturesDraw() throws {

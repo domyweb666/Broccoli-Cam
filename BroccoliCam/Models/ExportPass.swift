@@ -211,6 +211,12 @@ enum PassText {
     /// 練習那支，完成頁匯出鍵下面寫這句。
     static let practiceNote = "這支是練習，不算在免費的 \(PassLedger.freeCount) 支裡"
 
+    /// 只加了大標題、人名條的那支，說一聲為什麼要算一支。
+    static func cardsNote(title: Bool, nameTag: Bool) -> String? {
+        let added: [String] = (title ? ["大標題"] : []) + (nameTag ? ["人名條"] : [])
+        return added.isEmpty ? nil : "這支有加\(added.joined(separator: "和"))，算後製"
+    }
+
     /// 設定頁那一列右邊的字，也是內頁狀態卡的標題。
     static func status(_ ledger: PassLedger) -> String {
         if ledger.isOwned { return owned }

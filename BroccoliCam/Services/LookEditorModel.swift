@@ -392,11 +392,14 @@ final class LookEditorModel: ObservableObject {
 
     /// 計畫照影片實際的接點算（分段錄、補錄的接點只有影片知道），影片還沒準備好就照專案算。
     private func replan() {
-        var made: LookPlan = project.lookPlan
-        var timeline: EditTimeline = project.editTimeline
+        let made: LookPlan
+        let timeline: EditTimeline
         if let video, let media = try? video.media() {
             made = video.lookPlan(media)
             timeline = media.timeline
+        } else {
+            made = project.lookPlan
+            timeline = project.editTimeline
         }
         plan = made
         // 講話的地方剪掉了、只剩一點空白的句子不列；配了圖的還是列，才拿得掉。
