@@ -57,6 +57,8 @@ final class CaptionVideo: @unchecked Sendable {
     private var rawCaptions: (lines: [CaptionLine], style: CaptionStyle)?
     /// 預覽用的字幕。燒錄用自己的一份，燒到一半改字不會混在一起。
     private let overlay = CaptionOverlay()
+    /// 推近、配圖、標題。沒給過就只有字幕（封面、剪一剪、聲音那幾支）。
+    private var look: LookSource?
     private let lock = NSLock()
     private var loaded: Media?
     /// 每改一次加一，等 0.2 秒後還是同一號才重畫，連續打字只畫最後一次。
@@ -207,6 +209,7 @@ final class CaptionVideo: @unchecked Sendable {
             if loaded == nil { loaded = media }
             return rawCaptions
         }
+        applyLook(media)
         // prepare 之前就給過字幕的，現在才知道怎麼換時間。
         if isEdited, let waiting {
             overlay.set(lines: media.timeline.lines(waiting.lines), style: waiting.style)
@@ -220,6 +223,30 @@ final class CaptionVideo: @unchecked Sendable {
             rawCaptions = (lines, style)
             return loaded?.timeline.lines(lines) ?? []
         }
+    }
+
+    // MARK: - 畫面（推近、配圖、標題）
+
+    /// 換一份「畫面」。還沒 prepare 先記著，準備好再算（要知道接點在哪）。停著的那一格會重畫。
+    func setLook(_ source: LookSource?) {
+        let media: Media? = lock.withLock {
+            guard look != source else { return nil }
+            look = source
+            return loaded
+        }
+        guard let media else { return }
+        applyLook(media)
+        Task { @MainActor [weak self] in self?.refresh() }
+    }
+
+    private func applyLook(_ media: Media) {
+        overlay.setPlan(lookPlan(media))
+    }
+
+    /// 照這條時間軸算好的計畫。燒錄也用這一份。
+    func lookPlan(_ media: Media) -> LookPlan {
+        guard let source = lock.withLock({ look }) else { return LookPlan() }
+        return LookPlan(source: source, timeline: media.timeline, clipStarts: media.offsets)
     }
 
     // MARK: - 播放
@@ -388,6 +415,46 @@ final class CaptionOverlay: @unchecked Sendable {
     private var style = CaptionStyle()
     /// 先不畫字幕。句子和樣式照樣更新，打開就是最新的。
     private var isHidden = false
+    private var plan = LookPlan()
+
+    func setPlan(_ next: LookPlan) {
+        lock.withLock { plan = next }
+    }
+
+    /// 這個時間推近多少、中心在哪。沒推近是 nil。
+    func zoom(at seconds: Double) -> (scale: Double, center: CGPoint)? {
+        let now: LookPlan = lock.withLock { plan }
+        let scale: Double = now.scale(at: seconds + 0.0008)
+        return scale > 1.0005 ? (scale, now.center) : nil
+    }
+
+    /// 這個時間要疊的圖，由下往上：配圖、人名條、字幕、開場大標題。
+    /// 配圖全螢幕時人名條先不放；大標題會跟字幕疊到時，那幾秒只放大標題。
+    func layers(at seconds: Double, canvas: CGSize) -> [CaptionBitmap] {
+        let time = seconds + 0.0008
+        let now: LookPlan = lock.withLock { plan }
+        var list: [CaptionBitmap] = []
+        let picture: LookPlan.Picture? = now.picture(at: time)
+        let drawn: CaptionBitmap? = picture.flatMap { LookRenderer.picture($0, canvas: canvas) }
+        if let drawn { list.append(drawn) }
+        let isCovered: Bool = drawn != nil && picture?.layout == .full
+        if !isCovered, let span = now.nameTag, span.contains(time),
+           let tag = LookRenderer.nameTag(now.visuals.nameTag, style: now.style, canvas: canvas) {
+            list.append(tag)
+        }
+        var title: CaptionBitmap?
+        if let span = now.opener, span.contains(time), let text = now.visuals.opener.shown {
+            title = CaptionRenderer.opener(text: text, style: now.style, canvas: canvas, avoiding: now.visuals.face)
+        }
+        if let caption = caption(at: seconds),
+           let made = CaptionRenderer.bitmap(text: caption.text, emphasis: caption.emphasis, style: caption.style,
+                                             canvas: canvas),
+           !(title?.frame.intersects(made.frame) ?? false) {
+            list.append(made)
+        }
+        if let title { list.append(title) }
+        return list
+    }
 
     /// 有變才回 true。
     func setHidden(_ hidden: Bool) -> Bool {
@@ -529,7 +596,8 @@ final class CaptionFrameMaker {
         let destination: CIRenderDestination
         let source: CVPixelBuffer
         let placement: Placement
-        let bitmap: CaptionBitmap?
+        let layers: [CaptionBitmap]
+        let zoom: (scale: Double, center: CGPoint)?
     }
 
     /// 回來的可能就是 source 本身。newBuffer 給一個 size 大小、420v 的緩衝區。
@@ -542,31 +610,28 @@ final class CaptionFrameMaker {
     /// 回來的要照順序交給 finish；在那之前 source 和輸出的緩衝區都不能動。
     func start(from source: CVPixelBuffer, at seconds: Double,
                newBuffer: () -> CVPixelBuffer?) throws -> Pending {
-        var bitmap: CaptionBitmap?
-        if let caption = overlay.caption(at: seconds) {
-            bitmap = CaptionRenderer.bitmap(text: caption.text, emphasis: caption.emphasis, style: caption.style,
-                                            canvas: size)
-        }
+        let layers: [CaptionBitmap] = overlay.layers(at: seconds, canvas: size)
+        let zoom = overlay.zoom(at: seconds)
         let placement: Placement = self.placement(at: seconds)
         let sourceWidth = CVPixelBufferGetWidth(source)
         let sourceHeight = CVPixelBufferGetHeight(source)
         let isPlain: Bool = placement.isUpright && CVPixelBufferGetPixelFormatType(source) == Self.pixelFormat
         let isSameSize: Bool = sourceWidth == width && sourceHeight == height
 
-        if isPlain, isSameSize, bitmap == nil { return Pending(output: source, drawing: nil) }
+        if isPlain, isSameSize, layers.isEmpty, zoom == nil { return Pending(output: source, drawing: nil) }
         guard let output = newBuffer() else { throw CaptionVideoError.cannotDraw }
         Self.copyColorTags(from: source, to: output)
 
-        if isPlain, isSameSize, Self.copyPixels(from: source, to: output) {
-            if let bitmap, !bitmap.blend(onto: output) { throw CaptionVideoError.cannotDraw }
+        if isPlain, isSameSize, zoom == nil, Self.copyPixels(from: source, to: output) {
+            try Self.blend(layers, onto: output)
             return Pending(output: output, drawing: nil)
         }
 
         if CaptionGPUAccess.shared.isAllowed,
-           let drawing = startDrawing(source, placement: placement, bitmap: bitmap, to: output) {
+           let drawing = startDrawing(source, placement: placement, layers: layers, zoom: zoom, to: output) {
             return Pending(output: output, drawing: drawing)
         }
-        try scaleInstead(source, placement: placement, bitmap: bitmap, to: output)
+        try scaleInstead(source, placement: placement, layers: layers, zoom: zoom, to: output)
         return Pending(output: output, drawing: nil)
     }
 
@@ -577,21 +642,25 @@ final class CaptionFrameMaker {
             Self.copyColorTags(from: drawing.source, to: pending.output)
             return pending.output
         }
-        try scaleInstead(drawing.source, placement: drawing.placement, bitmap: drawing.bitmap,
-                         to: pending.output)
+        try scaleInstead(drawing.source, placement: drawing.placement, layers: drawing.layers,
+                         zoom: drawing.zoom, to: pending.output)
         return pending.output
     }
 
+    private static func blend(_ layers: [CaptionBitmap], onto output: CVPixelBuffer) throws {
+        for layer in layers where !layer.blend(onto: output) { throw CaptionVideoError.cannotDraw }
+    }
+
     /// 不用顯示晶片的那條路。
-    private func scaleInstead(_ source: CVPixelBuffer, placement: Placement, bitmap: CaptionBitmap?,
-                              to output: CVPixelBuffer) throws {
+    private func scaleInstead(_ source: CVPixelBuffer, placement: Placement, layers: [CaptionBitmap],
+                              zoom: (scale: Double, center: CGPoint)?, to output: CVPixelBuffer) throws {
         let sourceWidth = CVPixelBufferGetWidth(source)
         let sourceHeight = CVPixelBufferGetHeight(source)
         // 縮放要等比例，長寬比不一樣會變形，就不走這條。
         let isSameShape: Bool = abs(sourceWidth * height - sourceHeight * width) <= 4 * (width + height)
-        if placement.isUpright, isSameShape, scale(source, to: output) {
+        if placement.isUpright, isSameShape, scale(source, zoom: zoom, to: output) {
             Self.copyColorTags(from: source, to: output)
-            if let bitmap, !bitmap.blend(onto: output) { throw CaptionVideoError.cannotDraw }
+            try Self.blend(layers, onto: output)
             return
         }
         throw CaptionVideoError.cannotDraw
@@ -606,13 +675,13 @@ final class CaptionFrameMaker {
     // MARK: 顯示晶片
 
     /// 交給顯示晶片就回來，不等它畫完。連交都交不出去回 nil。
-    private func startDrawing(_ source: CVPixelBuffer, placement: Placement, bitmap: CaptionBitmap?,
-                              to output: CVPixelBuffer) -> Drawing? {
+    private func startDrawing(_ source: CVPixelBuffer, placement: Placement, layers: [CaptionBitmap],
+                              zoom: (scale: Double, center: CGPoint)?, to output: CVPixelBuffer) -> Drawing? {
         guard let context = CameraGPU.context else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        var image: CIImage = placed(CameraGPU.image(source), placement: placement, in: bounds)
-        if let bitmap {
-            image = bitmap.image.composited(over: image)
+        var image: CIImage = placed(CameraGPU.image(source), placement: placement, zoom: zoom, in: bounds)
+        for layer in layers {
+            image = layer.image.composited(over: image)
         }
         let destination = CIRenderDestination(pixelBuffer: output)
         destination.colorSpace = CameraGPU.colorSpace
@@ -621,14 +690,15 @@ final class CaptionFrameMaker {
             let task = try context.startTask(toRender: image.cropped(to: bounds), from: bounds,
                                              to: destination, at: .zero)
             return Drawing(task: task, destination: destination, source: source,
-                           placement: placement, bitmap: bitmap)
+                           placement: placement, layers: layers, zoom: zoom)
         } catch {
             return nil
         }
     }
 
     /// 轉正、等比例縮到輸出大小、置中。比例不同才會有黑邊。
-    private func placed(_ image: CIImage, placement: Placement, in bounds: CGRect) -> CIImage {
+    /// 推近就以 zoom 的中心再放大，超出畫面的裁掉。
+    private func placed(_ image: CIImage, placement: Placement, zoom: (scale: Double, center: CGPoint)?, in bounds: CGRect) -> CIImage {
         let extent: CGRect = image.extent
         guard extent.width > 0, extent.height > 0 else { return image }
         var move = CGAffineTransform.identity
@@ -653,25 +723,52 @@ final class CaptionFrameMaker {
                             y: ((bounds.height - upright.height * y) / 2).rounded(),
                             width: upright.width * x, height: upright.height * y)
         let resize = CGAffineTransform(a: x, b: 0, c: 0, d: y, tx: target.minX, ty: target.minY)
+        var push = CGAffineTransform.identity
+        if let zoom {
+            let scale = CGFloat(zoom.scale)
+            let center = CGPoint(x: zoom.center.x * bounds.width, y: (1 - zoom.center.y) * bounds.height)
+            push = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                     tx: center.x * (1 - scale), ty: center.y * (1 - scale))
+        }
         let result: CIImage = image
             .clampedToExtent()
-            .transformed(by: move.concatenating(resize), highQualityDownsample: !isPreview)
-            .cropped(to: fills ? bounds : target)
+            .transformed(by: move.concatenating(resize).concatenating(push), highQualityDownsample: !isPreview)
+            .cropped(to: fills ? bounds : target.applying(push).intersection(bounds))
         guard !fills else { return result }
         return result.composited(over: CIImage(color: .black).cropped(to: bounds))
     }
 
     // MARK: 不用顯示晶片
 
-    private func scale(_ source: CVPixelBuffer, to output: CVPixelBuffer) -> Bool {
+    private func scale(_ source: CVPixelBuffer, zoom: (scale: Double, center: CGPoint)?,
+                       to output: CVPixelBuffer) -> Bool {
         if transfer == nil {
             var made: VTPixelTransferSession?
             let status = VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &made)
             guard status == noErr, let made else { return false }
-            VTSessionSetProperty(made, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Normal)
             transfer = made
         }
         guard let transfer else { return false }
+        guard let zoom else {
+            VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Normal)
+            return VTPixelTransferSessionTransferImage(transfer, from: source, to: output) == noErr
+        }
+        // 推近：標出來源要用的那一塊，系統只拿那一塊去縮放。
+        let wide = Double(CVPixelBufferGetWidth(source))
+        let tall = Double(CVPixelBufferGetHeight(source))
+        let part = CGSize(width: wide / zoom.scale, height: tall / zoom.scale)
+        let left: Double = wide * zoom.center.x * (1 - 1 / zoom.scale)
+        let top: Double = tall * zoom.center.y * (1 - 1 / zoom.scale)
+        let aperture: [String: Any] = [
+            kCVImageBufferCleanApertureWidthKey as String: part.width,
+            kCVImageBufferCleanApertureHeightKey as String: part.height,
+            kCVImageBufferCleanApertureHorizontalOffsetKey as String: left + part.width / 2 - wide / 2,
+            kCVImageBufferCleanApertureVerticalOffsetKey as String: top + part.height / 2 - tall / 2
+        ]
+        CVBufferSetAttachment(source, kCVImageBufferCleanApertureKey, aperture as CFDictionary, .shouldNotPropagate)
+        defer { CVBufferRemoveAttachment(source, kCVImageBufferCleanApertureKey) }
+        VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_ScalingMode,
+                             value: kVTScalingMode_CropSourceToCleanAperture)
         return VTPixelTransferSessionTransferImage(transfer, from: source, to: output) == noErr
     }
 

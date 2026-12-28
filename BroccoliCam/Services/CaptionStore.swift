@@ -326,7 +326,9 @@ final class CaptionStore: @unchecked Sendable {
                                          hearing: source.hearing,
                                          firstSound: source.firstSound, lastSound: source.lastSound))
             }
-            let project = CaptionProject(id: id, isLandscape: isLandscape, duration: 0, clips: clips, style: style)
+            let project = CaptionProject(id: id, isLandscape: isLandscape, duration: 0, clips: clips, style: style,
+                                         visuals: LookPreset.load().visuals(script: sources.map(\.script).filter { !$0.isEmpty }
+                                             .joined(separator: "\n")))
             let data = try Self.encode(project)
             try write(data, to: staging.appendingPathComponent(Self.backupName))
             try write(data, to: staging.appendingPathComponent(Self.projectName))
@@ -478,6 +480,13 @@ final class CaptionStore: @unchecked Sendable {
     private func sweep(_ project: CaptionProject) {
         let keep = Set(project.clips.map(\.file) + [project.burnedFile].compactMap { $0 })
         let names = (try? manager.contentsOfDirectory(atPath: folder(project.id).path)) ?? []
+        let pictures = Set(project.pictureFiles)
+        for name in names where name.hasPrefix(LinePicture.filePrefix) && !pictures.contains(name) {
+            // 剛放進來、專案還沒存到的，和剛拿掉、還能復原的先留著，過一天才收。
+            let made = (try? manager.attributesOfItem(atPath: url(name, in: project.id).path))?[.modificationDate] as? Date
+            if let made, Date().timeIntervalSince(made) < 86_400 { continue }
+            try? manager.removeItem(at: url(name, in: project.id))
+        }
         for name in names where !keep.contains(name) {
             guard name.hasPrefix(Self.burnedPrefix) || name.hasPrefix(Self.burningPrefix) else { continue }
             try? manager.removeItem(at: url(name, in: project.id))
@@ -532,7 +541,7 @@ final class CaptionStore: @unchecked Sendable {
             let project = try self.read(id)
             // 沒字幕但剪過的也要留，剪法存在這裡；聲音設定、匯出的成品也是。
             guard project.lines.isEmpty, project.recognition == nil, project.burnedFile == nil,
-                  project.cuts.isEmpty, !project.sound.isOn,
+                  project.cuts.isEmpty, !project.sound.isOn, project.visuals == VisualSettings(),
                   !self.manager.fileExists(atPath: self.url(Self.exportedName, in: id).path) else { return }
             // 有壞掉留底的 project.json，現在這份空的是救回來的，留底裡可能還有改過的字。
             let names = try self.manager.contentsOfDirectory(atPath: self.folder(id).path)

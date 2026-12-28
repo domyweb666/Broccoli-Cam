@@ -77,6 +77,8 @@ final class FinishModel: ObservableObject {
     private var beforeTidy: (cuts: [CaptionCut], sound: SoundSettings)?
     /// 剛整理完的樣子。跟現在不一樣，就是整理後又自己改過，復原前先問。
     private var afterTidy: (cuts: [CaptionCut], sound: SoundSettings)?
+    /// 一鍵整理之前有沒有開自動推近，「復原」退回去。
+    private var pushInBeforeTidy: Bool?
 
     var changedSinceTidy: Bool {
         guard tidy == .done, let project, let after = afterTidy else { return false }
@@ -114,6 +116,8 @@ final class FinishModel: ObservableObject {
         let lines: [CaptionLine]
         let style: CaptionStyle
         let sound: URL?
+        /// 推近、配圖、標題。都沒有是 nil。
+        let look: LookSource?
     }
 
     init(video: RecordedVideo) {
@@ -339,6 +343,53 @@ final class FinishModel: ObservableObject {
         }
     }
 
+    // MARK: - 畫面
+
+    /// 進「畫面」頁之前：找或建專案，還沒有句子的先對字幕（hold 讓錄完檢查先讓開）。回專案 id，沒成功回 nil。
+    /// 沒聽到講什麼也讓人進去：標題、人名條、剪接處的推近不用句子。
+    func prepareLook(sources: [CaptionSource], whole: [CaptionSource], style: CaptionStyle, limits: Limits,
+                     hold: @escaping (Bool) -> Void, log: @escaping (String) -> Void) async -> UUID? {
+        guard !isBusy, !isTidying, !isPatching else { return nil }
+        isBusy = true
+        problem = nil
+        player.pause()
+        defer { isBusy = false }
+        do {
+            let fresh = try await freshProject(sources: sources, whole: whole, style: style)
+            var current: CaptionProject = fresh.0
+            if current.recognition == nil && current.lines.isEmpty {
+                hold(true)
+                tidyLog = log
+                let heard = await recognize(current, known: fresh.1, limits: limits)
+                hold(false)
+                if let heard {
+                    current = heard
+                    try await save(current, backup: true)
+                }
+            }
+            project = current
+            return current.id
+        } catch {
+            problem = "「畫面」打不開：\(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    /// 「我的風格」有要自動放的大標題或人名條，這支又還沒有專案：先建一個，按匯出就帶著。
+    func applyPreset(sources: [CaptionSource], whole: [CaptionSource], style: CaptionStyle) async {
+        guard project == nil, video.projectID == nil, LookPreset.load().hasCards, !isBusy, !isTidying else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let made: CaptionProject = try await freshProject(sources: sources, whole: whole, style: style).0
+            project = made
+            sound.sync(made)
+            reloadPreview()
+        } catch {
+            problem = "「我的風格」沒套上：\(error.localizedDescription)"
+        }
+    }
+
     // MARK: - 聲音
 
     /// 聲音優化開或關（F3 的「一鍵優化聲音」、「聲音優化」開關）。
@@ -452,6 +503,12 @@ final class FinishModel: ObservableObject {
                 let before = (cuts: current.cuts, sound: current.sound)
                 current.cuts = base.oneTapCuts(levels: levels)
                 current.sound.isOn = true
+                pushInBeforeTidy = pushInBeforeTidy ?? current.visuals.pushIn
+                if LookPreset.load().pushIn, !current.visuals.pushIn {
+                    current.visuals.pushIn = true
+                    if current.visuals.face == nil { current.visuals.face = await FaceFinder.find(current) }
+                    try Task.checkCancellation()
+                }
                 current.updatedAt = Date()
                 try await save(current, backup: true)
                 project = current
@@ -515,11 +572,13 @@ final class FinishModel: ObservableObject {
                 var current = try await store.open(id)
                 current.cuts = before.cuts
                 current.sound = before.sound
+                if let pushInBeforeTidy { current.visuals.pushIn = pushInBeforeTidy }
                 current.updatedAt = Date()
                 try await save(current, backup: true)
                 project = current
                 beforeTidy = nil
                 afterTidy = nil
+                pushInBeforeTidy = nil
                 tidyGap = nil
                 tidy = .idle
                 sound.sync(current)
@@ -562,7 +621,7 @@ final class FinishModel: ObservableObject {
                 return nil
             }
             var next = source
-            next.lines = CaptionEditing.cleaned(result.lines, duration: next.duration)
+            next.lines = LinePicture.carry(from: source.lines, to: CaptionEditing.cleaned(result.lines, duration: next.duration))
             next.recognition = result.recognition
             for (index, hearing) in result.hearings.enumerated() where next.clips.indices.contains(index) {
                 if let hearing { next.clips[index].hearing = hearing }
@@ -834,9 +893,10 @@ final class FinishModel: ObservableObject {
             let lines: [CaptionLine] = ExportPlan.burnsCaptions(current) ? ExportPlan.captionLines(current) : []
             let cuts: [CaptionCut] = ExportPlan.hasCuts(current) ? current.activeCuts : []
             let patched: Bool = ExportPlan.hasPatch(current)
-            guard patched || video.projectID != nil || !cuts.isEmpty || !lines.isEmpty || soundFile != nil else { return nil }
+            let look: LookSource? = ExportPlan.hasLook(current) ? CaptionBridge.lookSource(current) : nil
+            guard patched || look != nil || video.projectID != nil || !cuts.isEmpty || !lines.isEmpty || soundFile != nil else { return nil }
             return PreviewKey(clips: patched ? current.clips : [], cuts: cuts, lines: lines,
-                              style: current.style, sound: soundFile)
+                              style: current.style, sound: soundFile, look: look)
         }
         guard key != previewKey else { return }
         // 只換聲音（片段、剪法沒變）時接著原本的位置播，不要跳回開頭。
@@ -855,7 +915,7 @@ final class FinishModel: ObservableObject {
             resume(at: keepTime, playing: wasPlaying)
             return
         }
-        let edited = CaptionBridge.makeEditedVideo(current)
+        let edited = CaptionBridge.makeFinishedVideo(current)
         previewTask = Task {
             do {
                 try await edited.prepare()

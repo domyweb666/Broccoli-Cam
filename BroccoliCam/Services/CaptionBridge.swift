@@ -95,6 +95,17 @@ enum CaptionBridge {
         )
     }
 
+    /// 成品：剪好的那支，加上推近、配圖、標題。預覽成品和匯出用。
+    static func makeFinishedVideo(_ project: CaptionProject) -> CaptionVideo {
+        let video = makeEditedVideo(project)
+        video.setLook(lookSource(project))
+        return video
+    }
+
+    static func lookSource(_ project: CaptionProject) -> LookSource {
+        LookSource(project: project, folder: CaptionStore.shared.folder(project.id))
+    }
+
     /// 字幕檔的內容。時間是剪好的影片的時間，配匯出的成品對得上。
     static func srt(_ project: CaptionProject) -> String {
         SubtitleLines.srt(ExportPlan.subtitleLines(project))

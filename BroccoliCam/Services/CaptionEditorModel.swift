@@ -354,7 +354,7 @@ final class CaptionEditorModel: ObservableObject {
         }
         let isFirst = isFirstRecognition
         var next = project
-        next.lines = CaptionEditing.cleaned(result.lines, duration: next.duration)
+        next.lines = LinePicture.carry(from: project.lines, to: CaptionEditing.cleaned(result.lines, duration: next.duration))
         next.recognition = result.recognition
         // 這次聽到的留著，錄完檢查還沒聽的那幾段就不用再聽一次。
         for (index, hearing) in result.hearings.enumerated() where next.clips.indices.contains(index) {
@@ -495,6 +495,7 @@ final class CaptionEditorModel: ObservableObject {
             if picked.contains(where: { !yellow.contains($0) }) { picked = [] }
         }
         video?.update(lines: ExportPlan.captionLines(next), style: next.style)
+        video?.setLook(CaptionBridge.lookSource(next))
         scheduleSave()
     }
 
@@ -506,7 +507,7 @@ final class CaptionEditorModel: ObservableObject {
         guard first.count == second.count else { return true }
         return zip(first, second).contains { left, right in
             left.text != right.text || left.start != right.start || left.end != right.end
-                || left.emphasis != right.emphasis
+                || left.emphasis != right.emphasis || left.picture != right.picture || left.pushIn != right.pushIn
         }
     }
 
@@ -917,7 +918,7 @@ final class CaptionEditorModel: ObservableObject {
     private func openPlayer() async throws {
         releasePlayer()
         // 播剪好的那一支：聽到的、看到的跟匯出的一樣。沒剪過就是原片。
-        let video = CaptionBridge.makeEditedVideo(project)
+        let video = CaptionBridge.makeFinishedVideo(project)
         try await video.prepare()
         let item: AVPlayerItem = try await video.playerItem()
         try Task.checkCancellation()
@@ -1097,7 +1098,7 @@ final class CaptionEditorModel: ObservableObject {
         // 第十四輪：燒錄頁照舊，交給同一條匯出管線時套上剪一剪的剪法和聲音設定，整句被剪掉的句子不燒。
         // 沒有剪法、聲音沒開時，影片、句子、聲音都跟以前一模一樣。剪過的另外開一支，不跟預覽共用。
         let lines: [CaptionLine] = ExportPlan.captionLines(project)
-        let source: CaptionVideo = project.activeCuts.isEmpty ? video : CaptionBridge.makeEditedVideo(project)
+        let source: CaptionVideo = project.activeCuts.isEmpty ? video : CaptionBridge.makeFinishedVideo(project)
         log("開始燒字幕 \(wanted.label)，\(lines.count) 句" + (project.activeCuts.isEmpty ? "" : "，套剪法"))
         exporter.start(video: source, lines: lines, style: project.style,
                        resolution: wanted, output: store.url(CaptionStore.newBurnedName(), in: id),

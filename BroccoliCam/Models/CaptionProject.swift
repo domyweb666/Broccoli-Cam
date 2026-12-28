@@ -63,6 +63,10 @@ struct CaptionLine: Codable, Equatable, Identifiable {
     /// 舊專案沒有這一欄，讀進來是 nil，照自動挑。
     /// 交給畫字幕的那條路之前，CaptionProject.withEmphasis 會把它換成這句真的要放大的詞（沒有就是空字串）。
     var emphasis: String?
+    /// 這句配的圖。沒有是 nil。
+    var picture: LinePicture?
+    /// 這句要不要推近：使用者自己選的。nil 是照規則（LookPlan）。
+    var pushIn: Bool?
 
     /// 給人看的原因。
     var doubtNote: String? {
@@ -112,15 +116,31 @@ struct CaptionStyle: Codable, Equatable {
         case box
         /// 黃字黑邊
         case yellow
+        /// 黑字白底
+        case lightBox
+        /// 白字、只有陰影
+        case shadow
+        /// 彩色底，字是黑是白看底色
+        case tint
         var id: String { rawValue }
         var label: String {
             switch self {
             case .outline: return "白字黑邊"
             case .box: return "白字黑底"
             case .yellow: return "黃字黑邊"
+            case .lightBox: return "黑字白底"
+            case .shadow: return "白字陰影"
+            case .tint: return "彩色底"
             }
         }
+
+        var hasBox: Bool { self == .box || self == .lightBox || self == .tint }
     }
+
+    /// 彩色底沒選顏色時的底色（和 App 圖示同一個深棕）。
+    static let defaultTint = CaptionColor(red: 0.36, green: 0.22, blue: 0.14)
+    /// 重點字沒選顏色時的綠（和 Theme.good 同一個綠）。
+    static let defaultMark = CaptionColor(red: 0.45, green: 0.82, blue: 0.60)
 
     /// 字級的三個快速鍵。真正存的是 scale，這裡只是三個常用的值。
     enum Size: String, Codable, CaseIterable, Identifiable {
@@ -179,15 +199,25 @@ struct CaptionStyle: Codable, Equatable {
     var width: Double = 1
     /// 重點字放大：每句挑一個詞放大、換顏色（見 CaptionEmphasis）。預設開。
     var emphasize: Bool = true
+    /// 自己選的字色、重點字色、底色。nil 是照款式。
+    var textColor: CaptionColor?
+    var markColor: CaptionColor?
+    var boxColor: CaptionColor?
+    var font: CaptionFont = .pingfang
 
     init(look: Look = .outline, scale: Double = 1, position: Position = .bottom,
-         spot: Spot? = nil, width: Double = 1, emphasize: Bool = true) {
+         spot: Spot? = nil, width: Double = 1, emphasize: Bool = true, textColor: CaptionColor? = nil,
+         markColor: CaptionColor? = nil, boxColor: CaptionColor? = nil, font: CaptionFont = .pingfang) {
         self.look = look
         self.scale = Self.clampScale(scale)
         self.position = position
         self.spot = spot.map(Self.clampSpot)
         self.width = Self.clampWidth(width)
         self.emphasize = emphasize
+        self.textColor = textColor
+        self.markColor = markColor
+        self.boxColor = boxColor
+        self.font = font
     }
 
     /// 字級剛好是三個快速鍵之一就回那一個，給按鈕亮燈用。
@@ -213,6 +243,8 @@ struct CaptionStyle: Codable, Equatable {
         let place: String = spot.map { String(format: "%.4f,%.4f", $0.x, $0.y) } ?? position.rawValue
         return "\(look.rawValue)|\(String(format: "%.4f", scale))|\(place)|\(String(format: "%.4f", width))"
             + (emphasize ? "|em" : "")
+            + "|\(textColor?.hex ?? "")|\(markColor?.hex ?? "")|\(boxColor?.hex ?? "")"
+            + "|\(CaptionFontStore.shared.usableName(font))"
     }
 
     static func clampScale(_ value: Double) -> Double {
@@ -238,7 +270,7 @@ struct CaptionStyle: Codable, Equatable {
     // 任何一欄讀壞了都用預設值，不讓整個專案打不開。
 
     private enum CodingKeys: String, CodingKey {
-        case look, size, position, scale, spot, width, emphasize
+        case look, size, position, scale, spot, width, emphasize, textColor, markColor, boxColor, font
     }
 
     init(from decoder: Decoder) throws {
@@ -250,7 +282,12 @@ struct CaptionStyle: Codable, Equatable {
         let spot: Spot? = try? box.decode(Spot.self, forKey: .spot)
         let width: Double = (try? box.decode(Double.self, forKey: .width)) ?? 1
         let emphasize: Bool = (try? box.decode(Bool.self, forKey: .emphasize)) ?? true
-        self.init(look: look, scale: scale, position: position, spot: spot, width: width, emphasize: emphasize)
+        // 顏色、字型是 12-29 加的：沒有這幾欄就照款式、用原本的字型。
+        self.init(look: look, scale: scale, position: position, spot: spot, width: width, emphasize: emphasize,
+                  textColor: try? box.decode(CaptionColor.self, forKey: .textColor),
+                  markColor: try? box.decode(CaptionColor.self, forKey: .markColor),
+                  boxColor: try? box.decode(CaptionColor.self, forKey: .boxColor),
+                  font: (try? box.decode(CaptionFont.self, forKey: .font)) ?? .pingfang)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -262,6 +299,10 @@ struct CaptionStyle: Codable, Equatable {
         try box.encodeIfPresent(spot, forKey: .spot)
         try box.encode(width, forKey: .width)
         try box.encode(emphasize, forKey: .emphasize)
+        try box.encodeIfPresent(textColor, forKey: .textColor)
+        try box.encodeIfPresent(markColor, forKey: .markColor)
+        try box.encodeIfPresent(boxColor, forKey: .boxColor)
+        try box.encode(font, forKey: .font)
     }
 }
 
@@ -414,6 +455,8 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     var originClips: [CaptionClip]?
     /// 補錄插進去的每一段，照時間排。完成頁的檢查小卡寫「補好了」、進度條標出補錄那段用。沒補錄過是空的。
     var patches: [CaptionPatch] = []
+    /// 推近、開場大標題、人名條。配圖在句子上。
+    var visuals = VisualSettings()
 
     /// 認專案用的片段：補錄過用補錄前的。
     var matchClips: [CaptionClip] { originClips ?? clips }
@@ -430,7 +473,7 @@ struct CaptionProject: Codable, Equatable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, updatedAt, isLandscape, duration, clips, lines, style, recognition
         case burnedFile, burnedResolution, isBurnStale, cuts
-        case sound, wantsCaptions, originClips, patches
+        case sound, wantsCaptions, originClips, patches, visuals
     }
 }
 
@@ -465,7 +508,9 @@ extension CaptionProject {
             sound: sound,
             wantsCaptions: wants,
             originClips: (try? box.decodeIfPresent([CaptionClip].self, forKey: .originClips)) ?? nil,
-            patches: (try? box.decodeIfPresent([CaptionPatch].self, forKey: .patches)) ?? []
+            patches: (try? box.decodeIfPresent([CaptionPatch].self, forKey: .patches)) ?? [],
+            // 12-29 加的：舊專案沒有這一欄就是全關。
+            visuals: (try? box.decodeIfPresent(VisualSettings.self, forKey: .visuals)) ?? VisualSettings()
         )
     }
 }

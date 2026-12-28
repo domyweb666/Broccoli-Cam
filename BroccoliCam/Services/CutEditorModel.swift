@@ -287,7 +287,7 @@ final class CutEditorModel: ObservableObject {
                 return
             }
             var next = project
-            next.lines = CaptionEditing.cleaned(result.lines, duration: next.duration)
+            next.lines = LinePicture.carry(from: project.lines, to: CaptionEditing.cleaned(result.lines, duration: next.duration))
             next.recognition = result.recognition
             for (index, hearing) in result.hearings.enumerated() where next.clips.indices.contains(index) {
                 if let hearing { next.clips[index].hearing = hearing }

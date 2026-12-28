@@ -122,7 +122,7 @@ final class ExportModel: ObservableObject {
                 project.duration = measured.total
             }
             passProject = ExportPlan.hasWork(project, captions: ticket.captions) ? project : nil
-            let video = CaptionBridge.makeEditedVideo(project)
+            let video = CaptionBridge.makeFinishedVideo(project)
             self.video = video
             let lines: [CaptionLine] = ticket.captions && ExportPlan.burnsCaptions(project)
                 ? ExportPlan.captionLines(project) : []

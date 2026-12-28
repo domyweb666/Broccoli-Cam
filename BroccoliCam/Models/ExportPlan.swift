@@ -8,6 +8,7 @@ import Foundation
 ///   整句被剪掉的句子（cutLineIDs）不擋、也不燒。
 /// - 聲音：sound.isOn。
 /// - 補錄：片段清單和原片不一樣（isPatched），成品要用專案的片段接。
+/// - 畫面：推近、配圖、開場大標題、人名條（hasLook）。
 /// 都沒有的話，匯出出來就是原片，完成頁直接存原片、不重壓。
 enum ExportPlan {
     /// 要燒的句子：燒得出來的、照時間排，整句被剪掉的拿掉。時間是原時間，交給 CaptionExporter 自己換成成品時間。
@@ -49,10 +50,21 @@ enum ExportPlan {
         project.isPatched
     }
 
+    /// 畫面有沒有加東西。分段錄的接點這裡算不出來，打開推近、又不只一段，就當有。
+    static func hasLook(_ project: CaptionProject) -> Bool {
+        if project.visuals.hasCards { return true }
+        if project.visuals.pushIn { return project.clips.count > 1 || !project.lookPlan.isEmpty }
+        let timeline: EditTimeline = project.editTimeline
+        return project.lines.contains {
+            $0.picture != nil && $0.status != .missing && $0.end > $0.start && !timeline.removes(start: $0.start, end: $0.end)
+        }
+    }
+
     /// 有沒有任何加工。captions：這次要不要燒字幕（被問過「不加字幕匯出」的是 false）。
     /// 補錄過也算：原片裡沒有補錄的那段，不能直接存原片。
     static func hasWork(_ project: CaptionProject?, captions: Bool) -> Bool {
         guard let project else { return false }
-        return hasCuts(project) || hasPatch(project) || project.sound.isOn || (captions && burnsCaptions(project))
+        return hasCuts(project) || hasPatch(project) || project.sound.isOn || hasLook(project)
+            || (captions && burnsCaptions(project))
     }
 }

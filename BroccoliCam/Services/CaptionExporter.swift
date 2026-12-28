@@ -242,6 +242,8 @@ final class CaptionExporter: ObservableObject {
             try? FileManager.default.removeItem(at: soundFile)
         }
         do {
+            // 自己選的字型要先在手機裡，不然會燒成黑體。沒網路、下載不到就照黑體燒，跟預覽看到的一樣。
+            await CaptionFontStore.shared.load(request.style.font, timeout: 20)
             try await request.video.prepare()
             try checkStop()
             let media = try request.video.media()
@@ -276,6 +278,7 @@ final class CaptionExporter: ObservableObject {
             let overlay = CaptionOverlay()
             // 影片帶著剪法的話，字幕換成剪完之後的時間；沒有剪法原樣。
             overlay.set(lines: media.timeline.lines(request.lines), style: request.style)
+            overlay.setPlan(request.video.lookPlan(media))
             let plan = CaptionBurnJob.SoundPlan(file: processed, reencode: request.sound.isOn)
             let job = CaptionBurnJob(media: media, size: size, bitRate: bitRate, overlay: overlay,
                                      sound: plan, output: temp) { [weak self] fraction in

@@ -117,6 +117,8 @@ enum CaptionEditing {
         }
         result.isConfirmed = !(first.blocksBurning || second.blocksBurning)
         result.isHidden = false
+        if result.picture == nil { result.picture = second.picture }
+        if result.pushIn == nil { result.pushIn = second.pushIn }
         // 還沒看過的原因留著，看過的不用。
         if first.blocksBurning, first.doubt != nil {
             if second.blocksBurning, second.doubt != nil { result.addDoubt(of: second) }
