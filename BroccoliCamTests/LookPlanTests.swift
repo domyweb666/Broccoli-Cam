@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreGraphics
+import UIKit
 import XCTest
 @testable import BroccoliCam
 
