@@ -1,0 +1,95 @@
+name: 完整檢查（Intel 分份）
+
+# Apple 晶片的機器排不到時的備用：全部畫面測試拆成幾份，分給幾台 Intel 同時跑。
+# 塞在一台會超過 150 分鐘（2026-12-25），所以一定要拆。推到名字結尾是 -full 的分支就會跑。
+on:
+  push:
+    branches: ['*-full']
+
+concurrency:
+  group: ios-full-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full:
+    name: ${{ matrix.name }}
+    runs-on: macos-26-intel
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 真機版編譯
+            key: device
+            only: ''
+          - name: 畫面測試 1（各頁）
+            key: screens
+            only: -only-testing:BroccoliCamUITests/ScreensUITests
+          - name: 畫面測試 2（付費）
+            key: paywall
+            only: -only-testing:BroccoliCamUITests/PaywallUITests
+          - name: 畫面測試 3（匯出）
+            key: export
+            only: -only-testing:BroccoliCamUITests/FinishExportUITests -only-testing:BroccoliCamUITests/RegressionUITests
+          - name: 畫面測試 4（剪輯、聲音、腳本）
+            key: edit
+            only: -only-testing:BroccoliCamUITests/CutEditorUITests -only-testing:BroccoliCamUITests/SoundPanelUITests -only-testing:BroccoliCamUITests/GameFeelUITests -only-testing:BroccoliCamUITests/ScriptListUITests -only-testing:BroccoliCamUITests/SegmentBeadsUITests
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 選用最新的正式版 Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: 產生 Xcode 專案
+        run: bash .github/scripts/generate-project.sh
+
+      - name: 編譯真機版（Release）並數警告
+        if: matrix.key == 'device'
+        run: |
+          set -o pipefail
+          xcodebuild -project BroccoliCam.xcodeproj -scheme BroccoliCam -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee test.log | xcbeautify --renderer github-actions
+          N=$(grep -E '\.swift:[0-9]+:[0-9]+: warning:' test.log | sort -u | wc -l | tr -d ' ')
+          echo "Swift 警告：$N 條"
+          if [ "$N" != "0" ]; then echo "::error::有 $N 條 Swift 警告"; exit 1; fi
+
+      - name: 測試
+        if: matrix.key != 'device'
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          best = None
+          for runtime in sorted(data):
+              if 'iOS' not in runtime:
+                  continue
+              for device in data[runtime]:
+                  if device['name'].startswith('iPhone'):
+                      best = device['udid']
+          print(best or '')
+          ")
+          echo "模擬器：$UDID"
+          xcodebuild test -project BroccoliCam.xcodeproj -scheme BroccoliCam ${{ matrix.only }} \
+            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath TestResults.xcresult 2>&1 \
+            | tee test.log | xcbeautify --renderer github-actions
+
+      - name: 匯出附件
+        if: success() || failure()
+        run: |
+          mkdir -p raw
+          if [ -d TestResults.xcresult ]; then xcrun xcresulttool export attachments --path TestResults.xcresult --output-path raw || true; fi
+
+      - name: 留下紀錄和截圖
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ matrix.key }}
+          path: |
+            test.log
+            raw
+          if-no-files-found: ignore
