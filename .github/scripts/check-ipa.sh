@@ -19,6 +19,6 @@ get com.apple.developer.ubiquity-container-identifiers | grep -q "$C" || fail "�
 get com.apple.developer.icloud-services | grep -q CloudDocuments || fail "少了 iCloud 文件權限"
 [ "$(get get-task-allow)" != "true" ] || fail "這是除錯版的簽章"
 BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
-[ "$BUILD" = "$2" ] || fail "build 編號是 $BUILD，應該是 $2"
+[ "$BUILD" = "$2" ] || fail "build 編號是 ${BUILD}，應該是 $2"
 bash "$(dirname "$0")/check-iphone-only.sh" "$APP"
-echo "核對通過：build $BUILD，iCloud 環境：$(get com.apple.developer.icloud-container-environment)"
+echo "核對通過：build ${BUILD}，iCloud 環境：$(get com.apple.developer.icloud-container-environment)"
