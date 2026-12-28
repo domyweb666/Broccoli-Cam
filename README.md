@@ -78,7 +78,7 @@
 ### 成就郵票
 
 <p align="center">
-  <img src="docs/images/readme/achievements.jpg" width="30%" alt="成就頁：拿到 7 / 12 張，錄影組的開錄了、越講越順已經拿到，其他顯示進度百分比">
+  <img src="docs/images/readme/achievements.jpg" width="30%" alt="成就頁：拿到 6 / 12 個，最上面寫下一個還差 2 天，下面是錄影、有錄影的日子、存進照片三條進度線">
   <img src="docs/images/readme/settings.jpg" width="30%" alt="設定頁最上面是成就卡，拿到的郵票排成一排">
 </p>
 <p align="center"><sub>左起：成就頁、設定頁最上面的成就卡</sub></p>
