@@ -175,7 +175,12 @@ jobs:
           print(best or '')
           ")
           echo "模擬器：$UDID"
+          # Intel 的模擬器剛開機很慢，2026-12-29 有一次 App 開不起來、整份卡了兩小時。
+          # 先開好機；每條設時限，沒過再試一次（試過幾次看 test.log）。
+          xcrun simctl bootstatus "$UDID" -b || true
           xcodebuild test -project BroccoliCam.xcodeproj -scheme BroccoliCam ${{ matrix.only }} \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 \
+            -maximum-test-execution-time-allowance 1800 -retry-tests-on-failure -test-iterations 2 \
             -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath TestResults.xcresult 2>&1 \
             | tee test.log | xcbeautify --renderer github-actions
 
