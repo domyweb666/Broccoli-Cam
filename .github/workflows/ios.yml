@@ -105,6 +105,7 @@ jobs:
           fi
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
+      # 封存不簽章，理由寫在 adhoc-entitle.sh；正式簽章在下一步匯出時做。
       - name: 封存
         if: steps.check.outputs.ready == 'true'
         run: |
@@ -115,36 +116,36 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/BroccoliCam.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CODE_SIGNING_ALLOWED=NO \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             archive | xcbeautify --renderer github-actions
-          bash .github/scripts/check-iphone-only.sh "$RUNNER_TEMP/BroccoliCam.xcarchive/Products/Applications/BroccoliCam.app"
+          APP="$RUNNER_TEMP/BroccoliCam.xcarchive/Products/Applications/BroccoliCam.app"
+          bash .github/scripts/check-iphone-only.sh "$APP"
+          bash .github/scripts/adhoc-entitle.sh "$APP" BroccoliCam/BroccoliCam.entitlements
 
-      - name: 匯出並上傳到 TestFlight
+      - name: 匯出、核對、上傳到 TestFlight
         if: steps.check.outputs.ready == 'true'
         run: |
           set -o pipefail
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-          </dict>
-          </plist>
-          EOF
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/BroccoliCam.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          export_archive() {
+            OPTIONS="$RUNNER_TEMP/ExportOptions-$1.plist"
+            plutil -create xml1 "$OPTIONS"
+            plutil -insert method -string app-store-connect "$OPTIONS"
+            plutil -insert destination -string "$1" "$OPTIONS"
+            plutil -insert signingStyle -string automatic "$OPTIONS"
+            plutil -insert teamID -string "$APPLE_TEAM_ID" "$OPTIONS"
+            plutil -insert manageAppVersionAndBuildNumber -bool NO "$OPTIONS"
+            xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/BroccoliCam.xcarchive" \
+              -exportOptionsPlist "$OPTIONS" \
+              -exportPath "$RUNNER_TEMP/$1" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          }
+          # 先匯出一份在這台機器上核對，過了才上傳。
+          export_archive export
+          bash .github/scripts/check-ipa.sh "$RUNNER_TEMP/export" "${{ github.run_number }}"
+          export_archive upload
