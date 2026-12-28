@@ -1,7 +1,7 @@
-# Expertake 商店文案草稿的檢查，不連 Apple。
+# 河馬相機商店文案草稿的檢查，不連 Apple。
 # 查：每欄字數有沒有超過、跟草稿字數表寫的一不一樣、關鍵字有沒有跟名稱副標類別重複、
 #     描述和宣傳文字跟現有版本比改了哪幾行（收費那幾行一字不能動）、審查備註照表替換後的 bytes、截圖說明文字長度。
-# 用法：python -I .aso/expertake/check_draft.py（有問題時結束碼是 1）
+# 用法：python -I .aso/hippo/check_draft.py（有問題時結束碼是 1）
 import difflib
 import re
 import sys
@@ -11,7 +11,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 HERE = Path(__file__).resolve().parent
 ASO = HERE.parent
 DRAFT = (HERE / "商店文案草稿.md").read_text(encoding="utf-8")
-LIMITS = {"名稱": 30, "副標": 30, "關鍵字": 100, "宣傳文字": 170, "描述": 4000, "英文名稱": 30}
+LIMITS = {"名稱": 30, "副標": 30, "關鍵字": 100, "宣傳文字": 170, "描述": 4000}
 MONEY = re.compile(r"免費|送你|先送|買|付|訂閱|收錢|3 支|後製：|不會多算|原片照樣")
 BANNED = ["開拍", "CapCut", "剪映", "VoiceScroll", "Cue", "TikTok", "Reels", "Shorts", "YouTube", "Instagram",
           "autocue", "Android", "花椰菜", "神器"]
@@ -51,7 +51,7 @@ for k, limit in LIMITS.items():
     hit = [w for w in BANNED if w.lower() in fields[k].lower()]
     if hit:
         bad(f"{k} 有不能用的字：{hit}")
-for k in ("名稱", "副標", "英文名稱"):
+for k in ("名稱", "副標"):
     if re.search(r"免費|買|\$|NT|元", fields[k]):
         bad(f"{k} 有價格字樣")
 

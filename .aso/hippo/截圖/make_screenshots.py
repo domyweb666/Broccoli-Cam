@@ -1,8 +1,8 @@
-# Expertake 商店展示圖草稿（還沒送審）。.aso/截圖/make_screenshots.py 的複本，送審中的 1.0 用原本那支，這支不會動到它。
-# 跟原本不一樣的：名字和圖示換成 Expertake、底色從花椰菜綠換成圖示的深棕、手機邊框調亮一點（深棕底上才看得到邊）、
-# 說明字讀 .aso/expertake/商店文案草稿.md 的截圖文字表、總覽存成同資料夾的 總覽.png（進 git）。
-# 用法：python -I .aso/expertake/截圖/make_screenshots.py
-# 原圖沿用 .aso/截圖/raw/1.png～10.png；要重截的放 .aso/expertake/截圖/raw/，同格號的會優先用這邊的。
+# 河馬相機商店展示圖草稿（還沒送審）。.aso/截圖/make_screenshots.py 的複本，送審中的 1.0 用原本那支，這支不會動到它。
+# 跟原本不一樣的：名字和圖示換成河馬相機的、底色從花椰菜綠換成圖示的深棕、手機邊框調亮一點（深棕底上才看得到邊）、
+# 說明字讀 .aso/hippo/商店文案草稿.md 的截圖文字表、總覽存成同資料夾的 總覽.png（進 git）。
+# 用法：python -I .aso/hippo/截圖/make_screenshots.py
+# 原圖沿用 .aso/截圖/raw/1.png～10.png；要重截的放 .aso/hippo/截圖/raw/，同格號的會優先用這邊的。
 # 輸出：out/6.9/（1320×2868）、out/6.3/（1206×2622），檔名 01.jpg～10.jpg，不進 git。
 import re
 import shutil
@@ -20,7 +20,7 @@ COPY = HERE.parent / "商店文案草稿.md"
 ICON = ROOT / "BroccoliCam/Assets.xcassets/AppIcon.appiconset/icon.png"
 FONT = r"C:\Windows\Fonts\NotoSansTC-VF.ttf"
 SIZES = {"6.3": (1206, 2622), "6.9": (1320, 2868)}
-APP_NAME = "Expertake"
+APP_NAME = "河馬相機"
 
 # icon 的深棕 #2B1D08，往下提亮
 BG_TOP, BG_BOTTOM = (43, 29, 8), (104, 74, 34)
