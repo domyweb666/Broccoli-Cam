@@ -142,7 +142,7 @@ enum LookRenderer {
         let blockHeight: CGFloat = pad * 1.2 + em * 1.1 + (bottom == nil ? 0 : em * 0.95)
         let block = CGRect(x: CGFloat(width) * 0.06, y: CGFloat(height) * tagTop(style: style, isPortrait: isPortrait),
                            width: blockWidth, height: blockHeight)
-        let mark: CGColor = (style.boxColor ?? style.markColor ?? CaptionStyle.defaultMark).cgColor
+        let mark: CGColor = ((style.look == .tint ? style.boxColor : nil) ?? style.markColor ?? CaptionStyle.defaultMark).cgColor
         let made = bitmap(block, width: width, height: height) { context in
             let floor: CGFloat = CGFloat(height) - block.maxY
             context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.62))

@@ -79,10 +79,14 @@ final class FinishModel: ObservableObject {
     private var afterTidy: (cuts: [CaptionCut], sound: SoundSettings)?
     /// 一鍵整理之前有沒有開自動推近，「復原」退回去。
     private var pushInBeforeTidy: Bool?
+    private var pushInAfterTidy: Bool?
+    /// 為了自動放大標題、人名條才建的專案。影片丟掉時，沒動過的一起收掉。
+    private var presetProject: (id: UUID, visuals: VisualSettings)?
 
     var changedSinceTidy: Bool {
         guard tidy == .done, let project, let after = afterTidy else { return false }
         return project.cuts != after.cuts || project.sound != after.sound
+            || project.visuals.pushIn != (pushInAfterTidy ?? project.visuals.pushIn)
     }
     private var tidyTask: Task<Void, Never>?
     /// 一鍵整理要對字幕時叫：true 讓錄完檢查先讓開，false 放行。
@@ -383,11 +387,19 @@ final class FinishModel: ObservableObject {
         do {
             let made: CaptionProject = try await freshProject(sources: sources, whole: whole, style: style).0
             project = made
+            presetProject = (made.id, made.visuals)
             sound.sync(made)
             reloadPreview()
         } catch {
             problem = "「我的風格」沒套上：\(error.localizedDescription)"
         }
+    }
+
+    /// 使用者不要這支影片了。
+    func dropPresetProject() {
+        guard let made = presetProject else { return }
+        presetProject = nil
+        Task { await CaptionStore.shared.discardIfEmpty(made.id, preset: made.visuals) }
     }
 
     // MARK: - 聲音
@@ -515,6 +527,7 @@ final class FinishModel: ObservableObject {
                 // 沒聽到、再試一次的，復原要回到第一次整理之前。
                 beforeTidy = beforeTidy ?? before
                 afterTidy = (cuts: current.cuts, sound: current.sound)
+                pushInAfterTidy = current.visuals.pushIn
                 for index in patchSteps.indices { patchSteps[index].tidyCuts = nil }
                 play(TidyShow(began: Date(), slips: CutSlip.make(from: current)))
                 tidy = .done

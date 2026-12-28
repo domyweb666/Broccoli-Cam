@@ -68,7 +68,7 @@ struct SettingsView: View {
         // 別處已經有的，這裡不再重複一份：
         // 看多少字、有人聽、顯示我的畫面、即時反應（QC-0012，回報 #94）和構圖線，在主畫面的「拍攝模式」選單；
         // 文字大小、提詞框位置、語音跟隨、畫面優化的開關，在主畫面；素材從主畫面的工具列進；
-        // 「成品另存一份」和字幕專案在素材頁；字幕樣式在校對頁。
+        // 「成品另存一份」和字幕專案在素材頁；這支影片的字幕樣式在校對頁，新影片用的在「我的風格」。
         Form {
             achievementSection
             passSection
@@ -79,6 +79,7 @@ struct SettingsView: View {
             videoSection
             recordingSection
             micSection
+            styleSection
             subtitleSection
             supportSection
             updateSection
@@ -406,7 +407,18 @@ struct SettingsView: View {
         return lines.joined(separator: "\n")
     }
 
-    /// 字幕專案從素材頁進（同一批），樣式在校對頁的樣式面板調、可以存成預設。這裡只留字照誰的、一行幾個字。
+    /// 新影片自動套的樣子。設定裡只有這一個入口，字幕樣式也收在裡面。
+    private var styleSection: some View {
+        Section {
+            NavigationLink("我的風格") {
+                MyStyleView()
+            }
+        } footer: {
+            Text("字幕樣式、開場大標題、人名條設定一次，新錄的影片會自動套用。")
+        }
+    }
+
+    /// 字幕專案從素材頁進（同一批），樣式在「我的風格」或校對頁的樣式面板調。這裡只留字照誰的、一行幾個字。
     private var subtitleSection: some View {
         Section {
             // 以語音為主：字照實際講的字，稿子只拿來對時間、校正錯字。多半的句子就不用再一句句確認。

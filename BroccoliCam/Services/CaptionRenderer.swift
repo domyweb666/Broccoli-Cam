@@ -45,15 +45,9 @@ enum CaptionRenderer {
         return made
     }
 
-    /// 封面標題：和字幕同一套字型、描邊、底框（look 照字幕樣式），字比字幕大很多，最多兩行。
+    /// 封面標題：和字幕同一套字型、顏色、描邊、底框（照字幕樣式），字比字幕大很多，最多兩行。
     /// 放在 IG 個人頁裁成 3:4 之後還看得到的地方，中間偏上（CoverPick.titleBlock）。位置是畫布座標（原點左上）。
     /// face 是這一格的臉（0…1、原點左上），標題會擋到臉就移開。
-    static func cover(text: String, look: CaptionStyle.Look, canvas: CGSize, avoiding face: CGRect? = nil)
-        -> CaptionPreview? {
-        cover(text: text, style: CaptionStyle(look: look), canvas: canvas, avoiding: face)
-    }
-
-    /// 顏色、字型也照 style。
     static func cover(text: String, style: CaptionStyle, canvas: CGSize, avoiding face: CGRect? = nil)
         -> CaptionPreview? {
         title(text: text, style: style, canvas: canvas, avoiding: face).flatMap(previewed)
@@ -140,7 +134,6 @@ enum CaptionRenderer {
 
         init(_ style: CaptionStyle) {
             fontName = CaptionFontStore.shared.usableName(style.font)
-            mark = (style.markColor ?? CaptionStyle.defaultMark).cgColor
             var fill: CaptionColor = .white
             var under: CGColor?
             switch style.look {
@@ -158,6 +151,10 @@ enum CaptionRenderer {
                 fill = base.readable
                 under = base.cgColor
             }
+            // 淺色底上用淺綠會看不清楚，換深綠。
+            let onLight: Bool = style.look == .lightBox
+                || (style.look == .tint && (style.boxColor ?? CaptionStyle.defaultTint).isLight)
+            mark = (style.markColor ?? (onLight ? CaptionStyle.defaultDarkMark : CaptionStyle.defaultMark)).cgColor
             let shown: CaptionColor = style.textColor ?? fill
             text = shown.cgColor
             box = under

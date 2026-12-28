@@ -324,6 +324,9 @@ final class SettingsStore: ObservableObject {
             if let data = try? JSONEncoder().encode(captionStyle) { defaults.set(data, forKey: "captionStyle") }
         }
     }
+    /// 「我的風格」裡字幕樣式以外的部分（自動推近、開場大標題、人名條）。
+    /// 別的頁會直接用 LookPreset.save 寫 UserDefaults，要改之前先用 LookPreset.load 重讀一次。
+    @Published var lookPreset: LookPreset { didSet { lookPreset.save(defaults) } }
 
     /// 看多少字
     @Published var promptAmount: PromptAmount { didSet { defaults.set(promptAmount.rawValue, forKey: "promptAmount") } }
@@ -466,6 +469,7 @@ final class SettingsStore: ObservableObject {
         captionCharsLandscape = (d.object(forKey: "captionCharsLandscape") as? Double) ?? 18
         captionStyle = d.data(forKey: "captionStyle")
             .flatMap { try? JSONDecoder().decode(CaptionStyle.self, from: $0) } ?? CaptionStyle()
+        lookPreset = LookPreset.load(d)
         // 舊版只有「提詞／陪伴」一個開關：陪伴等於不看稿加有人聽。
         let wasCompanion = (d.object(forKey: "companionMode") as? Bool) ?? false
         promptAmount = PromptAmount(rawValue: d.string(forKey: "promptAmount") ?? "") ?? (wasCompanion ? .none : .full)

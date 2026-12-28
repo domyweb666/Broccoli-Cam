@@ -536,12 +536,14 @@ final class CaptionStore: @unchecked Sendable {
     }
 
     /// 還沒有任何字幕、也沒剪過、沒開聲音優化、沒匯出過的專案才刪（辨識被取消時用）。
-    func discardIfEmpty(_ id: UUID) async {
+    /// preset：自動套上的大標題、人名條長這樣，沒改過的也算空的。
+    func discardIfEmpty(_ id: UUID, preset: VisualSettings? = nil) async {
         try? await run { () -> Void in
             let project = try self.read(id)
             // 沒字幕但剪過的也要留，剪法存在這裡；聲音設定、匯出的成品也是。
             guard project.lines.isEmpty, project.recognition == nil, project.burnedFile == nil,
-                  project.cuts.isEmpty, !project.sound.isOn, project.visuals == VisualSettings(),
+                  project.cuts.isEmpty, !project.sound.isOn,
+                  project.visuals == VisualSettings() || project.visuals == preset,
                   !self.manager.fileExists(atPath: self.url(Self.exportedName, in: id).path) else { return }
             // 有壞掉留底的 project.json，現在這份空的是救回來的，留底裡可能還有改過的字。
             let names = try self.manager.contentsOfDirectory(atPath: self.folder(id).path)

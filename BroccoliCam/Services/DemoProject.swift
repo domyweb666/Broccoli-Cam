@@ -2,6 +2,7 @@
 import AVFoundation
 import CoreImage
 import SwiftUI
+import UIKit
 
 /// 測試用（只在模擬器版）：啟動參數 `-debugDemoProject cut` 會在 App 資料夾裡現做一支 1:44 的示範影片
 /// 和一份字幕專案（句子照 31 規格 F2 的範例、有稿子），開 App 直接進剪一剪頁。給 CI 的 UI 測試截圖用。
@@ -12,7 +13,7 @@ import SwiftUI
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish，截圖用的 home、materials、achievements（後面可以接 Empty、Last、Full、Banner）、settings、patch、patches、misses、resume、updateNotice、support、paywall、pass。
+    /// 啟動參數寫的情境：cut、finish、look、lookFinish，截圖用的 home、materials、achievements（後面可以接 Empty、Last、Full、Banner）、settings、patch、patches、misses、resume、updateNotice、support、paywall、pass。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -186,6 +187,58 @@ enum DemoProject {
         store.save(manifest)
     }
 
+    /// 「畫面」的示範（-debugDemoProject look 直接開「畫面」頁，lookFinish 開完成頁）：剪了三刀（1:44 → 1:37）、
+    /// 推近開著、大標題和人名條都有字、要燒字幕；「我們先從一天的開頭講起」配全螢幕的圖，下一句配上方小卡。
+    static func makeLook() async throws -> (video: RecordedVideo, id: UUID) {
+        let made = try await makeFinish()
+        guard var project = await FinishModel.existingProject(for: made) else {
+            throw DemoError(reason: "找不到示範專案")
+        }
+        project.duration = duration
+        project.cuts = [CaptionCut(start: 0, end: 1.8, reason: .leadingSilence),
+                        CaptionCut(start: 5, end: 8, reason: .retake),
+                        CaptionCut(start: 12.4, end: 14.8, reason: .pause)]
+        project.wantsCaptions = true
+        project.visuals = VisualSettings(pushIn: true,
+                                         opener: OpenerCard(isOn: true, text: "時間不夠用？"),
+                                         nameTag: NameTag(isOn: true, name: "陳小明", role: "說書人"))
+        let folder: URL = CaptionStore.shared.folder(project.id)
+        let layouts: [(text: String, layout: LinePicture.Layout)] = [("我們先從一天的開頭講起", .full),
+                                                                     ("早上起床先不要看手機", .card)]
+        for item in layouts {
+            guard let index = project.lines.firstIndex(where: { $0.text == item.text }) else { continue }
+            let file: String = try LookPictureFile.save(morningPicture(), in: folder)
+            project.lines[index].picture = LinePicture(file: file, layout: item.layout)
+        }
+        let ready = project
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            CaptionStore.shared.save(ready, backup: true) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+        return (made, project.id)
+    }
+
+    /// 示範的配圖：一張日出，現畫的。
+    private static func morningPicture() -> Data {
+        let size = CGSize(width: 1200, height: 900)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+            UIColor(red: 0.98, green: 0.80, blue: 0.55, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor(red: 0.95, green: 0.45, blue: 0.25, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 400, y: 330, width: 400, height: 400))
+            UIColor(red: 0.20, green: 0.35, blue: 0.38, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 600, width: 1200, height: 300))
+        }
+    }
+
     /// 補錄畫面用的長稿（第一版的使用說明，約 340 字）。使用說明後來縮短了，這裡留著長的才測得到字最多的情形。
     private static let longScript = """
     先按下面那顆紅色的鍵，倒數完照著這篇唸出來。
@@ -328,6 +381,8 @@ enum DemoProject {
     /// 在 folder 裡做 demo.mov，再用它建字幕專案。上一份示範專案先刪掉。
     private static func build(in folder: URL) async throws -> (id: UUID, movie: URL, script: String) {
         let store = CaptionStore.shared
+        // 「以後每支都這樣」按過的不留到下一次，每個示範都從沒設定過開始。
+        UserDefaults.standard.removeObject(forKey: LookPreset.key)
         if let old = UserDefaults.standard.string(forKey: lastKey).flatMap(UUID.init(uuidString:)) {
             try? await store.delete(old)
         }
@@ -613,6 +668,7 @@ private final class CreatorFrames {
 }
 
 /// 示範專案的入口畫面：做好就直接顯示剪一剪頁。
+/// look 直接開「畫面」頁（剪過、有配圖、大標題、人名條），lookFinish 是同一份專案的完成頁。
 /// finish 顯示完成頁（剛錄完那支），從那裡一鍵整理、匯出；匯出的截圖另外加 -debugPhotoResult ok／denied。
 /// 畫面截圖用的另外四種：home 直接開相機主畫面（不等相機權限，模擬器沒有鏡頭、預覽是黑的），
 /// materials 先做一支示範專案、另存整支和剪出來的 4 段（收藏一段）再開素材頁，一共 6 格，
@@ -687,7 +743,11 @@ struct DemoProjectView: View {
             } else if let recorded {
                 VideoReviewView(video: recorded, checker: checker)
             } else if let projectID {
-                CutEditorView(projectID: projectID)
+                if mode == "look" {
+                    LookEditorView(projectID: projectID)
+                } else {
+                    CutEditorView(projectID: projectID)
+                }
             } else if let problem {
                 Text("示範專案做不出來：\(problem)")
                     .foregroundStyle(.yellow)
@@ -717,6 +777,10 @@ struct DemoProjectView: View {
                     screenReady = true
                 } else if mode == "finish" {
                     recorded = try await DemoProject.makeFinish()
+                } else if mode == "look" {
+                    projectID = try await DemoProject.makeLook().id
+                } else if mode == "lookFinish" {
+                    recorded = try await DemoProject.makeLook().video
                 } else {
                     projectID = try await DemoProject.make()
                 }

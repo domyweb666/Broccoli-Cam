@@ -79,7 +79,7 @@ struct CoverView: View {
     private var preview: some View {
         let candidate: CoverCandidate? = model.candidates.indices.contains(model.selected)
             ? model.candidates[model.selected] : nil
-        return CoverFrameView(image: candidate?.image, title: model.titleText, look: model.look,
+        return CoverFrameView(image: candidate?.image, title: model.titleText, style: model.style,
                               canvas: model.canvas, face: candidate?.face, showsGrid: true)
             .frame(height: 400)
             .frame(maxWidth: .infinity)
@@ -97,7 +97,7 @@ struct CoverView: View {
                 Button {
                     model.selected = index
                 } label: {
-                    CoverFrameView(image: candidate.image, title: nil, look: model.look, canvas: model.canvas,
+                    CoverFrameView(image: candidate.image, title: nil, style: model.style, canvas: model.canvas,
                                    face: nil, showsGrid: false)
                         .aspectRatio(model.canvas.width / max(1, model.canvas.height), contentMode: .fit)
                         .frame(height: 150)
@@ -179,7 +179,7 @@ struct CoverView: View {
 struct CoverFrameView: View {
     let image: UIImage?
     let title: String?
-    let look: CaptionStyle.Look
+    let style: CaptionStyle
     let canvas: CGSize
     /// 這一格的臉，標題會避開。
     let face: CGRect?
@@ -209,7 +209,7 @@ struct CoverFrameView: View {
                         .frame(width: safe.width * ratio, height: safe.height * ratio)
                         .position(x: fit.minX + safe.midX * ratio, y: fit.minY + safe.midY * ratio)
                 }
-                if let title, let drawn = CaptionRenderer.cover(text: title, look: look, canvas: canvas,
+                if let title, let drawn = CaptionRenderer.cover(text: title, style: style, canvas: canvas,
                                                                 avoiding: face) {
                     Image(decorative: drawn.image, scale: 1)
                         .resizable()

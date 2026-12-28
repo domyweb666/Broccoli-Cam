@@ -2,7 +2,7 @@ import SwiftUI
 import AVKit
 import AVFoundation
 
-/// 錄影完成（F1 B 版）：預覽、事實數字、檢查小卡、加工清單（一鍵整理／剪輯／聲音／字幕）、匯出到照片，
+/// 錄影完成（F1 B 版）：預覽、事實數字、檢查小卡、加工清單（一鍵整理／剪輯／聲音／字幕／畫面）、匯出到照片，
 /// 次要的只存原片、存到「檔案」、重新錄影。重錄、確認框、存照片的判斷照第十四輪以前的完成頁，一條都沒改。
 struct VideoReviewView: View {
     @EnvironmentObject private var camera: CameraService
@@ -73,6 +73,10 @@ struct VideoReviewView: View {
     @State private var captionTicket: CaptionTicket?
     /// 剪一剪要打開的專案。
     @State private var cutTicket: CaptionTicket?
+    /// 「畫面」頁要打開的專案。
+    @State private var lookTicket: CaptionTicket?
+    /// 正在準備「畫面」頁：建專案、第一次要先聽講了什麼。
+    @State private var isMakingLook = false
     /// 最近一次打開的專案。
     @State private var openedProject: UUID?
     @State private var sendsAudioOut = false
@@ -185,8 +189,15 @@ struct VideoReviewView: View {
             .statusBarHidden(true)
     }
 
-    private var covers: some View {
+    private var lookCover: some View {
         prompts
+            .fullScreenCover(item: $lookTicket, onDismiss: captionClosed) { ticket in
+                LookEditorView(projectID: ticket.id)
+            }
+    }
+
+    private var covers: some View {
+        lookCover
             .fullScreenCover(item: $captionTicket, onDismiss: captionClosed) { ticket in
                 CaptionEditorView(projectID: ticket.id, output: output)
             }
@@ -263,16 +274,19 @@ struct VideoReviewView: View {
         if video.isStitched {
             // 各段都還留著，回去只重錄想改的那一段。
             Button("回去重錄其中一段") {
+                finish.dropPresetProject()
                 onDiscard()
                 close()
             }
             Button("全部丟掉重來", role: .destructive) {
+                finish.dropPresetProject()
                 onDiscard()
                 onDiscardAll()
                 close()
             }
         } else {
             Button("丟掉並重錄", role: .destructive) {
+                finish.dropPresetProject()
                 onDiscard()
                 close()
             }
@@ -479,8 +493,8 @@ struct VideoReviewView: View {
                           unscripted: unscripted,
                           onOpen: { entry, time in
                               guard playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
-                                    patchJob == nil, !isMakingProject, !finish.isTidying,
-                                    !finish.isPatching else { return }
+                                    lookTicket == nil, patchJob == nil, !isMakingProject, !isMakingLook,
+                                    !finish.isTidying, !finish.isPatching else { return }
                               finish.pause()
                               playback = TakePlayback(url: entry.url, title: entry.title, issues: entry.issues,
                                                       time: time)
@@ -498,8 +512,8 @@ struct VideoReviewView: View {
     /// 用這段之後插在前後兩句中間，回到這一頁，預覽、剪輯、聲音、字幕、匯出都用插好的版本。
     /// 好幾處就錄一支、照順序唸完，自動分段再一起插。分段要聽一遍，這段時間錄完檢查先讓開。
     private func startPatches(_ rows: [TakeCheckSummary.Row]) {
-        guard patchJob == nil, playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
-              !isListLocked else { return }
+        guard patchJob == nil, playback == nil, captionTicket == nil, cutTicket == nil, lookTicket == nil,
+              exportTicket == nil, !isListLocked else { return }
         let sources = self.sources
         let camera = self.camera
         let checker = self.checker
@@ -527,7 +541,9 @@ struct VideoReviewView: View {
     /// 補錄畫面關掉了。
     private func patchClosed() {
         finish.patchClosed()
-        if captionTicket == nil, cutTicket == nil, !isMakingProject { checker.hold(.captions, false) }
+        if captionTicket == nil, cutTicket == nil, !isMakingProject, !isMakingLook {
+            checker.hold(.captions, false)
+        }
     }
 
     /// 存到照片之後各段就要收掉了，正在做別的事也不能丟，都不給重錄。
@@ -536,7 +552,7 @@ struct VideoReviewView: View {
         case .saving, .saved: return nil
         case .idle, .failed: break
         }
-        guard !exportSaved, !isMakingProject, !finish.isTidying, subtitleState != .working else { return nil }
+        guard !exportSaved, !isMakingProject, !isMakingLook, !finish.isTidying, subtitleState != .working else { return nil }
         return video.isStitched ? "重錄這段" : "重新錄影"
     }
 
@@ -556,6 +572,7 @@ struct VideoReviewView: View {
             return
         }
         // 丟掉的只是接好的這支，各段都還在，重錄完再接一次。
+        finish.dropPresetProject()
         onDiscard()
         onRetake(file)
         close()
@@ -565,12 +582,13 @@ struct VideoReviewView: View {
 
     /// 正在建專案、整理、存設定、對字幕檔的時候，清單先不給按。
     private var isListLocked: Bool {
-        isMakingProject || finish.isBusy || finish.isTidying || finish.isPatching || subtitleState == .working
+        isMakingProject || isMakingLook || finish.isBusy || finish.isTidying || finish.isPatching
+            || subtitleState == .working
     }
 
     private var processList: some View {
         FinishProcessList(tidy: finish.tidy, cut: cutValue, sound: soundValue,
-                          soundWork: finish.sound, captions: captionValue,
+                          soundWork: finish.sound, captions: captionValue, look: lookValue,
                           isLocked: isListLocked,
                           onTidy: startTidy,
                           onCancelTidy: { finish.cancelTidy() },
@@ -587,6 +605,7 @@ struct VideoReviewView: View {
                               showsSound = true
                           },
                           onCaptions: addCaptions,
+                          onLook: openLook,
                           highlightsTidy: tip == .tidy)
     }
 
@@ -614,6 +633,31 @@ struct VideoReviewView: View {
         let pending = ExportPlan.pendingCount(project)
         if pending > 0 { return FinishRowValue(text: "還有 \(pending) 句沒確認", isDone: false) }
         return FinishRowValue(text: "已校對 \(ExportPlan.captionLines(project).count) 句", isDone: true)
+    }
+
+    /// 「推近 5 處・配圖 2 張・大標題・人名條」，沒做的不寫。
+    private var lookValue: FinishRowValue {
+        if isMakingLook {
+            // 還沒有句子的要先聽一遍，會等比較久，說清楚在做什麼。
+            let isListening: Bool = finish.project?.lines.isEmpty ?? true
+            return FinishRowValue(text: isListening ? "正在準備，先聽你講了什麼…" : "正在準備…", isDone: false)
+        }
+        guard let project = finish.project, ExportPlan.hasLook(project) else {
+            return FinishRowValue(text: "還沒加", isDone: false)
+        }
+        let plan: LookPlan = project.lookPlan
+        var parts: [String] = []
+        if project.clips.count > 1, project.visuals.pushIn {
+            // 分段錄、補錄過的接點要打開影片才知道，這裡算出來的會少，不寫幾處。
+            parts.append("推近")
+        } else if !plan.pushes.isEmpty {
+            parts.append("推近 \(plan.pushes.count) 處")
+        }
+        if !plan.pictures.isEmpty { parts.append("配圖 \(plan.pictures.count) 張") }
+        if plan.opener != nil { parts.append("大標題") }
+        if plan.nameTag != nil { parts.append("人名條") }
+        guard !parts.isEmpty else { return FinishRowValue(text: "還沒加", isDone: false) }
+        return FinishRowValue(text: parts.joined(separator: "・"), isDone: true)
     }
 
     /// 一鍵整理沒聽到講什麼：說清楚只剪了空白，給一顆能處理的鈕。
@@ -688,8 +732,33 @@ struct VideoReviewView: View {
         openProject(forCut: true)
     }
 
+    /// 畫面：跟字幕、剪輯同一份專案。第一次要先聽講了什麼，才有句子可以配圖；沒聽到也進得去。
+    private func openLook() {
+        guard !isListLocked, captionTicket == nil, cutTicket == nil, lookTicket == nil, exportTicket == nil,
+              patchJob == nil, playback == nil else { return }
+        isMakingLook = true
+        captionProblem = nil
+        let sources = self.sources
+        let camera = self.camera
+        let checker = self.checker
+        Task { @MainActor in
+            let ready: UUID? = await finish.prepareLook(
+                sources: sources.parts, whole: sources.whole, style: settings.captionStyle,
+                limits: FinishModel.Limits(portrait: Int(settings.captionCharsPortrait),
+                                           landscape: Int(settings.captionCharsLandscape)),
+                hold: { held in checker.hold(.captions, held) },
+                log: { [weak camera] message in camera?.log(message) })
+            isMakingLook = false
+            // 沒準備好的原因已經寫在 finish.problem。
+            guard let ready else { return }
+            openedProject = ready
+            lookTicket = CaptionTicket(id: ready)
+        }
+    }
+
     private func openProject(forCut: Bool) {
-        guard !isMakingProject, captionTicket == nil, cutTicket == nil, exportTicket == nil, patchJob == nil,
+        guard !isMakingProject, !isMakingLook, captionTicket == nil, cutTicket == nil, lookTicket == nil,
+              exportTicket == nil, patchJob == nil,
               !finish.isTidying, !finish.isPatching else { return }
         isMakingProject = true
         isMakingCut = forCut
@@ -731,7 +800,7 @@ struct VideoReviewView: View {
         }
     }
 
-    /// 校對頁、剪一剪關掉了。沒對成字幕的空專案收掉，原片還在這一頁。
+    /// 校對頁、剪一剪、「畫面」關掉了。沒對成字幕的空專案收掉，原片還在這一頁。
     private func captionClosed() {
         let video = self.video
         let opened = openedProject
@@ -747,7 +816,7 @@ struct VideoReviewView: View {
                 if let hearing = clip.hearing { onHeard(hearing, clip.file) }
             }
             // 這中間又按了字幕的話，等那一次關掉再放行。
-            if captionTicket == nil, cutTicket == nil, !isMakingProject { checker.hold(.captions, false) }
+            if captionTicket == nil, cutTicket == nil, !isMakingProject, !isMakingLook { checker.hold(.captions, false) }
         }
     }
 
@@ -755,7 +824,8 @@ struct VideoReviewView: View {
 
     private var primaryButton: some View {
         CaptionWideButton(title: "匯出到照片", icon: "photo", prominent: true, action: startExport)
-            .disabled(isMakingProject || finish.isBusy || finish.isTidying || finish.isPatching || saveState == .saving)
+            .disabled(isMakingProject || isMakingLook || finish.isBusy || finish.isTidying || finish.isPatching
+                || saveState == .saving)
     }
 
     private var blockedTitle: String {
@@ -893,7 +963,7 @@ struct VideoReviewView: View {
                            icon: exportState == .exported ? "checkmark" : nil)
         }
         .buttonStyle(.plain)
-        .disabled(exportState == .preparing || isMakingProject || playback != nil)
+        .disabled(exportState == .preparing || isMakingProject || isMakingLook || playback != nil)
         .accessibilityLabel(exportState == .exported ? "已存到「檔案」，再存一份" : filesTitle)
     }
 
@@ -913,7 +983,8 @@ struct VideoReviewView: View {
         }
         .buttonStyle(.plain)
         // 正在複製到照片、或正在連進字幕專案、整理，這時候丟掉會兩頭空。
-        .disabled(saveState == .saving || isMakingProject || finish.isTidying || finish.isBusy || finish.isPatching)
+        .disabled(saveState == .saving || isMakingProject || isMakingLook || finish.isTidying || finish.isBusy
+            || finish.isPatching)
     }
 
     private func appeared() {
@@ -936,6 +1007,9 @@ struct VideoReviewView: View {
         sendsAudioOut = CaptionBridge.sendsAudioOut
         Task { @MainActor in
             await finish.refresh()
+            // 「我的風格」有大標題或人名條的，新影片先放好，直接匯出也會有。
+            let sources = self.sources
+            await finish.applyPreset(sources: sources.parts, whole: sources.whole, style: settings.captionStyle)
         }
     }
 
@@ -965,7 +1039,7 @@ struct VideoReviewView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(subtitleState == .working || isMakingProject || finish.isTidying)
+            .disabled(subtitleState == .working || isMakingProject || isMakingLook || finish.isTidying)
 
             switch subtitleState {
             case .done(let note):

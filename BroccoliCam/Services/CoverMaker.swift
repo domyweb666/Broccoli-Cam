@@ -26,7 +26,8 @@ struct CoverSource {
     /// 封面圖的大小，和成品影片一樣。
     let size: CGSize
     let title: String
-    let look: CaptionStyle.Look
+    /// 標題的款式、顏色、字型，照這支影片的字幕樣式。
+    let style: CaptionStyle
     /// 帶剪法的那支影片。取畫面時要它活著。
     let video: CaptionVideo?
 }
@@ -58,9 +59,11 @@ enum CoverMaker {
                 .sorted { $0.start < $1.start }
                 .map(\.text)
             let title = CoverPick.defaultTitle(script: script.isEmpty ? project.script : script, captions: captions)
+            // 選了別的字型：先跟系統要到，預覽和存檔才是同一個字型。要不到就用黑體。
+            await CaptionFontStore.shared.load(project.style.font, timeout: 15)
             return CoverSource(full: full, small: small, duration: video.duration,
                                seams: CoverPick.seams(timeline: timeline, clipStarts: video.offsets),
-                               size: size, title: title, look: project.style.look, video: video)
+                               size: size, title: title, style: project.style, video: video)
         }
         let asset = AVURLAsset(url: original)
         let length: CMTime = try await asset.load(.duration)
@@ -75,7 +78,7 @@ enum CoverMaker {
         }
         return CoverSource(full: generator(.zero), small: generator(CGSize(width: 720, height: 720)),
                            duration: length.seconds, seams: [], size: productSize ?? CGSize(width: 1080, height: 1920),
-                           title: CoverPick.defaultTitle(script: script, captions: []), look: .outline, video: nil)
+                           title: CoverPick.defaultTitle(script: script, captions: []), style: CaptionStyle(), video: nil)
     }
 
     /// 挑 count 張。取不到畫面的格跳過；一格都取不到回空的。
@@ -100,14 +103,14 @@ enum CoverMaker {
     /// 存檔用的封面：time 那一格原大小、疊上標題（title 是 nil 或空的就不疊），JPEG。
     static func make(from source: CoverSource, at time: Double, title: String?, face: CGRect?) async throws -> Data {
         let frame: CGImage = try await source.full.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
-        guard let data = render(frame: frame, title: title, look: source.look, size: source.size, face: face) else {
+        guard let data = render(frame: frame, title: title, style: source.style, size: source.size, face: face) else {
             throw CaptionVideoError.cannotDraw
         }
         return data
     }
 
     /// 畫面等比例填滿 size（多的裁掉），標題用 CaptionRenderer.cover 畫（和畫面上預覽同一批像素）。
-    static func render(frame: CGImage, title: String?, look: CaptionStyle.Look, size: CGSize,
+    static func render(frame: CGImage, title: String?, style: CaptionStyle, size: CGSize,
                        face: CGRect? = nil) -> Data? {
         guard size.width >= 16, size.height >= 16, frame.width > 0, frame.height > 0 else { return nil }
         let format = UIGraphicsImageRendererFormat()
@@ -122,7 +125,7 @@ enum CoverMaker {
             UIImage(cgImage: frame).draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
                                                     width: drawn.width, height: drawn.height))
             if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               let titled = CaptionRenderer.cover(text: title, look: look, canvas: size, avoiding: face) {
+               let titled = CaptionRenderer.cover(text: title, style: style, canvas: size, avoiding: face) {
                 UIImage(cgImage: titled.image).draw(in: titled.frame)
             }
         }
@@ -231,7 +234,7 @@ final class CoverModel: ObservableObject {
 
     /// 封面的大小（畫布），還沒準備好先當 1080×1920。
     var canvas: CGSize { source?.size ?? CGSize(width: 1080, height: 1920) }
-    var look: CaptionStyle.Look { source?.look ?? .outline }
+    var style: CaptionStyle { source?.style ?? CaptionStyle() }
 
     /// 會疊上去的標題。不要字、或是空的是 nil。
     var titleText: String? {

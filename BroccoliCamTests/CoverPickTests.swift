@@ -1,4 +1,5 @@
 import CoreGraphics
+import UIKit
 import XCTest
 @testable import BroccoliCam
 
@@ -144,13 +145,33 @@ final class CoverPickTests: XCTestCase {
         let canvas = CGSize(width: 1080, height: 1920)
         let safe = CoverPick.gridSafeRect(canvas: canvas)
         for look in CaptionStyle.Look.allCases {
-            let drawn = try XCTUnwrap(CaptionRenderer.cover(text: "大家好，今天想跟你聊一本書", look: look, canvas: canvas))
+            let drawn = try XCTUnwrap(CaptionRenderer.cover(text: "大家好，今天想跟你聊一本書", style: CaptionStyle(look: look),
+                                                            canvas: canvas))
             XCTAssertTrue(safe.contains(drawn.block), "\(look) 的標題超出 3:4")
             XCTAssertGreaterThan(drawn.block.height, 100, "封面字要夠大")
         }
-        let long = try XCTUnwrap(CaptionRenderer.cover(text: String(repeating: "很長的標題", count: 6), look: .outline,
+        let long = try XCTUnwrap(CaptionRenderer.cover(text: String(repeating: "很長的標題", count: 6), style: CaptionStyle(),
                                                        canvas: canvas))
         XCTAssertTrue(safe.contains(long.block))
+    }
+
+    /// 封面標題要跟著自己選的顏色，存出來的圖才會不一樣。
+    func testRenderedCoverUsesPickedColors() throws {
+        let size = CGSize(width: 360, height: 640)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let gray = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.gray.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let frame = try XCTUnwrap(gray.cgImage)
+        let plain = try XCTUnwrap(CoverMaker.render(frame: frame, title: "一本書", style: CaptionStyle(look: .tint), size: size))
+        let blue = CaptionStyle(look: .tint, boxColor: CaptionColor(hex: "#1F3A8F"))
+        let picked = try XCTUnwrap(CoverMaker.render(frame: frame, title: "一本書", style: blue, size: size))
+        XCTAssertNotEqual(plain, picked, "選了底色，封面沒有跟著變")
+        // 沒有標題就跟樣式無關。
+        XCTAssertEqual(CoverMaker.render(frame: frame, title: nil, style: CaptionStyle(), size: size),
+                       CoverMaker.render(frame: frame, title: nil, style: blue, size: size))
     }
 
     func testDefaultTitle() {

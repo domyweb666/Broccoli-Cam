@@ -54,10 +54,9 @@ enum ExportPlan {
     static func hasLook(_ project: CaptionProject) -> Bool {
         if project.visuals.hasCards { return true }
         if project.visuals.pushIn { return project.clips.count > 1 || !project.lookPlan.isEmpty }
-        let timeline: EditTimeline = project.editTimeline
-        return project.lines.contains {
-            $0.picture != nil && $0.status != .missing && $0.end > $0.start && !timeline.removes(start: $0.start, end: $0.end)
-        }
+        // 沒有配圖就不用算，畫面上會一直問。
+        guard project.lines.contains(where: { $0.picture != nil }) else { return false }
+        return !project.lookPlan.isEmpty
     }
 
     /// 有沒有任何加工。captions：這次要不要燒字幕（被問過「不加字幕匯出」的是 false）。

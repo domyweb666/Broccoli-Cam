@@ -98,7 +98,7 @@ struct FinishRowValue {
     let isDone: Bool
 }
 
-/// 加工清單：第 0 列一鍵整理，下面剪輯、聲音、字幕三列。每列整列是一顆按鈕，點了進去改。
+/// 加工清單：第 0 列一鍵整理，下面剪輯、聲音、字幕、畫面四列。每列整列是一顆按鈕，點了進去改。
 struct FinishProcessList: View {
     let tidy: FinishModel.Tidy
     let cut: FinishRowValue
@@ -106,6 +106,8 @@ struct FinishProcessList: View {
     /// 聲音實際處理到哪：還在算、沒成功的時候，不能照樣打勾寫「已優化」。
     @ObservedObject var soundWork: SoundPolishModel
     let captions: FinishRowValue
+    /// 推近、配圖、大標題、人名條。
+    let look: FinishRowValue
     /// 整份清單先不給按（正在建專案、對字幕）。
     let isLocked: Bool
     let onTidy: () -> Void
@@ -114,11 +116,12 @@ struct FinishProcessList: View {
     let onCut: () -> Void
     let onSound: () -> Void
     let onCaptions: () -> Void
+    let onLook: () -> Void
     /// 提示泡泡指著「一鍵整理」時，那一列加奶油白外框。
     var highlightsTidy = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// 圖示欄寬跟著字級放大，大字時圖示才不會凸出去壓到「剪輯」「聲音」「字幕」。
+    /// 圖示欄寬跟著字級放大，大字時圖示才不會凸出去壓到「剪輯」「聲音」「字幕」「畫面」。
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 22
 
     var body: some View {
@@ -130,6 +133,8 @@ struct FinishProcessList: View {
             row(icon: "speaker.wave.2", label: "聲音", value: soundShown, action: onSound)
             separator
             row(icon: "captions.bubble", label: "字幕", value: captions, action: onCaptions)
+            separator
+            row(icon: "photo.on.rectangle.angled", label: "畫面", value: look, action: onLook)
         }
         .background(CutLook.sheet, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }

@@ -9,9 +9,12 @@ struct LookSource: Equatable {
     /// 專案資料夾，配圖在裡面。
     let folder: URL
 
-    /// 漏講的句子沒有真的時間，不算。藏起來的字幕照算：不要字幕也能配圖。
+    /// 漏講的句子沒有真的時間，不算；講話都剪掉、只剩一點空白的也不算，圖才不會閃一下。藏起來的字幕照算：不要字幕也能配圖。
     init(project: CaptionProject, folder: URL) {
-        lines = project.withEmphasis(project.lines.filter { $0.status != .missing && $0.end > $0.start })
+        let gone: Set<UUID> = project.cutLineIDs
+        lines = project.withEmphasis(project.lines.filter {
+            $0.status != .missing && $0.end > $0.start && !gone.contains($0.id)
+        })
             .sorted { $0.start < $1.start }
         visuals = project.visuals
         style = project.style

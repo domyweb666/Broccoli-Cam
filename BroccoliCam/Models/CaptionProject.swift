@@ -141,6 +141,8 @@ struct CaptionStyle: Codable, Equatable {
     static let defaultTint = CaptionColor(red: 0.36, green: 0.22, blue: 0.14)
     /// 重點字沒選顏色時的綠（和 Theme.good 同一個綠）。
     static let defaultMark = CaptionColor(red: 0.45, green: 0.82, blue: 0.60)
+    /// 淺色底上的重點字。
+    static let defaultDarkMark = CaptionColor(red: 0.05, green: 0.45, blue: 0.25)
 
     /// 字級的三個快速鍵。真正存的是 scale，這裡只是三個常用的值。
     enum Size: String, Codable, CaseIterable, Identifiable {

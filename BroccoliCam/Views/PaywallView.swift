@@ -186,6 +186,7 @@ struct PassView: View {
                 item("補錄", icon: "mic")
                 item("聲音優化", icon: "waveform")
                 item("字幕", icon: "captions.bubble", detail: "燒進影片、SRT 字幕檔")
+                item("畫面", icon: "photo.on.rectangle.angled", detail: "推近、配圖、大標題、人名條")
                 item("封面", icon: "photo", isLast: true)
             }
             .background(CutLook.sheet, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
