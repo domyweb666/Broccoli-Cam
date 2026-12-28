@@ -195,6 +195,7 @@ final class LookEditorUITests: XCTestCase {
         XCTAssertFalse(app.buttons["推近"].firstMatch.exists, "自動推近關著，不該有推近鍵")
         shot(app, "screen-look-11-fresh")
         flip(opener)
+        expect(app.textFields["大標題"].firstMatch, "大標題的欄位")
         expectValue(app.textFields["大標題"].firstMatch, "大家好，今天想跟你聊一本書", "大標題沒有先帶稿子第一句")
         button(app, "完成").tap()
         expect(button(app, "畫面：大標題"), "畫面：大標題", timeout: 20)

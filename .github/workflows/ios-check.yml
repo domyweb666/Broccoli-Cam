@@ -17,7 +17,7 @@ jobs:
     # 要用 Apple 晶片的機器：Intel（macos-26-intel）排得快，但模擬器太慢，
     # 2026-12-25 跑到 150 分鐘被切掉，匯出和聲音的畫面測試等不到結果。
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
