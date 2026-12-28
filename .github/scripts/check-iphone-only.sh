@@ -6,6 +6,6 @@ set -euo pipefail
 FAMILY=$(plutil -extract UIDeviceFamily json -o - "$1/Info.plist" | tr -d ' \n')
 echo "UIDeviceFamily：$FAMILY"
 if [ "$FAMILY" != "[1]" ]; then
-  echo "::error::App 不是只支援 iPhone（UIDeviceFamily=$FAMILY），看 project.yml 的 TARGETED_DEVICE_FAMILY。"
+  echo "::error::App 不是只支援 iPhone（UIDeviceFamily=${FAMILY}），看 project.yml 的 TARGETED_DEVICE_FAMILY。"
   exit 1
 fi
