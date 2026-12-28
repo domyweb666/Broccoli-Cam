@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/readme/icon.png" width="160" alt="河馬相機的 App 圖示：深棕底，取景框中間一個 E，中間那一橫是紅色">
+  <img src="docs/images/readme/icon.png" width="160" alt="河馬相機的 App 圖示：深棕底，取景框裡一隻河馬，兩個鼻孔是鏡頭，右邊那個亮紅燈">
 </p>
 
 # 河馬相機（Broccoli-Cam）
