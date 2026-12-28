@@ -93,7 +93,7 @@ struct SettingsView: View {
         .toggleStyle(ThemedSwitchStyle())
     }
 
-    /// 支援對話：寫意見、附截圖給多米，回覆出現在同一頁。Expertake 原本沒有回饋入口，放在進階前面。
+    /// 支援對話：寫意見、附截圖給多米，回覆出現在同一頁。河馬相機原本沒有回饋入口，放在進階前面。
     /// 點進去是「我的回報」清單，再點一張（或「回報新問題」）才是對話頁。這款沒有自畫的分頁列，不用藏
     @ViewBuilder
     private var supportSection: some View {
@@ -402,7 +402,7 @@ struct SettingsView: View {
                 lines.append("消除風聲：錄的時候就處理掉，錄完拿不回原本的風聲。")
             }
         }
-        lines.append("麥克風模式由系統管，按一下會打開系統選單，選了只對 Expertake 有效。要 iOS 26 以上，有些手機選不了。")
+        lines.append("麥克風模式由系統管，按一下會打開系統選單，選了只對河馬相機 有效。要 iOS 26 以上，有些手機選不了。")
         return lines.joined(separator: "\n")
     }
 

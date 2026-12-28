@@ -383,7 +383,7 @@ final class ScreensUITests: XCTestCase {
         home.tap()
         let gotIt = app.buttons["知道了"].firstMatch
         XCTAssertTrue(gotIt.waitForExistence(timeout: 5), "沒有先顯示新功能頁")
-        XCTAssertTrue(text(app, "Expertake 1.2").exists, "新功能頁沒有寫版本")
+        XCTAssertTrue(text(app, "河馬相機 1.2").exists, "新功能頁沒有寫版本")
         sleep(1)
         shot(app, "screen-25-whats-new")
         gotIt.tap()
@@ -391,7 +391,7 @@ final class ScreensUITests: XCTestCase {
         let later = app.buttons["之後再說"].firstMatch
         XCTAssertTrue(later.waitForExistence(timeout: 5), "關掉新功能頁，沒有換成新版本卡片")
         XCTAssertTrue(isGone(gotIt), "新功能頁沒收掉")
-        XCTAssertTrue(text(app, "Expertake 1.3.0 可以更新了").exists, "卡片的版本不對")
+        XCTAssertTrue(text(app, "河馬相機 1.3.0 可以更新了").exists, "卡片的版本不對")
         sleep(1)
         shot(app, "screen-26-update-card")
         checkControlsOnScreen(app, ["前往 App Store", "之後再說", "關閉"])

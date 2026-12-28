@@ -20,7 +20,7 @@ App Store 上有新版本時，首頁跳一張可以關掉的卡片，按「前�
 ## 每次發版要改的
 
 1. 升版本號。
-2. 有想跟使用者說的，在 app 的新功能文字檔加這一版（Expertake 是 `App/WhatsNew.swift`）。沒寫就不顯示新功能頁。
+2. 有想跟使用者說的，在 app 的新功能文字檔加這一版（河馬相機是 `App/WhatsNew.swift`）。沒寫就不顯示新功能頁。
 
 ## 幾個規則
 
@@ -41,12 +41,12 @@ App Store 上有新版本時，首頁跳一張可以關掉的卡片，按「前�
 
 判斷 TestFlight 用 StoreKit 2 的 `AppTransaction.shared`，`environment` 是 `.sandbox` 就是測試版。沒用 `appStoreReceiptURL`，因為它在 iOS 18 標成停用，哪天把最低版本拉到 18 就會多一條警告。`AppTransaction` 只在設定頁打開時問，app 開一次只問一次，問不到就當正式版。
 
-App Store 審查時跑的也是 sandbox，審查員看得到這一區。Expertake 在設定頁用 `#if DEBUG` 包起來，TestFlight 和審查都不顯示；要在 TestFlight 測，先把那個條件拿掉。
+App Store 審查時跑的也是 sandbox，審查員看得到這一區。河馬相機在設定頁用 `#if DEBUG` 包起來，TestFlight 和審查都不顯示；要在 TestFlight 測，先把那個條件拿掉。
 
 ## 搬到別款 app
 
 1. 把整個 `UpdateNotice/` 資料夾複製過去，只放主 app 的 target。最低版本要 iOS 17。
-2. 寫一個像 Expertake `App/UpdateNoticeSetup.swift` 的檔，要改的是這幾個地方：
+2. 寫一個像河馬相機 `App/UpdateNoticeSetup.swift` 的檔，要改的是這幾個地方：
    - `UpdateNoticeConfig` 的 `bundleID`、`appName`，國家不是台灣才改 `country`。
    - `isExistingUser`：那款 app 第一次打開就會留下的東西。要在這次啟動寫入任何資料之前讀好；判斷不了就回 `false`，這樣加進模組的那一版不會顯示新功能頁。
    - `UpdateNoticeStyle` 的顏色和字型。

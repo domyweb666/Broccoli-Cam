@@ -27,14 +27,14 @@ enum FileExport {
         try? FileManager.default.removeItem(at: prepared.deletingLastPathComponent())
     }
 
-    /// 「Expertake 字幕版 20261126-1530.mov」。冒號在「檔案」裡不能用，時間不加冒號。
+    /// 「河馬相機 字幕版 20261126-1530.mov」。冒號在「檔案」裡不能用，時間不加冒號。
     static func fileName(for source: URL, label: String?) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmm"
         let date = (try? source.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
         let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
-        let parts = ["Expertake", label, formatter.string(from: date)].compactMap { $0 }
+        let parts = ["河馬相機", label, formatter.string(from: date)].compactMap { $0 }
         return parts.joined(separator: " ") + "." + ext
     }
 }

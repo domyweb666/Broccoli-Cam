@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// Expertake 接上支援對話（App/SupportChat/）的地方：app 代號、官網網址、顏色和字型。
+/// 河馬相機接上支援對話（App/SupportChat/）的地方：app 代號、官網網址、顏色和字型。
 /// 支援對話那一包不碰這款 app 的型別，值都從這裡傳進去。
-/// Expertake 只有 Theme 三個點綴色，其餘照設定頁的 Form 用系統語意色（App 固定深色）。
+/// 河馬相機只有 Theme 三個點綴色，其餘照設定頁的 Form 用系統語意色（App 固定深色）。
 enum SupportChatSetup {
     /// 官網白名單裡的 app 代號
     static let appSlug = "broccolicam"
 
     /// 網址寫錯時是 nil，設定頁就不出現那一區
     static let config = URL(string: "https://domyweb.org").map {
-        SupportChatConfig(appSlug: appSlug, baseURL: $0, appName: "Expertake")
+        SupportChatConfig(appSlug: appSlug, baseURL: $0, appName: "河馬相機")
     }
 
     static let style = SupportChatStyle(

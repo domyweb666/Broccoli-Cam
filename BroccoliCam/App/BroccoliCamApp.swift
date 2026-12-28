@@ -124,7 +124,7 @@ struct PermissionView: View {
                         Text(denied
                              ? "目前沒有權限，所以無法錄影。請到「設定」打開相機與麥克風。"
                              // 研究 21 改善 6、40-decisions #8 隱私句甲：只寫每支手機都成立的事。
-                             : "Expertake 用前鏡頭和麥克風錄下你的口播。錄的影片存在這支手機上。語音辨識可能會把聲音送到 Apple。")
+                             : "河馬相機用前鏡頭和麥克風錄下你的口播。錄的影片存在這支手機上。語音辨識可能會把聲音送到 Apple。")
                             .font(.body)
                             .foregroundStyle(.white.opacity(0.75))
                             .multilineTextAlignment(.center)

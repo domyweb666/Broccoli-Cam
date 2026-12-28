@@ -168,7 +168,7 @@ struct CoverView: View {
         switch model.saving {
         case .idle, .saving: return "存一張跟影片一樣大的圖，影片不會改到。"
         case .saved: return "封面在照片裡了。發片時選「從照片加入封面」就找得到。"
-        case .denied: return "沒有照片權限。到「設定」打開 Expertake 的「加入照片」。"
+        case .denied: return "沒有照片權限。到「設定」打開河馬相機 的「加入照片」。"
         case .failed(let message): return "沒存成功：\(message)"
         }
     }
