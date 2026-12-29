@@ -38,7 +38,7 @@ final class CutEditorUITests: XCTestCase {
 
     private func expect(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 5,
                         file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "畫面上沒有：\(what)", file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: slow(timeout)), "畫面上沒有：\(what)", file: file, line: line)
     }
 
     /// 摘要列現在寫什麼，記在測試紀錄裡。
@@ -71,9 +71,9 @@ final class CutEditorUITests: XCTestCase {
         // 補點過的話留一行紀錄。
         let oneTap = button(app, "一鍵剪")
         let ready = NSPredicate(format: "isHittable == true")
-        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: oneTap)], timeout: 30)
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: oneTap)], timeout: slow(30))
         oneTap.tap()
-        if !button(app, "全部救回").waitForExistence(timeout: 20), oneTap.exists {
+        if !button(app, "全部救回").waitForExistence(timeout: slow(20)), oneTap.exists {
             let retried = XCTAttachment(string: "第一下按了 20 秒沒反應，補點一次")
             retried.name = "cut-02-retap"
             retried.lifetime = .keepAlways
@@ -144,9 +144,9 @@ final class CutEditorUITests: XCTestCase {
         expect(entry, "找口頭禪", timeout: 30)
         // 剛開好頁面的第一下偶爾沒點到（見上面一鍵剪），等按得到再點，沒反應再點一次。
         let ready = NSPredicate(format: "isHittable == true")
-        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: entry)], timeout: 30)
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: entry)], timeout: slow(30))
         entry.tap()
-        if !text(app, "這支沒找到口頭禪").waitForExistence(timeout: 20), entry.isHittable {
+        if !text(app, "這支沒找到口頭禪").waitForExistence(timeout: slow(20)), entry.isHittable {
             entry.tap()
         }
         expect(text(app, "口頭禪"), "口頭禪清單的標題", timeout: 30)
@@ -171,9 +171,9 @@ final class CutEditorUITests: XCTestCase {
         // 剛開好頁面時第一下偶爾沒點到（CI 上遇過一次），等按得到再點，沒反應再點一次。
         let oneTap = button(app, "一鍵剪")
         let ready = NSPredicate(format: "isHittable == true")
-        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: oneTap)], timeout: 30)
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: oneTap)], timeout: slow(30))
         oneTap.tap()
-        if !button(app, "全部救回").waitForExistence(timeout: 30), oneTap.exists {
+        if !button(app, "全部救回").waitForExistence(timeout: slow(30)), oneTap.exists {
             oneTap.tap()
         }
         expect(button(app, "全部救回"), "全部救回", timeout: 90)

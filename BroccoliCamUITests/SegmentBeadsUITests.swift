@@ -21,7 +21,7 @@ final class SegmentBeadsUITests: XCTestCase {
     private func dismissPermissionAlerts() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for _ in 0..<4 {
-            guard springboard.alerts.firstMatch.waitForExistence(timeout: 3) else { return }
+            guard springboard.alerts.firstMatch.waitForExistence(timeout: slow(3)) else { return }
             let alert = springboard.alerts.firstMatch
             let allow = ["Allow", "允許", "OK", "好", "Allow While Using App", "使用 App 期間允許"]
                 .map { alert.buttons[$0] }
@@ -35,7 +35,7 @@ final class SegmentBeadsUITests: XCTestCase {
     private func check(_ app: XCUIApplication, _ name: String) {
         dismissPermissionAlerts()
         let position = app.staticTexts["第 1／6 段"].firstMatch
-        XCTAssertTrue(position.waitForExistence(timeout: 30), "沒有分段列")
+        XCTAssertTrue(position.waitForExistence(timeout: slow(30)), "沒有分段列")
         let record = app.buttons["開始錄影"].firstMatch
         XCTAssertTrue(record.exists, "沒有錄影鍵")
         XCTAssertTrue(record.isEnabled, "錄影鍵不能按")

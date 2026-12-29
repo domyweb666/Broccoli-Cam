@@ -28,7 +28,7 @@ final class GameFeelUITests: XCTestCase {
 
     private func expect(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 5,
                         file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "畫面上沒有：\(what)", file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: slow(timeout)), "畫面上沒有：\(what)", file: file, line: line)
     }
 
     /// 往下捲到按得到為止。
@@ -42,11 +42,11 @@ final class GameFeelUITests: XCTestCase {
         let start = app.buttons["一鍵整理：剪掉停頓和重講、優化聲音"].firstMatch
         expect(start, "一鍵整理", timeout: 180)
         let ready = NSPredicate(format: "isEnabled == true")
-        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: start)], timeout: 30)
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: start)], timeout: slow(30))
         scrollDown(app, to: start)
         start.tap()
         let done = text(app, "已整理")
-        if !done.waitForExistence(timeout: 20), start.exists, start.isHittable { start.tap() }
+        if !done.waitForExistence(timeout: slow(20)), start.exists, start.isHittable { start.tap() }
         expect(done, "已整理", timeout: 120)
     }
 

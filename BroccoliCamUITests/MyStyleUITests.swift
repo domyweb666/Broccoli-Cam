@@ -55,7 +55,7 @@ final class MyStyleUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-debugDemoProject", "settings"] + extra
         app.launch()
-        XCTAssertTrue(button(app, "完成").waitForExistence(timeout: 30), "設定頁沒打開")
+        XCTAssertTrue(button(app, "完成").waitForExistence(timeout: slow(30)), "設定頁沒打開")
         let row = entry(app)
         scrollTo(row, in: app)
         XCTAssertTrue(row.isHittable, "設定頁沒有「我的風格」")
@@ -66,7 +66,7 @@ final class MyStyleUITests: XCTestCase {
         let app = openMyStyle()
         shot(app, "screen-90-settings-my-style")
         entry(app).tap()
-        XCTAssertTrue(app.switches["開場大標題"].firstMatch.waitForExistence(timeout: 10), "我的風格沒打開")
+        XCTAssertTrue(app.switches["開場大標題"].firstMatch.waitForExistence(timeout: slow(10)), "我的風格沒打開")
         sleep(1)
         shot(app, "screen-91-my-style")
 
@@ -95,11 +95,11 @@ final class MyStyleUITests: XCTestCase {
 
         // 離開再進來，剛剛開的還在。
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(button(app, "完成").waitForExistence(timeout: 10), "回不到設定頁")
+        XCTAssertTrue(button(app, "完成").waitForExistence(timeout: slow(10)), "回不到設定頁")
         sleep(1)
         entry(app).tap()
         let opener = app.switches["開場大標題"].firstMatch
-        XCTAssertTrue(opener.waitForExistence(timeout: 10), "第二次沒打開")
+        XCTAssertTrue(opener.waitForExistence(timeout: slow(10)), "第二次沒打開")
         XCTAssertEqual(opener.value as? String, "1", "開場大標題沒有存起來")
 
         set(app, "開場大標題", on: false)
@@ -112,10 +112,10 @@ final class MyStyleUITests: XCTestCase {
         let app = openMyStyle()
         entry(app).tap()
         let captions = button(app, "字幕樣式")
-        XCTAssertTrue(captions.waitForExistence(timeout: 10), "我的風格裡沒有字幕樣式")
+        XCTAssertTrue(captions.waitForExistence(timeout: slow(10)), "我的風格裡沒有字幕樣式")
         captions.tap()
         let looks = ["白字黑邊", "白字黑底", "黃字黑邊", "黑字白底", "白字陰影", "彩色底"]
-        XCTAssertTrue(button(app, looks[0]).waitForExistence(timeout: 10), "字幕樣式沒打開")
+        XCTAssertTrue(button(app, looks[0]).waitForExistence(timeout: slow(10)), "字幕樣式沒打開")
         for (index, look) in looks.enumerated() {
             let choice = button(app, look)
             scrollTo(choice, in: app)
@@ -168,11 +168,11 @@ final class MyStyleUITests: XCTestCase {
     func testMyStyleLargeText() throws {
         let app = openMyStyle(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
         entry(app).tap()
-        XCTAssertTrue(app.switches["開場大標題"].firstMatch.waitForExistence(timeout: 10), "我的風格沒打開")
+        XCTAssertTrue(app.switches["開場大標題"].firstMatch.waitForExistence(timeout: slow(10)), "我的風格沒打開")
         sleep(1)
         shot(app, "screen-97-my-style-large")
         button(app, "字幕樣式").tap()
-        XCTAssertTrue(button(app, "彩色底").waitForExistence(timeout: 10), "字幕樣式沒打開")
+        XCTAssertTrue(button(app, "彩色底").waitForExistence(timeout: slow(10)), "字幕樣式沒打開")
         sleep(1)
         shot(app, "screen-98-looks-large")
     }

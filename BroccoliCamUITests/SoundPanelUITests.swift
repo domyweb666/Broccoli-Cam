@@ -39,18 +39,18 @@ final class SoundPanelUITests: XCTestCase {
 
     private func expect(_ item: XCUIElement, _ what: String, timeout: TimeInterval = 5,
                         file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(item.waitForExistence(timeout: timeout), "畫面上沒有：\(what)", file: file, line: line)
+        XCTAssertTrue(item.waitForExistence(timeout: slow(timeout)), "畫面上沒有：\(what)", file: file, line: line)
     }
 
     /// 等按得到再點；第一下沒反應再點一次。
     private func tapWhenReady(_ item: XCUIElement, until next: XCUIElement, timeout: TimeInterval) {
         let ready = NSPredicate(format: "isHittable == true")
-        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: item)], timeout: 30)
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: item)], timeout: slow(30))
         item.tap()
-        if !next.waitForExistence(timeout: 15), item.exists, item.isHittable {
+        if !next.waitForExistence(timeout: slow(15)), item.exists, item.isHittable {
             item.tap()
         }
-        _ = next.waitForExistence(timeout: timeout)
+        _ = next.waitForExistence(timeout: slow(timeout))
     }
 
     /// 開完成頁、拉起聲音面板。

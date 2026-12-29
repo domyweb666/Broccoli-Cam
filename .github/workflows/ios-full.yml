@@ -53,7 +53,8 @@ jobs:
           xcodebuild -project BroccoliCam.xcodeproj -scheme BroccoliCam -configuration Release \
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 \
             | tee test.log | xcbeautify --renderer github-actions
-          N=$(grep -E '\.swift:[0-9]+:[0-9]+: warning:' test.log | sort -u | wc -l | tr -d ' ')
+          # 一條都沒有時 grep 會回失敗，要接住。
+          N=$( (grep -E '\.swift:[0-9]+:[0-9]+: warning:' test.log || true) | sort -u | wc -l | tr -d ' ')
           echo "Swift 警告：$N 條"
           if [ "$N" != "0" ]; then echo "::error::有 $N 條 Swift 警告"; exit 1; fi
 
@@ -77,10 +78,24 @@ jobs:
           # Intel 的模擬器剛開機很慢，2026-12-29 有一次 App 開不起來、整份卡了兩小時。
           # 先開好機；每條設時限，沒過再試一次（試過幾次看 test.log）。
           xcrun simctl bootstatus "$UDID" -b || true
-          xcodebuild test -project BroccoliCam.xcodeproj -scheme BroccoliCam ${{ matrix.only }} \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 \
+          DEST="platform=iOS Simulator,id=$UDID"
+          xcodebuild build-for-testing -project BroccoliCam.xcodeproj -scheme BroccoliCam \
+            -destination "$DEST" -derivedDataPath dd 2>&1 | tee build.log | xcbeautify --renderer github-actions
+          # 示範影片第一次要重壓，Intel 量過九分多鐘；測試等不到就關 App，又從頭做。先做好放在 Caches。
+          BUNDLE=org.domyweb.broccolicam
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/BroccoliCam.app
+          xcrun simctl launch "$UDID" "$BUNDLE" -debugDemoProject finish
+          CACHES="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Library/Caches"
+          for _ in $(seq 1 120); do
+            if ls "$CACHES"/demo-movie-v* >/dev/null 2>&1; then break; fi
+            sleep 15
+          done
+          ls -la "$CACHES" || true
+          xcrun simctl terminate "$UDID" "$BUNDLE" || true
+          TEST_RUNNER_UITEST_SLOW=4 xcodebuild test-without-building -project BroccoliCam.xcodeproj -scheme BroccoliCam ${{ matrix.only }} \
+            -derivedDataPath dd -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 \
             -maximum-test-execution-time-allowance 1800 -retry-tests-on-failure -test-iterations 2 \
-            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath TestResults.xcresult 2>&1 \
+            -destination "$DEST" -resultBundlePath TestResults.xcresult 2>&1 \
             | tee test.log | xcbeautify --renderer github-actions
 
       - name: 匯出附件

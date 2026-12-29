@@ -30,18 +30,18 @@ final class RegressionUITests: XCTestCase {
 
     private func expect(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 5,
                         file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "畫面上沒有：\(what)", file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: slow(timeout)), "畫面上沒有：\(what)", file: file, line: line)
     }
 
     /// 等按得到再點；第一下沒反應（CI 上剛開頁偶爾會）再點一次。
     private func tapWhenReady(_ element: XCUIElement, until next: XCUIElement, timeout: TimeInterval) {
         let ready = NSPredicate(format: "isHittable == true")
-        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: 30)
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: slow(30))
         element.tap()
-        if !next.waitForExistence(timeout: 20), element.exists, element.isHittable {
+        if !next.waitForExistence(timeout: slow(20)), element.exists, element.isHittable {
             element.tap()
         }
-        _ = next.waitForExistence(timeout: timeout)
+        _ = next.waitForExistence(timeout: slow(timeout))
     }
 
     func testCaptionBurnAndExportStillWork() throws {
@@ -104,7 +104,7 @@ final class RegressionUITests: XCTestCase {
             // 點了句子會從那句前 0.5 秒開始播，這句 8.0～12.0 秒。等兩秒再截會播過頭、畫面上沒字幕，
             // 先按暫停停在這句裡，截到的影片上才有放大變綠的「時間」。
             let pause = button(app, "暫停")
-            if pause.waitForExistence(timeout: 3) { pause.tap() }
+            if pause.waitForExistence(timeout: slow(3)) { pause.tap() }
             sleep(1)
             shot(app, "regress-04-emphasis")
         }

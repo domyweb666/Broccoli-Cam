@@ -36,24 +36,24 @@ final class LookEditorUITests: XCTestCase {
 
     private func expect(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 5,
                         file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "畫面上沒有：\(what)", file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: slow(timeout)), "畫面上沒有：\(what)", file: file, line: line)
     }
 
     private func expectValue(_ element: XCUIElement, _ value: String, _ what: String,
                              file: StaticString = #filePath, line: UInt = #line) {
         let same = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [same], timeout: 10), .completed, what, file: file, line: line)
+        XCTAssertEqual(XCTWaiter.wait(for: [same], timeout: slow(10)), .completed, what, file: file, line: line)
     }
 
     /// 等按得到再點；第一下沒反應（CI 上剛開頁偶爾會）再點一次。
     private func tapWhenReady(_ element: XCUIElement, until next: XCUIElement, timeout: TimeInterval) {
         let ready = NSPredicate(format: "isHittable == true")
-        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: 30)
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: slow(30))
         element.tap()
-        if !next.waitForExistence(timeout: 20), element.exists, element.isHittable {
+        if !next.waitForExistence(timeout: slow(20)), element.exists, element.isHittable {
             element.tap()
         }
-        _ = next.waitForExistence(timeout: timeout)
+        _ = next.waitForExistence(timeout: slow(timeout))
     }
 
     /// 影片固定在上面，只有下半部會捲。從最左邊的空白慢慢拖，不會按到開關。up 是往下看。
@@ -153,7 +153,7 @@ final class LookEditorUITests: XCTestCase {
         shot(app, "screen-look-08-picture-menu")
         button(app, "上方小卡").tap()
         let changed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: full)
-        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed, "換成上方小卡，還寫著全螢幕")
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: slow(10)), .completed, "換成上方小卡，還寫著全螢幕")
         button(app, "復原").tap()
         expect(full, "復原後回到全螢幕", timeout: 10)
 

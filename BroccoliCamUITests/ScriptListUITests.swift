@@ -18,7 +18,7 @@ final class ScriptListUITests: XCTestCase {
     private func dismissPermissionAlerts() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for _ in 0..<4 {
-            guard springboard.alerts.firstMatch.waitForExistence(timeout: 3) else { return }
+            guard springboard.alerts.firstMatch.waitForExistence(timeout: slow(3)) else { return }
             let alert = springboard.alerts.firstMatch
             let allow = ["Allow", "允許", "OK", "好", "Allow While Using App", "使用 App 期間允許"]
                 .map { alert.buttons[$0] }
@@ -40,41 +40,41 @@ final class ScriptListUITests: XCTestCase {
         dismissPermissionAlerts()
 
         let open = app.buttons["腳本"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 30), "主畫面沒有腳本鈕")
+        XCTAssertTrue(open.waitForExistence(timeout: slow(30)), "主畫面沒有腳本鈕")
         sleep(3)
         open.tap()
         let add = app.buttons["新增腳本"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 10), "腳本頁沒打開")
+        XCTAssertTrue(add.waitForExistence(timeout: slow(10)), "腳本頁沒打開")
         sleep(1)
         let before: Int = app.cells.count
 
         // 新增後什麼都不打就返回：列表不多一篇。
         add.tap()
         let template = app.buttons["script-template-howto"].firstMatch
-        XCTAssertTrue(template.waitForExistence(timeout: 10), "空白稿沒有範本那一排")
+        XCTAssertTrue(template.waitForExistence(timeout: slow(10)), "空白稿沒有範本那一排")
         sleep(2)
         shot(app, "screen-60-script-templates")
         // 「插入分段」以前是浮在鍵盤上的圓鈕，會壓住「使用這篇」。
         let insert = app.buttons["插入分段"].firstMatch
         let use = app.buttons["使用這篇"].firstMatch
-        XCTAssertTrue(insert.exists, "打內文時沒有插入分段")
+        XCTAssertTrue(insert.waitForExistence(timeout: slow(10)), "打內文時沒有插入分段")
         XCTAssertTrue(use.exists, "底部列沒有使用這篇")
         XCTAssertFalse(insert.frame.intersects(use.frame), "插入分段壓到使用這篇")
         goBack(app)
-        XCTAssertTrue(add.waitForExistence(timeout: 10), "沒有回到列表")
+        XCTAssertTrue(add.waitForExistence(timeout: slow(10)), "沒有回到列表")
         sleep(2)
         XCTAssertEqual(app.cells.count, before, "空白稿沒有收掉")
 
         // 套了範本就有字，返回後留著。
         add.tap()
-        XCTAssertTrue(template.waitForExistence(timeout: 10), "第二次新增沒有範本那一排")
+        XCTAssertTrue(template.waitForExistence(timeout: slow(10)), "第二次新增沒有範本那一排")
         sleep(1)
         template.tap()
         sleep(2)
         shot(app, "screen-61-script-template-filled")
         XCTAssertFalse(template.exists, "套用之後範本那一排還在")
         goBack(app)
-        XCTAssertTrue(add.waitForExistence(timeout: 10), "沒有回到列表")
+        XCTAssertTrue(add.waitForExistence(timeout: slow(10)), "沒有回到列表")
         sleep(2)
         XCTAssertEqual(app.cells.count, before + 1, "套了範本的那篇不見了")
     }
@@ -87,15 +87,17 @@ final class ScriptListUITests: XCTestCase {
         dismissPermissionAlerts()
 
         let open = app.buttons["腳本"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 30), "主畫面沒有腳本鈕")
+        XCTAssertTrue(open.waitForExistence(timeout: slow(30)), "主畫面沒有腳本鈕")
         sleep(3)
         open.tap()
         let add = app.buttons["新增腳本"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 10), "腳本頁沒打開")
+        XCTAssertTrue(add.waitForExistence(timeout: slow(10)), "腳本頁沒打開")
         sleep(1)
         add.tap()
         let insert = app.buttons["插入分段"].firstMatch
-        XCTAssertTrue(insert.waitForExistence(timeout: 10), "打內文時沒有插入分段")
+        XCTAssertTrue(insert.waitForExistence(timeout: slow(10)), "打內文時沒有插入分段")
+        // 鍵盤還沒出來就打字，字會沒地方去。
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: slow(10))
         sleep(1)
         app.typeText("大家好，今天想跟你聊一本書。\n這本書改變了我看時間的方式。")
         insert.tap()

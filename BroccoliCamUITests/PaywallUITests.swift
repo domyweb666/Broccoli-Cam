@@ -42,7 +42,7 @@ final class PaywallUITests: XCTestCase {
 
     private func expect(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 10,
                         file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "畫面上沒有：\(what)", file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: slow(timeout)), "畫面上沒有：\(what)", file: file, line: line)
     }
 
     /// 往下捲到按得到為止。
@@ -59,10 +59,10 @@ final class PaywallUITests: XCTestCase {
         let start = button(app, "一鍵整理：剪掉停頓和重講、優化聲音")
         expect(start, "一鍵整理", timeout: 180)
         let ready = NSPredicate(format: "isHittable == true")
-        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: start)], timeout: 30)
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: start)], timeout: slow(30))
         start.tap()
         let done = text(app, "已整理")
-        if !done.waitForExistence(timeout: 20), start.exists, start.isHittable { start.tap() }
+        if !done.waitForExistence(timeout: slow(20)), start.exists, start.isHittable { start.tap() }
         expect(done, "已整理", timeout: 120)
         sleep(2)
     }
@@ -164,7 +164,7 @@ final class PaywallUITests: XCTestCase {
         shot(app, "screen-80b-tip-large")
         close.tap()
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: tip)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "按了叉叉提示還在")
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: slow(5)), .completed, "按了叉叉提示還在")
     }
 
     /// 付費頁的「這次先存原片」直接存。
