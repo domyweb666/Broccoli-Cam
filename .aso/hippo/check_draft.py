@@ -82,6 +82,8 @@ for k in ("描述", "宣傳文字"):
 notes = block((ASO / "審查備註.md").read_text(encoding="utf-8"), "審查備註")
 for row in table("## 六、審查備註"):
     before, after = (c.strip("`") for c in row[1:3])
+    if after in notes:  # 已經換進審查備註
+        continue
     if notes.count(before) != 1:
         bad(f"審查備註原句對不到：{before}")
     notes = notes.replace(before, after)

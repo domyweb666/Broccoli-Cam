@@ -1,7 +1,7 @@
 # 花椰菜相機：讀 App Store Connect 的現況，只讀不寫。
 # 在 GitHub Actions 跑（.github/workflows/asc-status.yml：推 asc-status 分支，或手動執行）。
 # 印出：App 紀錄、App Store 版本、build、App 資訊（類別、年齡分級）、價格、上架地區、
-# 各語系的文案、截圖、審查資訊、送審單，最後一張 1.0 送審前檢查表。
+# 各語系的文案、截圖、審查資訊、送審單，最後一張 送審前檢查表。
 # 參考：同一組金鑰讀豆鍵（org.domyweb.bigkeyboard）的價格、上架地區、版權字樣。
 #
 # repo 是公開的，這份紀錄任何人都看得到：審查聯絡人只印「有填／沒填」，不印內容。

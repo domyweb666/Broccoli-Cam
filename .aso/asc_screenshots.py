@@ -1,9 +1,9 @@
-# 花椰菜相機 1.0：把 .aso/截圖/out 的上架圖換進 App Store Connect（繁中；英國英文有自己的截圖組才一起換）。
+# 河馬相機：把 .aso/hippo/截圖/out 的上架圖換進 App Store Connect（繁中；英國英文有自己的截圖組才一起換）。
 # 在 GitHub Actions 跑（.github/workflows/asc-screenshots.yml，推 asc-screenshots 分支觸發）。
 #
 # 資料夾 → 截圖組（screenshotDisplayType，2026-12 對過 Apple 現行 API 文件）：
-#   .aso/截圖/out/6.9/ → APP_IPHONE_67：iPhone 6.9 吋，1320×2868（也收 1290×2796、1260×2736）
-#   .aso/截圖/out/6.3/ → APP_IPHONE_61：iPhone 6.3 吋，1206×2622（也收 1179×2556），有這個資料夾才傳
+#   .aso/hippo/截圖/out/6.9/ → APP_IPHONE_67：iPhone 6.9 吋，1320×2868（也收 1290×2796、1260×2736）
+#   .aso/hippo/截圖/out/6.3/ → APP_IPHONE_61：iPhone 6.3 吋，1206×2622（也收 1179×2556），有這個資料夾才傳
 #   列舉裡沒有 APP_IPHONE_69，6.9 吋就是 APP_IPHONE_67 那格（豆鍵 2026-11 也這樣傳）。
 #   Apple 規格頁（2026-12）寫送審必備的是 6.3 吋（動態島中型）那格；只傳 6.9 吋會不會被擋，送審前看後台。
 # 這組 API（appScreenshotSets／appScreenshots）Apple 已標成 deprecated，新的是 App Asset Library
@@ -29,7 +29,7 @@ from asc_api import (  # noqa: E402
 )
 
 sys.stdout.reconfigure(encoding="utf-8")
-OUT = HERE / "截圖" / "out"
+OUT = HERE / "hippo" / "截圖" / "out"
 
 
 def image_info(path):
@@ -136,14 +136,14 @@ def replace_set(asc, s, files):
 
 
 def main():
-    p = argparse.ArgumentParser(description="花椰菜相機上架截圖換進 App Store Connect")
+    p = argparse.ArgumentParser(description="河馬相機上架截圖換進 App Store Connect")
     p.add_argument("--apply", action="store_true", help="真的換（不加就只讀）")
     p.add_argument("--dry-run", action="store_true", help="只讀（預設就是）")
     args = parse_known(p)
-    print("── 本機的圖（.aso/截圖/out）")
+    print("── 本機的圖（.aso/hippo/截圖/out）")
     local, problems = local_sets()
     if not local:
-        print("  還沒有 .aso/截圖/out/6.9 或 6.3 資料夾")
+        print("  還沒有 .aso/hippo/截圖/out/6.9 或 6.3 資料夾")
     for pr in problems:
         print(f"  !! {pr}")
     if args.apply and (problems or not local):

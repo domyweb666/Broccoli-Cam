@@ -18,8 +18,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 API = "https://api.appstoreconnect.apple.com"
 BUNDLE_ID = "org.domyweb.broccolicam"
-APP_NAME = "花椰菜相機"
-VERSION = "1.0"
+APP_NAME = "河馬相機"
+# 要送哪一版。環境變數 ASC_VERSION 可以換，不設就是這個
+VERSION = os.environ.get("ASC_VERSION") or "1.1"
+# 還沒有任何一版公開過（1.0 審過但沒發布），所以不能填「此版本的新功能」，審查備註用整份 審查備註.md。
+# 這一版公開之後改成 False
+FIRST_RELEASE = True
+# 後台還留著這些版本號的草稿，就改名成 VERSION
+RENAME_FROM = {"1.0"} - {VERSION}
 PRIMARY = "zh-Hant"
 # 2026-12-16 多米：1.0 先不做英國英文商店頁。要做時加回 "en-GB"（文案在 04-英國英文.md）
 LOCALES = ("zh-Hant",)
@@ -388,7 +394,7 @@ def find_url(name, field):
 
 def load_copy(version=VERSION):
     """讀定稿 → ({語系: {欄位: 值}}, {(語系, 欄位): 從哪裡讀的}, [缺的東西])
-    1.0 不能填「此版本的新功能」，version 是 1.0 時不讀。"""
+    第一次公開上架不能填「此版本的新功能」，FIRST_RELEASE 時不讀。"""
     copy = {loc: {} for loc in LOCALES}
     src, missing = {}, []
 
@@ -399,7 +405,7 @@ def load_copy(version=VERSION):
         else:
             missing.append(f"{loc} {field}")
 
-    first = version == "1.0"
+    first = FIRST_RELEASE
     # 繁中：名稱、副標、關鍵字在 04-metadata.md；描述、宣傳文字（推廣文字）在 05-素材文案.md
     try:
         meta_text = md_text("04-metadata.md")
@@ -451,6 +457,14 @@ def load_copy(version=VERSION):
                 copy[loc][field] = url
                 src[(loc, field)] = where
     return copy, src, missing
+
+
+def stop_if_pending_release(vs):
+    """有版本審過、在等發布的時候不能建或改別的版本。腳本不代按「取消發布」，要多米在後台按。"""
+    for v in vs:
+        if vstate(v) == "PENDING_DEVELOPER_RELEASE":
+            sys.exit(f"{v['attributes']['versionString']} 審過了、在等你發布。要先到 App Store Connect 的版本頁"
+                     "發布它或取消發布，才能動下一版。停。")
 
 
 BOPOMOFO = re.compile(r"[㄀-ㄯㆠ-ㆿˇˋˊ˙]")

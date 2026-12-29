@@ -1,4 +1,4 @@
-# 花椰菜相機：送審前最後一段——審查資訊（聯絡人、備註）、審查附件（操作影片）、選 build、送審。
+# 河馬相機：送審前最後一段——審查資訊（聯絡人、備註）、審查附件（操作影片）、選 build、送審。
 # 改版（1.1 之後）另外寫「此版本的新功能」、描述有改也寫，跟豆鍵的 asc_release.py 一樣。
 # 在 GitHub Actions 跑（.github/workflows/asc-release.yml，推 asc-release 分支觸發），金鑰用 repo secrets。
 #
@@ -37,7 +37,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from asc_api import (  # noqa: E402
     AGE_RATING_QUESTIONS, ASC, ASCError, BUNDLE_ID, EDITABLE, HERE, LIVE, LOCALES, NOTES_MAX_BYTES, PRIMARY,
-    SCREENSHOT_SIZES, VERSION, CopyMissing, editable_app_info, find_app, have_credentials, info_locs,
+    FIRST_RELEASE, RENAME_FROM, SCREENSHOT_SIZES, VERSION, stop_if_pending_release, CopyMissing, editable_app_info, find_app, have_credentials, info_locs,
     ios_versions, load_copy, md_blocks, parse_known, rel_id, review_detail, version_locs, vstate,
 )
 
@@ -45,7 +45,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 # ── 改版才用到的設定（照豆鍵）──
 # 後台如果還留著這些版本號的草稿，直接改名成 VERSION
-RENAME_FROM = set()
+# RENAME_FROM 在 asc_api.py
 # 上一版的審查備註最前面如果是這些版本加的段落，先拿掉再加這次的（上限 4000 bytes，每版都往前加會放不下）
 DROP_NOTES_FROM = ()
 # 描述一次最多改幾行（新舊各算一行）
@@ -61,7 +61,7 @@ ATTACH_EXT = (".mp4", ".mov", ".m4v", ".png", ".jpg", ".jpeg", ".pdf")
 
 
 def parse_args():
-    p = argparse.ArgumentParser(description="花椰菜相機：審查資訊、附件、選 build、送審")
+    p = argparse.ArgumentParser(description="河馬相機：審查資訊、附件、選 build、送審")
     p.add_argument("--apply", action="store_true", help="真的寫入（不加就只讀）")
     p.add_argument("--dry-run", action="store_true", help="只讀（預設就是）")
     p.add_argument("--build", help="要用的 build 號")
@@ -328,7 +328,7 @@ def main():
         print(f"  {f.name}（{f.stat().st_size // 1024} KB）")
     if not have_credentials():
         try:
-            head, notes = load_first_notes() if VERSION == "1.0" else ("", load_update_text()[1])
+            head, notes = load_first_notes() if FIRST_RELEASE else ("", load_update_text()[1])
             print(f"── 審查備註（{len(notes)} 字、{len(notes.encode('utf-8'))} bytes）\n{notes}")
         except CopyMissing as e:
             print(f"  {e}")
@@ -344,6 +344,7 @@ def main():
     if args.withdraw:
         withdraw(asc, app["id"])
         vs = ios_versions(asc, app["id"])
+    stop_if_pending_release(vs)
     prev = previous_version(vs)
     first = prev is None
     print(f"  {'第一次上架（後台沒有上架過的版本）' if first else '改版，上一版是 ' + prev['attributes']['versionString']}")

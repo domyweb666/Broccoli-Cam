@@ -1,4 +1,4 @@
-# 花椰菜相機 1.0：把 .aso 的定稿文案、類別、年齡分級寫進 App Store Connect（繁中＋英文（英國））。
+# 河馬相機：把 .aso 的定稿文案、類別、年齡分級寫進 App Store Connect（繁中＋英文（英國））。
 # 在 GitHub Actions 跑（.github/workflows/asc-metadata.yml，推 asc-metadata 分支觸發），金鑰用 repo secrets。
 #
 # 預設只讀（--dry-run）：讀後台現況，印出「後台現在 vs 定稿」，什麼都不寫。
@@ -6,7 +6,7 @@
 #
 # 寫的東西：
 #   版本 1.0 的語系：描述、關鍵字、宣傳文字（推廣文字）、支援網址、行銷網址
-#     （1.0 不能填「此版本的新功能」，不寫）
+#     （第一次上架不能填「此版本的新功能」，不寫）
 #   App 資訊的語系：名稱、副標、隱私權政策網址
 #   App 資訊：主要／次要類別、年齡分級問卷（答案在下面 AGE_RATING）
 #   版本：版權字樣（--copyright「…」、--copyright-from <bundle id> 照另一個 app，或 04-metadata.md 寫的「版權：…」），
@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from asc_api import (  # noqa: E402
     AGE_RATING_QUESTIONS, ASC, ASCError, CATEGORIES, EDITABLE, LOCALES, PRIMARY, VERSION, BUNDLE_ID,
+    FIRST_RELEASE, RENAME_FROM, stop_if_pending_release,
     CopyMissing, category_id, copy_problems, editable_app_info, find_app, have_credentials, info_locs,
     ios_versions, istate, load_copy, md_text, parse_known, rel_id, short, version_locs, vstate,
 )
@@ -43,7 +44,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 INFO_FIELDS = ("name", "subtitle", "privacyPolicyUrl")
 VERSION_FIELDS = ("description", "keywords", "promotionalText", "supportUrl", "marketingUrl") + (
-    () if VERSION == "1.0" else ("whatsNew",))
+    () if FIRST_RELEASE else ("whatsNew",))
 # 少了這些就不准 --apply（送審一定要有）
 REQUIRED = ("name", "keywords", "description", "supportUrl", "privacyPolicyUrl")
 
@@ -63,7 +64,7 @@ assert set(AGE_RATING) == set(AGE_RATING_QUESTIONS), "年齡分級題目跟 asc_
 
 
 def parse_args():
-    p = argparse.ArgumentParser(description="花椰菜相機 1.0 文案、類別、年齡分級寫進 App Store Connect")
+    p = argparse.ArgumentParser(description="河馬相機 文案、類別、年齡分級寫進 App Store Connect")
     p.add_argument("--apply", action="store_true", help="真的寫入（不加就只讀、印出差異）")
     p.add_argument("--dry-run", action="store_true", help="只讀（預設就是）")
     p.add_argument("--support-url")
@@ -229,18 +230,25 @@ def main():
     vs = ios_versions(asc, app["id"])
     for v in vs:
         print(f"  版本 {v['attributes']['versionString']}：{vstate(v)}")
+    stop_if_pending_release(vs)
     mine = [v for v in vs if v["attributes"]["versionString"] == VERSION]
     if mine and vstate(mine[0]) not in EDITABLE:
         sys.exit(f"{VERSION} 現在是 {vstate(mine[0])}，不能改文案。停。")
     if not mine:
         others = [v for v in vs if vstate(v) in EDITABLE]
-        if others:
+        if others and others[0]["attributes"]["versionString"] not in RENAME_FROM:
             sys.exit(f"後台有準備中的版本 {others[0]['attributes']['versionString']}，不是 {VERSION}。停，請多米確認。")
         if not args.apply:
-            print(f"  後台沒有 {VERSION}，--apply 時會建一個草稿。後面的比對先跳過。")
+            print(f"  後台沒有 {VERSION}，--apply 時會{'把 ' + others[0]['attributes']['versionString'] + ' 改名' if others else '建一個草稿'}。後面的比對先跳過。")
             return
-        print(f"  後台沒有 {VERSION}，建一個草稿")
-        mine = [asc.call("POST", "/v1/appStoreVersions", {"data": {
+        if others:
+            old = others[0]
+            print(f"  把 {old['attributes']['versionString']} 改名成 {VERSION}")
+            asc.call("PATCH", f"/v1/appStoreVersions/{old['id']}", {"data": {
+                "type": "appStoreVersions", "id": old["id"], "attributes": {"versionString": VERSION}}})
+        else:
+            print(f"  後台沒有 {VERSION}，建一個草稿")
+        mine = [old] if others else [asc.call("POST", "/v1/appStoreVersions", {"data": {
             "type": "appStoreVersions", "attributes": {"platform": "IOS", "versionString": VERSION},
             "relationships": {"app": {"data": {"type": "apps", "id": app["id"]}}}}})["data"]]
     version = mine[0]
