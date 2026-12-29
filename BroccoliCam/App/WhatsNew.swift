@@ -20,5 +20,13 @@
 // 1.0 是第一版，沒有舊版可以更新上來，不用寫。
 
 enum WhatsNew {
-    static let notes: KeyValuePairs<String, [String]> = [:]
+    static let notes: KeyValuePairs<String, [String]> = [
+        "1.1": [
+            "花椰菜相機改名叫河馬相機，你的稿子和影片都還在。",
+            "不知道怎麼開頭？新增腳本時按「全部範本」，有 13 份可以挑。",
+            "影片可以自動推近，也可以在句子上配圖。",
+            "字幕多了三款樣式，字型也能換。",
+            "到設定的「我的風格」選好，之後的影片都會自動套用。"
+        ]
+    ]
 }

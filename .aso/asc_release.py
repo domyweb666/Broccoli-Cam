@@ -94,6 +94,11 @@ def load_first_notes():
     return head, notes
 
 
+def use_full_copy():
+    """第一次上架，或這一版沒有 {VERSION}-送審稿.md：備註用整份 審查備註.md，文案和新功能說明由 asc_push.py 寫。"""
+    return FIRST_RELEASE or not Path(__file__).with_name(f"{VERSION}-送審稿.md").exists()
+
+
 def load_update_text():
     b = blocks(f"{VERSION}-送審稿.md")
     if len(b) < 3:
@@ -328,7 +333,7 @@ def main():
         print(f"  {f.name}（{f.stat().st_size // 1024} KB）")
     if not have_credentials():
         try:
-            head, notes = load_first_notes() if FIRST_RELEASE else ("", load_update_text()[1])
+            head, notes = load_first_notes() if use_full_copy() else ("", load_update_text()[1])
             print(f"── 審查備註（{len(notes)} 字、{len(notes.encode('utf-8'))} bytes）\n{notes}")
         except CopyMissing as e:
             print(f"  {e}")
@@ -375,7 +380,7 @@ def main():
     version = mine[0]
 
     # ── 文案（改版才有：新功能說明、描述）──
-    if not first:
+    if not (first or use_full_copy()):
         whats_new, paragraph = load_update_text()
         copy, _, _ = load_copy(VERSION)
         prev_loc = version_locs(asc, prev["id"])
@@ -412,7 +417,7 @@ def main():
     # ── 審查備註 ──
     notes = None
     try:
-        if first:
+        if first or use_full_copy():
             head, notes = load_first_notes()
             print(f"\n── 審查備註（.aso/審查備註.md〈{head}〉）")
         else:
