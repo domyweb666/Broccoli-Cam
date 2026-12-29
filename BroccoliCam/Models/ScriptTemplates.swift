@@ -1,15 +1,37 @@
 import Foundation
 
-/// 一份腳本範本：現成的段落架構，照著把空格填上自己的內容。
+/// 範本頁分的四類，照這個順序排。
+enum TemplateCategory: String, CaseIterable, Identifiable {
+    case teach
+    case recommend
+    case talk
+    case about
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .teach: return "教學"
+        case .recommend: return "推薦"
+        case .talk: return "聊天"
+        case .about: return "介紹"
+        }
+    }
+}
+
+/// 一份內建的腳本範本：現成的段落架構，照著把空格填上自己的內容。
 struct ScriptTemplate: Identifiable, Equatable {
-    /// 不顯示，給測試和畫面上的識別用。
+    /// 不顯示。使用者改過的內容用這個 id 對回來（TemplateLibrary），上架之後不能改、不能換給別份用。
     let id: String
     /// 按鈕上的名字；套用時標題空著就拿它當標題。
     let name: String
+    let category: TemplateCategory
+    /// 範本頁名字下面那行小字。
+    let subtitle: String
     let body: String
 }
 
-/// 編輯頁內文空著時可以選的範本。要加一份、要改字都改這裡。
+/// 內建的範本。要加一份、要改字都改這裡；名字和順序可以改，id 不行。
 /// 括號那幾行是提示，底線是要填的地方；使用者填完自己把提示刪掉。
 /// 不提醒長度：短影音不限時數。
 enum ScriptTemplates {
@@ -17,11 +39,26 @@ enum ScriptTemplates {
     static let note = "（括號裡的字是提示，寫完刪掉。底線的地方換成你的內容。）"
 
     static let all: [ScriptTemplate] = [
-        ScriptTemplate(id: "howto", name: "教一件事", body: note + "\n\n" + howto),
-        ScriptTemplate(id: "review", name: "推薦一樣東西", body: note + "\n\n" + review),
-        ScriptTemplate(id: "opinion", name: "講一個看法", body: note + "\n\n" + opinion),
-        ScriptTemplate(id: "story", name: "講自己的一件事", body: note + "\n\n" + story)
+        make(id: "howto", name: "教一件事", category: .teach, subtitle: "分三步，邊做邊講", text: howto),
+        make(id: "review", name: "推薦一樣東西", category: .recommend, subtitle: "講好用的地方，也講缺點", text: review),
+        make(id: "opinion", name: "講一個看法", category: .talk, subtitle: "先講你怎麼想，再講為什麼", text: opinion),
+        make(id: "story", name: "講自己的一件事", category: .talk, subtitle: "講一件你遇過的事", text: story),
+        make(id: "three", name: "整理三個重點", category: .teach, subtitle: "一次講三個方法", text: three),
+        make(id: "mistake", name: "大家常做錯的事", category: .teach, subtitle: "講一個常見的錯，再講怎麼改", text: mistake),
+        make(id: "answer", name: "回答觀眾的問題", category: .teach, subtitle: "把留言或私訊拿出來回", text: answer),
+        make(id: "compare", name: "兩個選一個", category: .recommend, subtitle: "比較兩樣東西，講你選哪個", text: compare),
+        make(id: "book", name: "說一本書", category: .recommend, subtitle: "講書裡的一件事，不用講完整本", text: book),
+        make(id: "trial", name: "我試了幾天", category: .recommend, subtitle: "自己試一件事，講試完的結果", text: trial),
+        make(id: "news", name: "聊一則新聞", category: .talk, subtitle: "講發生什麼事，再講你怎麼看", text: news),
+        make(id: "intro", name: "自我介紹", category: .about, subtitle: "新帳號第一支，或放在置頂", text: intro),
+        make(id: "event", name: "宣傳活動或課程", category: .about, subtitle: "講時間、內容、怎麼報名", text: event)
     ]
+
+    /// 第一行補上說明。分開寫成一個函式，13 份串在同一個陣列裡編譯器才算得完。
+    private static func make(id: String, name: String, category: TemplateCategory,
+                             subtitle: String, text: String) -> ScriptTemplate {
+        ScriptTemplate(id: id, name: name, category: category, subtitle: subtitle, body: "\(note)\n\n\(text)")
+    }
 
     private static let howto = """
     （開頭：先講看完會學到什麼）
@@ -101,5 +138,173 @@ enum ScriptTemplates {
 
     （結尾：請觀眾做一件事）
     你有沒有遇過＿＿？留言跟我說。
+    """
+
+    private static let three = """
+    （開頭：你做這件事多久了）
+    我＿＿了＿＿年，今天講三個我現在還在用的方法。
+
+    （第一個，放最好用的）
+    第一個，＿＿。我自己是＿＿的時候用。
+
+    （第二個）
+    第二個，＿＿。
+
+    （第三個）
+    第三個，＿＿。這個比較少人講。
+
+    （幫觀眾挑一個先做）
+    先挑一個就好。我會選＿＿，因為＿＿。
+
+    （結尾：請觀眾做一件事）
+    你要先試哪一個，留言跟我說。
+    """
+
+    private static let mistake = """
+    （開頭：直接講哪裡做錯）
+    ＿＿的時候先不要＿＿。我以前就是這樣，結果＿＿。
+
+    （你看到的樣子）
+    我最常看到有人＿＿，後來就＿＿。
+
+    （怎麼改，給一個馬上能做的動作）
+    你可以改成＿＿。
+
+    （做一次給觀眾看）
+    像我現在這樣，＿＿。
+
+    （結尾：請觀眾做一件事）
+    你也這樣做過嗎？留言跟我說。
+    """
+
+    private static let answer = """
+    （開頭：把問題唸出來）
+    有人問我，＿＿？
+
+    （先給答案，一句話）
+    我的答案是＿＿。
+
+    （你為什麼這樣回答）
+    我自己＿＿的時候，＿＿。
+
+    （什麼人要用別的做法）
+    如果你是＿＿，那就＿＿。
+
+    （結尾：請觀眾做一件事）
+    還有什麼想問的，寫在留言，我下一支回你。
+    """
+
+    private static let compare = """
+    （開頭：先講你選哪一個）
+    ＿＿跟＿＿我都用過，我會選＿＿。
+
+    （第一個哪裡好、哪裡不好）
+    ＿＿好在＿＿，不過＿＿。
+
+    （第二個哪裡好、哪裡不好）
+    ＿＿好在＿＿，不過＿＿。
+
+    （差多少，講數字）
+    兩個差＿＿。
+
+    （誰適合哪一個）
+    你如果＿＿，就選＿＿。
+
+    （結尾：請觀眾做一件事）
+    你現在用哪一個，留言跟我說。
+    """
+
+    private static let book = """
+    （開頭：書裡你最想講的那件事）
+    我最近看了＿＿，裡面有一件事我一直記著，＿＿。
+
+    （作者是誰，一句就好）
+    作者＿＿以前是＿＿。
+
+    （書裡的例子，用你自己的話講）
+    他在書裡講到＿＿。
+
+    （你自己的生活裡哪裡用得到）
+    我看到這段就想到我自己，＿＿。後來我改成＿＿。
+
+    （誰適合看）
+    你如果最近也在＿＿，可以找來看。
+
+    （結尾：請觀眾做一件事）
+    你最近在看哪一本，留言跟我說。
+    """
+
+    private static let trial = """
+    （開頭：試了什麼、幾天、結果怎樣）
+    我連續＿＿天＿＿，結果＿＿。
+
+    （為什麼想試）
+    我會想試，是因為＿＿。
+
+    （前幾天的樣子）
+    前＿＿天我＿＿，最難的是＿＿。
+
+    （後來變怎樣，有數字就講數字）
+    到了第＿＿天，＿＿。
+
+    （你會不會繼續）
+    我之後會＿＿。
+
+    （結尾：請觀眾做一件事）
+    你想看我試什麼，留言給我。
+    """
+
+    private static let news = """
+    （開頭：發生什麼事，一句話講完）
+    這幾天很多人在講＿＿。
+
+    （經過，講之前先查過）
+    事情是這樣，＿＿。
+
+    （跟觀眾有什麼關係）
+    跟你有關的地方是＿＿。
+
+    （你怎麼看）
+    我覺得＿＿。
+
+    （結尾：丟一個問題給觀眾）
+    換成是你，你會＿＿嗎？
+    """
+
+    private static let intro = """
+    （開頭：名字和你在做什麼）
+    我是＿＿，我在做＿＿。
+
+    （講一件你做過的事，觀眾才記得住你）
+    我做過最＿＿的一件事是＿＿。
+
+    （怎麼開始的）
+    我會開始做這個，是因為＿＿。
+
+    （這個帳號會講什麼）
+    之後我會在這裡講＿＿。
+
+    （結尾：請觀眾做一件事）
+    你想先聽哪一個，留言跟我說。
+    """
+
+    private static let event = """
+    （開頭：誰會需要）
+    你如果最近也在＿＿，這支是拍給你的。
+
+    （是什麼、什麼時候）
+    我辦了一個＿＿，時間是＿＿。
+
+    （會做什麼，講細節）
+    那天我會帶你＿＿，結束的時候你會有＿＿。
+
+    （誰不用來）
+    已經會＿＿的人就不用來了。
+
+    （多少錢、到什麼時候、去哪報名）
+    費用是＿＿，報名到＿＿，連結在＿＿。
+
+    （結尾：請觀眾做一件事）
+    有問題留言問我。
     """
 }

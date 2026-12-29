@@ -41,6 +41,7 @@ private struct ScriptEditorContent: View {
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: ScriptLibrary
+    @EnvironmentObject private var templates: TemplateLibrary
     @FocusState private var focus: Field?
 
     // 打字只動這兩個，再交給 library 延遲併進列表；
@@ -54,6 +55,10 @@ private struct ScriptEditorContent: View {
     @State private var undo: UndoNote?
     /// 閱讀狀態：分段線畫成橫線加「第 N 段」。打字時 TextEditor 沒辦法把那一行換成別的樣子，只露出 `---`。
     @State private var reading = false
+    /// 「全部範本」打開的範本頁。
+    @State private var showTemplates = false
+    /// 「存成範本」：先帶著這篇的標題和內文讓他改，按了儲存才存。
+    @State private var templateDraft: TemplateDraft?
 
     @ScaledMetric(relativeTo: .title2) private var baseSize: CGFloat = 22
 
@@ -79,7 +84,7 @@ private struct ScriptEditorContent: View {
                          segmented: settings.segmentedRecording, amount: settings.promptAmount)
     }
 
-    // body 拆成幾層（版面、工具列、監聽），串太長編譯器會算不完。
+    // body 拆成幾層（版面、工具列、範本頁、監聽），串太長編譯器會算不完。
     var body: some View {
         observed
             .task {
@@ -94,7 +99,7 @@ private struct ScriptEditorContent: View {
     }
 
     private var observed: some View {
-        withToolbar
+        withTemplates
             .onChange(of: title) { _, new in
                 // 標題欄按換行等於跳到內文。
                 if new.contains(where: { $0.isNewline }) {
@@ -120,6 +125,24 @@ private struct ScriptEditorContent: View {
                 guard new != sync.body, !library.hasDraft(item.id) else { return }
                 sync.body = new
                 text = new
+            }
+    }
+
+    private var withTemplates: some View {
+        withToolbar
+            .sheet(isPresented: $showTemplates) {
+                TemplateListView { template in
+                    showTemplates = false
+                    apply(template)
+                }
+            }
+            .sheet(item: $templateDraft) { draft in
+                TemplateEditorView(draft: draft) { name, body in
+                    let id: UUID = templates.add(name: name, body: body)
+                    undo = UndoNote("已存成範本") {
+                        templates.delete(id)
+                    }
+                }
             }
     }
 
@@ -149,15 +172,25 @@ private struct ScriptEditorContent: View {
                     library.errorMessage = nil
                 }
             }
+            if let message = templates.errorMessage {
+                ScriptErrorBanner(message: message) {
+                    templates.errorMessage = nil
+                }
+            }
             titleField
             Divider()
                 .padding(.horizontal, textInset)
             ScriptSegmentChips(durations: stats.durations, inset: textInset)
             // 內文空著才出現，有字就收起來，不佔打字的地方。
             if text.isEmpty {
-                ScriptTemplateStrip(inset: textInset) { template in
-                    apply(template)
-                }
+                ScriptTemplateStrip(templates: templates.myEntries + templates.builtinEntries, inset: textInset,
+                                    onAll: {
+                                        focus = nil
+                                        showTemplates = true
+                                    },
+                                    onPick: { template in
+                                        apply(template)
+                                    })
             }
             Group {
                 if reading {
@@ -276,6 +309,13 @@ private struct ScriptEditorContent: View {
         } label: {
             Label("貼上並取代", systemImage: "doc.on.clipboard")
         }
+        Button {
+            focus = nil
+            templateDraft = TemplateDraft(name: title.trimmingCharacters(in: .whitespacesAndNewlines), body: text)
+        } label: {
+            Label("存成範本", systemImage: "rectangle.grid.1x2")
+        }
+        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         Button {
             changeScale(by: 0.1)
         } label: {
@@ -414,7 +454,7 @@ private struct ScriptEditorContent: View {
     }
 
     /// 把範本填進內文。標題空著就順便用範本的名字；按錯了底部可以復原。
-    private func apply(_ template: ScriptTemplate) {
+    private func apply(_ template: TemplateEntry) {
         let oldTitle: String = title
         let oldText: String = text
         text = template.body
@@ -569,19 +609,31 @@ private struct ScriptSegmentChips: View {
     }
 }
 
-/// 內文空著時，標題下面那一排範本。按一顆就把那份架構填進內文。
+/// 內文空著時，標題下面那一排範本：最前面「全部範本」打開範本頁，後面先排自己的、再排內建的。
+/// 按一顆就把那份架構填進內文。
 private struct ScriptTemplateStrip: View {
+    let templates: [TemplateEntry]
     let inset: CGFloat
-    let onPick: (ScriptTemplate) -> Void
+    let onAll: () -> Void
+    let onPick: (TemplateEntry) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Text("範本")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                ForEach(ScriptTemplates.all) { template in
+                Button(action: onAll) {
+                    Label("全部範本", systemImage: "rectangle.grid.1x2")
+                        .labelStyle(.titleAndIcon)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(Theme.accent.opacity(0.2), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("script-template-all")
+                ForEach(templates) { template in
                     Button {
                         onPick(template)
                     } label: {
@@ -589,6 +641,8 @@ private struct ScriptTemplateStrip: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
+                            // 自己取的名字可能很長，留得下別顆。
+                            .frame(maxWidth: 220)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 44)
                             .background(Color.white.opacity(0.10), in: Capsule())
@@ -596,7 +650,7 @@ private struct ScriptTemplateStrip: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("套用範本：" + template.name)
-                    .accessibilityIdentifier("script-template-" + template.id)
+                    .accessibilityIdentifier("script-template-" + template.ref.key)
                 }
             }
             .padding(.horizontal, inset)
@@ -663,7 +717,8 @@ private struct ScriptDividerRow: View {
 }
 
 /// 找出現在正在打字的那個輸入框。對整個 App 送一個沒有目標的動作，第一個接到的就是它。
-private enum FirstResponder {
+/// 範本的修改頁（TemplateEditorView）也用。
+enum FirstResponder {
     fileprivate static weak var found: UIResponder?
 
     static func current() -> UIResponder? {

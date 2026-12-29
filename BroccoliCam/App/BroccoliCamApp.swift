@@ -4,6 +4,7 @@ import SwiftUI
 struct BroccoliCamApp: App {
     @StateObject private var settings: SettingsStore
     @StateObject private var library: ScriptLibrary
+    @StateObject private var templates = TemplateLibrary()
     @StateObject private var camera = CameraService()
 
     /// ScriptLibrary 要跟畫面用同一個 SettingsStore，而且讀檔時就會寫回 script，
@@ -29,6 +30,7 @@ struct BroccoliCamApp: App {
                 .overlay(alignment: .top) { AchievementToast() }
                 .environmentObject(settings)
                 .environmentObject(library)
+                .environmentObject(templates)
                 .environmentObject(camera)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
@@ -58,6 +60,7 @@ struct ThemedSwitchStyle: ToggleStyle {
 struct RootView: View {
     @EnvironmentObject private var camera: CameraService
     @EnvironmentObject private var library: ScriptLibrary
+    @EnvironmentObject private var templates: TemplateLibrary
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -84,8 +87,9 @@ struct RootView: View {
                     await PurchaseStore.shared.refreshIfNeeded()
                 }
             } else {
-                // 從背景可能直接被滑掉，一離開前景就把腳本寫進檔案。
+                // 從背景可能直接被滑掉，一離開前景就把腳本和範本寫進檔案。
                 library.flush()
+                templates.flush()
             }
         }
         // App 打開時看有沒有新版本（在背景查，馬上回來），再問一次支援對話有沒有新回覆
