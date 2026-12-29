@@ -183,7 +183,8 @@ struct TemplateListView: View {
     }
 
     private func duplicate(_ entry: TemplateEntry) {
-        guard let id = withAnimation({ templates.duplicate(entry.ref) }) else { return }
+        let copied: UUID? = withAnimation { templates.duplicate(entry.ref) }
+        guard let id = copied else { return }
         undo = UndoNote("已複製到我的範本") {
             withAnimation { templates.delete(id) }
         }
