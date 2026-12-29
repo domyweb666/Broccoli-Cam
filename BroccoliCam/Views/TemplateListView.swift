@@ -99,7 +99,8 @@ struct TemplateListView: View {
     private func header(_ title: String) -> some View {
         Text(title)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
+            // 用 Color：列表的標題本來就是淡色，寫 .secondary 會再淡一次，看不清楚。
+            .foregroundStyle(Color.secondary)
             .textCase(nil)
     }
 
