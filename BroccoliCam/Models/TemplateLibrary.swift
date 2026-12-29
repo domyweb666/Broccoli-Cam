@@ -206,6 +206,29 @@ final class TemplateLibrary: ObservableObject {
         return old
     }
 
+    /// 匯入備份檔裡的範本。回傳加了幾份。
+    /// 內建範本改過的字：這支手機沒改過那份就套上去；兩邊都改過、或這一版沒有那份，就放進自己的範本，不蓋掉。
+    func merge(_ incoming: [MyTemplate], edits incomingEdits: [String: TemplateEdit]) -> Int {
+        var candidates: [MyTemplate] = incoming
+        var changed = 0
+        for (id, edit) in incomingEdits.sorted(by: { $0.key < $1.key }) where edits[id] != edit {
+            if let original = ScriptTemplates.all.first(where: { $0.id == id }) {
+                if original.name == edit.name, original.body == edit.body { continue }
+                if edits[id] == nil {
+                    edits[id] = edit
+                    changed += 1
+                    continue
+                }
+            }
+            candidates.append(MyTemplate(name: edit.name, body: edit.body))
+        }
+        let added: [MyTemplate] = ScriptBackup.newTemplates(candidates, existing: mine)
+        guard changed > 0 || !added.isEmpty else { return 0 }
+        mine.insert(contentsOf: added, at: 0)
+        save()
+        return changed + added.count
+    }
+
     /// 進背景、離開範本頁時呼叫：上次沒寫成功的再寫一次，等寫完才回來。
     func flush() {
         if dirty { save() }

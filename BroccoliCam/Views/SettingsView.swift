@@ -81,14 +81,22 @@ struct SettingsView: View {
             micSection
             styleSection
             subtitleSection
+            ScriptBackupSection()
             supportSection
+            SettingsHelpSection()
             updateSection
             advancedSection
-            // 測試開關放最下面
+            SettingsAboutSection()
+            // 測試開關放最下面，只有頁尾在它後面
             // 審查員跑的也是測試環境，會看到這一區，所以只留在 Debug。
             #if DEBUG
             UpdateNoticeTestSection(center: UpdateNoticeSetup.center)
             #endif
+            Section {
+                SettingsFooter()
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
         }
         // 開關開著時的底用奶茶色，白色圓鈕才看得清楚。表單裡的選單、滑桿照舊用主色。
         .toggleStyle(ThemedSwitchStyle())

@@ -416,6 +416,47 @@ final class ScreensUITests: XCTestCase {
         shot(app, "screen-09-settings-bottom")
     }
 
+    /// 設定頁下半部：匯出匯入、常見問題那幾列、關於、頁尾；新功能和其他 App 點得進去；長按版本號會複製。
+    /// 會跳出 App 的連結只看在不在，不按。
+    func testSettingsMore() throws {
+        let app = launch("settings")
+        XCTAssertTrue(app.buttons["完成"].firstMatch.waitForExistence(timeout: slow(30)), "設定頁沒打開")
+        for title in ["匯出稿子和範本", "匯入稿子和範本", "常見問題"] {
+            let row = text(app, title)
+            scrollTo(row, in: app)
+            XCTAssertTrue(row.isHittable, "設定頁沒有「\(title)」")
+        }
+        shot(app, "screen-110-settings-data-help")
+
+        let news = text(app, "新功能")
+        scrollTo(news, in: app)
+        news.tap()
+        XCTAssertTrue(contains(app, "改名叫河馬相機").waitForExistence(timeout: slow(5)), "新功能頁沒有內容")
+        sleep(1)
+        shot(app, "screen-111-settings-news")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        for title in ["在 App Store 給我們評分", "分享給朋友", "隱私權政策"] {
+            let row = text(app, title)
+            scrollTo(row, in: app)
+            XCTAssertTrue(row.isHittable, "設定頁沒有「\(title)」")
+        }
+        let others = text(app, "多米的其他 App")
+        XCTAssertTrue(others.isHittable, "設定頁沒有「多米的其他 App」")
+        others.tap()
+        XCTAssertTrue(contains(app, "蒜日子").waitForExistence(timeout: slow(5)), "其他 App 那頁沒有內容")
+        sleep(1)
+        shot(app, "screen-112-settings-other-apps")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let version = contains(app, "Made by DOMYWEB")
+        scrollTo(version, in: app)
+        XCTAssertTrue(version.isHittable, "設定頁最下面沒有版本")
+        shot(app, "screen-113-settings-footer")
+        version.press(forDuration: 1.2)
+        XCTAssertTrue(contains(app, "已複製版本資訊").waitForExistence(timeout: slow(2)), "長按版本號沒有反應")
+    }
+
     /// 設定頁「再看一次教學」：從別篇稿換回練習稿，設定頁收起來。
     func testLessonAgain() throws {
         let app = launch("home", ["-debugDemoScript", "time"])
@@ -482,7 +523,7 @@ final class ScreensUITests: XCTestCase {
 
     /// 設定頁往下捲，到看得到、按得到為止。
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<20 {
+        for _ in 0..<30 {
             if element.exists, element.isHittable { return }
             // 從最左邊的空白起手：swipeUp 從畫面中間起手，剛好按在滑桿上就變成在拉滑桿，頁面不會捲。
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.75))

@@ -250,6 +250,16 @@ final class ScriptLibrary: ObservableObject {
         }
     }
 
+    /// 匯入備份檔裡的稿子，放最上面、照備份裡的順序。使用中的那篇不變。回傳加了幾篇。
+    func merge(_ incoming: [ScriptItem]) -> Int {
+        commitDrafts()
+        let added: [ScriptItem] = ScriptBackup.newScripts(incoming, existing: items)
+        guard !added.isEmpty else { return 0 }
+        items.insert(contentsOf: added, at: 0)
+        finishStructuralChange()
+        return added.count
+    }
+
     // MARK: - 內部
 
     private func apply(_ draft: Draft, to id: UUID) -> Bool {
