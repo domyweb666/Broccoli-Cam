@@ -19,6 +19,8 @@
 #   --build 31            要用的 build 號（版本號要是 VERSION、處理完成、沒過期、加密問題答過）
 #   --submit-for-review   真的送審：要同時有 --apply、--build，送審前檢查全過才送。送出去收不回，只能撤回
 #   --withdraw            先撤回審查中的提交單（送出後才發現要改時用），要有 --apply
+#   --release-type after-approval   只改發布方式就結束（after-approval＝審過自動上架、manual＝自己按發布），
+#                         等審查、審查中也能用，不撤回、不動別的。要有 --apply 才寫
 # 推分支觸發時，旗標寫在 commit 訊息：[asc-apply]、[asc: --build 31]、[asc-submit-for-review]。
 #
 # 聯絡人不寫死、不印到紀錄（repo 公開），從這三個地方拿（前面的優先）：
@@ -50,6 +52,8 @@ sys.stdout.reconfigure(encoding="utf-8")
 DROP_NOTES_FROM = ()
 # 描述一次最多改幾行（新舊各算一行）
 DESCRIPTION_MAX_CHANGED = 4
+# 發布方式（跟 asc_push.py 一樣；那支在審查中不寫，所以送審後要改從這裡）
+RELEASE_TYPES = {"manual": "MANUAL", "after-approval": "AFTER_APPROVAL"}
 # 新語系要從上一版帶過來的欄位
 COPY_FIELDS = ("description", "keywords", "promotionalText", "supportUrl", "marketingUrl")
 
@@ -67,6 +71,7 @@ def parse_args():
     p.add_argument("--build", help="要用的 build 號")
     p.add_argument("--submit-for-review", action="store_true", help="真的送審（要有 --apply 和 --build）")
     p.add_argument("--withdraw", action="store_true", help="先撤回審查中的提交單（要有 --apply）")
+    p.add_argument("--release-type", choices=sorted(RELEASE_TYPES), help="只改發布方式就結束，審查中也能用")
     p.add_argument("--contact-from", metavar="BUNDLE_ID", help="照這個 app 最新一版的審查聯絡人")
     for k in ("first-name", "last-name", "phone", "email"):
         p.add_argument(f"--contact-{k}")
@@ -77,6 +82,8 @@ def parse_args():
         p.error("--submit-for-review 要同時有 --apply 和 --build")
     if a.withdraw and not a.apply:
         p.error("--withdraw 要有 --apply")
+    if a.release_type and (a.build or a.submit_for_review or a.withdraw):
+        p.error("--release-type 要單獨跑，不能跟 --build、--submit-for-review、--withdraw 一起用")
     return a
 
 
@@ -325,6 +332,25 @@ def withdraw(asc, app_id):
     sys.exit(f"撤回後等了 5 分鐘，{VERSION} 還不能改。停，到後台看狀態。")
 
 
+def set_release_type(asc, vs, want, apply):
+    """只改 VERSION 的發布方式，改完重讀。已經上架或等著發布的不改"""
+    mine = [v for v in vs if v["attributes"]["versionString"] == VERSION]
+    if not mine or vstate(mine[0]) not in EDITABLE | {"WAITING_FOR_REVIEW", "IN_REVIEW"}:
+        sys.exit(f"{VERSION} 現在是 {vstate(mine[0]) if mine else '沒有這一版'}，不改發布方式。停。")
+    v = mine[0]
+    print(f"  發布方式：{v['attributes'].get('releaseType')} → {want}")
+    if not apply:
+        print("\n只讀模式，沒寫任何東西。")
+        return
+    if v["attributes"].get("releaseType") != want:
+        asc.call("PATCH", f"/v1/appStoreVersions/{v['id']}", {"data": {
+            "type": "appStoreVersions", "id": v["id"], "attributes": {"releaseType": want}}})
+    now = asc.call("GET", f"/v1/appStoreVersions/{v['id']}")["data"]
+    print(f"  重讀：{VERSION} 狀態 {vstate(now)}｜發布方式 {now['attributes'].get('releaseType')}")
+    if now["attributes"].get("releaseType") != want:
+        sys.exit("發布方式沒改成功")
+
+
 def main():
     args = parse_args()
     files = local_attachments()
@@ -346,6 +372,9 @@ def main():
     vs = ios_versions(asc, app["id"])
     for v in vs:
         print(f"  版本 {v['attributes']['versionString']}：{vstate(v)}")
+    if args.release_type:
+        set_release_type(asc, vs, RELEASE_TYPES[args.release_type], args.apply)
+        return
     if args.withdraw:
         withdraw(asc, app["id"])
         vs = ios_versions(asc, app["id"])
