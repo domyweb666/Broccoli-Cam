@@ -106,7 +106,7 @@ struct ExportView: View {
 
     private var backdrop: some View {
         ZStack {
-            FullVideo(isLandscape: model.ticket.isLandscape) {
+            FullVideo(isLandscape: model.ticket.isLandscape, fadesOut: true) {
                 ZStack {
                     ExportPoster(url: (canPlay ? model.output : nil) ?? model.ticket.original)
                     if hasPlayed {

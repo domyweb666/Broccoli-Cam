@@ -75,6 +75,7 @@ final class RegressionUITests: XCTestCase {
         shot(app, "regress-02-editor")
 
         // 2c. 改字：輸入框在鍵盤上面，復原只退掉這次打的字。
+        let rowTop: CGFloat = button(app, "復原").frame.minY
         button(app, "改字").tap()
         let box = app.textViews["這句字幕"].firstMatch
         expect(box, "改字的輸入框", timeout: 10)
@@ -82,6 +83,12 @@ final class RegressionUITests: XCTestCase {
         XCTAssertFalse(undoTyping.isEnabled, "還沒打字，復原應該按不下去")
         sleep(1)
         shot(app, "regress-02b-edit")
+        XCTAssertEqual(undoTyping.frame.minY, rowTop, accuracy: 1, "鍵盤出來，整頁被推上去了")
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            XCTAssertLessThanOrEqual(box.frame.maxY, keyboard.frame.minY, "輸入框被鍵盤蓋住")
+            XCTAssertLessThanOrEqual(button(app, "改好了").frame.maxY, keyboard.frame.minY, "勾被鍵盤蓋住")
+        }
         box.typeText("了")
         XCTAssertEqual(box.value as? String, "後來發現是我把時間切得太碎了", "字沒有打在最後面")
         let canUndo = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: undoTyping)
@@ -174,7 +181,11 @@ final class RegressionUITests: XCTestCase {
 
         // 6. 匯出 → 存到照片：要了字幕、都確認了，不會跳「還有 N 句字幕沒確認」，直接匯出。沒剪，長度照舊 1:44。
         button(app, "匯出").tap()
-        button(app, "存到照片").tap()
+        let save = button(app, "存到照片")
+        expect(save, "存到照片")
+        // 半頁還在往上滑就按，會按到停下來之後在那個位置的「檔案」。
+        sleep(1)
+        save.tap()
         XCTAssertFalse(text(app, "不加字幕匯出").waitForExistence(timeout: 3), "都確認了，不該問")
         expect(text(app, "1:44・已存到照片"), "1:44・已存到照片", timeout: 300)
         sleep(1)

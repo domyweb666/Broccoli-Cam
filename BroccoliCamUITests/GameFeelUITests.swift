@@ -72,6 +72,9 @@ final class GameFeelUITests: XCTestCase {
 
         // 復原：回到還沒整理。
         app.buttons["關閉"].firstMatch.tap()
+        XCTAssertTrue(text(app, "這支收工了").waitForNonExistence(timeout: slow(5)), "結算卡關不掉")
+        // 半頁滑走之前，後面那層暗的還會接到手指。
+        sleep(1)
         app.buttons["復原"].firstMatch.tap()
         expect(app.buttons["剪輯：還沒剪"].firstMatch, "復原後剪輯回到還沒剪", timeout: 20)
         XCTAssertFalse(textStarting(app, "已整理").exists, "復原之後還寫著已整理")

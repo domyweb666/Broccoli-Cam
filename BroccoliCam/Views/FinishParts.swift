@@ -10,6 +10,8 @@ import AVFoundation
 /// 左右才不會切掉字幕和標題。橫式完整顯示，上下留黑。放的時候要 `.ignoresSafeArea()`。
 struct FullVideo<Picture: View>: View {
     let isLandscape: Bool
+    /// 直式影片的下緣漸暗到全黑，跟底下那截接起來看不出邊。下面有面板蓋住的不用。
+    var fadesOut = false
     @ViewBuilder let picture: () -> Picture
 
     var body: some View {
@@ -18,9 +20,25 @@ struct FullVideo<Picture: View>: View {
             let height: CGFloat = isLandscape ? width * 9 / 16 : width * 16 / 9
             picture()
                 .frame(width: width, height: height)
+                .overlay(alignment: .bottom) {
+                    if fadesOut, !isLandscape {
+                        fade
+                    }
+                }
                 .offset(y: isLandscape ? max(0, geo.size.height * 0.38 - height / 2) : 0)
         }
         .background(Color.black)
+    }
+
+    private var fade: some View {
+        LinearGradient(stops: [
+            Gradient.Stop(color: .black.opacity(0), location: 0),
+            Gradient.Stop(color: .black.opacity(0.35), location: 0.4),
+            Gradient.Stop(color: .black.opacity(0.8), location: 0.75),
+            Gradient.Stop(color: .black, location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+            .frame(height: 240)
+            .allowsHitTesting(false)
     }
 }
 

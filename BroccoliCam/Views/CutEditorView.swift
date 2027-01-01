@@ -260,14 +260,12 @@ struct CutEditorView: View {
         }
     }
 
-    /// 直式影片照寬度放滿、留臉那一截；橫式整個放得下，放中間。
+    /// 直式影片照寬度放滿、貼齊上緣，頭和臉多半在上半部；橫式整個放得下，放中間。
     private func picture(width: CGFloat, height: CGFloat) -> some View {
         let isLandscape: Bool = model.project.isLandscape
         let full: CGFloat = isLandscape ? width * 9 / 16 : width * 16 / 9
-        let hidden: CGFloat = max(0, full - height)
         return CutPlayerSurface(player: model.player)
             .frame(width: width, height: full)
-            .offset(y: -hidden * 0.32)
             .frame(width: width, height: height, alignment: isLandscape ? .center : .top)
             .background(Color.black)
             .overlay { playerProblem }

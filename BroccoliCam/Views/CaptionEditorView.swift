@@ -328,19 +328,19 @@ struct CaptionEditorView: View {
     // MARK: - 一次看一句
 
     private var fullPage: some View {
-        ZStack {
-            fullVideo
-            VStack(spacing: 0) {
-                fullTopRow
-                banners
-                Spacer(minLength: 8)
-                if let edit {
-                    editArea(edit)
-                } else {
-                    oneArea
-                }
+        VStack(spacing: 0) {
+            fullTopRow
+            banners
+            Spacer(minLength: 8)
+            if let edit {
+                editArea(edit)
+            } else {
+                oneArea
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // 影片只當背景。跟上面那層並排的話，漸暗的高度比鍵盤上面剩的還高，整頁會被撐大，輸入框就掉到鍵盤後面。
+        .background { fullVideo }
     }
 
     private var fullVideo: some View {

@@ -122,18 +122,23 @@ final class FinishExportUITests: XCTestCase {
         // 聲音要算一下，算好才寫已優化。
         expect(button(app, "聲音：已優化"), "聲音：已優化", timeout: 120)
         sleep(2)
+        // 一鍵整理會順便打開自動推近（「我的風格」預設開），「畫面」也算做好了。
+        expect(textStarting(app, "畫面：推近"), "整理後畫面有推近")
         shot(app, "finish-02-tidied")
         button(app, "匯出").tap()
         expect(button(app, "原片存到「檔案」"), "加工過，存檔案那顆寫明是原片")
         sleep(1)
         shot(app, "export-00-sheet")
         button(app, "關閉").tap()
+        // 半頁滑走之前，後面那層暗的還會接到手指。
+        sleep(1)
 
         // 3. 復原
         button(app, "復原").tap()
         expect(button(app, tidyLabel), "復原後回到一鍵整理", timeout: 20)
         expect(button(app, "剪輯：還沒剪"), "復原後剪輯回到還沒剪", timeout: 10)
         expect(button(app, "聲音：原音"), "復原後聲音回到原音")
+        expect(button(app, "畫面：還沒加"), "復原後推近也關掉")
         shot(app, "finish-03-undone")
 
         // 4. 再整理一次，匯出
@@ -149,9 +154,10 @@ final class FinishExportUITests: XCTestCase {
         expect(text(app, "1:26・已存到照片"), "1:26・已存到照片", timeout: 240)
         expect(text(app, "原片已存到照片"), "原片前面存過了")
         for name in ["回去再改", "播放", "分享", "做封面", "再錄一支", "存到「檔案」"] {
-            let key = button(app, name)
-            expect(key, name)
-            XCTAssertTrue(key.isHittable, "按不到：\(name)")
+            // 被蓋住的完成頁上也有「再錄一支」，第一個找到的可能是那顆，要看同名的有沒有一顆按得到。
+            let keys = app.buttons.matching(NSPredicate(format: "label == %@", name))
+            expect(keys.firstMatch, name)
+            XCTAssertTrue(keys.allElementsBoundByIndex.contains { $0.isHittable }, "按不到：\(name)")
         }
         XCTAssertFalse(textContaining(app, "免費").exists, "存好頁不該提免費幾支")
         sleep(1)
