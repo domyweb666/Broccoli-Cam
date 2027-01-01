@@ -630,6 +630,8 @@ private struct HalfSheetModifier<Sheet: View>: ViewModifier {
                     .transition(.move(edge: .bottom))
                 }
             }
+            // 收起來那 0.25 秒就不擋了，馬上按後面的鍵才有反應。
+            .allowsHitTesting(isPresented)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: isPresented)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isPeeking)
         }
