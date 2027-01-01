@@ -7,18 +7,29 @@ struct CaptionTicket: Identifiable, Equatable {
     let id: UUID
 }
 
-/// 字幕校對頁。上面是影片（看到的就是會燒的樣子），下面是句子清單。當 fullScreenCover 的內容。
+/// 字幕校對頁，當 fullScreenCover 的內容。有要確認的句子就一次看一句：影片鋪滿、自動播那句，按「對」到下一句，
+/// 對完自己存好離開。沒有要確認的，或按了「看全部句子」，是上面影片、下面清單的那頁。
 struct CaptionEditorView: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var camera: CameraService
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var model: CaptionEditorModel
 
     private enum Panel {
         case none
         case style
         case shift
+    }
+
+    /// 正在改的那一句。
+    private struct Edit: Equatable {
+        let id: UUID
+        /// 是要拆開，不是改字。
+        let splits: Bool
+        /// 打開時的字。
+        let before: String
     }
 
     private enum Sheet: Identifiable {
@@ -53,7 +64,9 @@ struct CaptionEditorView: View {
     @State private var afterPaywall: AfterPaywall?
 
     @State private var panel: Panel = .none
-    @State private var keyboardUp = false
+    @State private var edit: Edit?
+    /// 全部句子是從「一次看一句」打開的，返回就回去那裡。
+    @State private var listFromOne = false
     @State private var sheet: Sheet?
     /// 給存檔視窗取了好認檔名的那一份，視窗關掉要收掉。
     @State private var exportPrepared: URL?
@@ -120,7 +133,10 @@ struct CaptionEditorView: View {
             .alert("字幕還沒存成功", isPresented: $askLeave) {
                 Button("再存一次") { leave() }
                 Button("不存離開", role: .destructive) { dismiss() }
-                Button("取消", role: .cancel) {}
+                Button("取消", role: .cancel) {
+                    // 已經沒有要對的句子，留在一次看一句那頁沒事可做。
+                    if model.page == .one, model.pending.isEmpty { model.open(.all) }
+                }
             } message: {
                 Text(model.saveError ?? "")
             }
@@ -148,12 +164,6 @@ struct CaptionEditorView: View {
             .onChange(of: model.shiftOffset) { _, offset in
                 // 別的動作把平移收尾了，面板也跟著收。
                 if offset == nil, panel == .shift { panel = .none }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                keyboardUp = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                keyboardUp = false
             }
     }
 
@@ -246,46 +256,15 @@ struct CaptionEditorView: View {
 
     // MARK: - 校對
 
+    @ViewBuilder
     private var editor: some View {
-        GeometryReader { geo in
-            VStack(spacing: 0) {
-                topBar
-                CaptionPlayerSurface(player: model.player)
-                    .frame(width: geo.size.width, height: videoHeight(in: geo.size))
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.togglePlay() }
-                    .accessibilityLabel(model.isPlaying ? "暫停" : "播放")
-                    .accessibilityAddTraits(.isButton)
-                    .overlay {
-                        // 樣式頁：字幕改由這一層畫，可以直接拖、雙指縮放。
-                        // 平常字幕由影片畫，手指開始拖才換成這一層；打字、平移時不給拖，免得碰到。
-                        if panel == .style || (panel == .none && !keyboardUp && !model.isPicking) {
-                            CaptionPlacementLayer(model: model, clock: model.clock, isQuiet: panel != .style,
-                                                  onAdjusting: { adjusting in
-                                                      if adjusting { model.pause() }
-                                                      model.hideCaptionsInVideo(adjusting || panel == .style)
-                                                  })
-                        }
-                    }
-                    .overlay { playerProblem }
-                CaptionTransport(model: model, clock: model.clock)
-                if let message = model.saveError {
-                    ScriptErrorBanner(message: message) {
-                        model.saveError = nil
-                    }
-                } else if !keyboardUp, let problem = model.recognitionProblem {
-                    // 打字時讓位給句子。
-                    ScriptErrorBanner(message: problem) {
-                        model.hideRecognitionProblem()
-                    }
-                }
-                if showsCounter {
-                    counterRow
-                }
-                middle
-                if !keyboardUp {
-                    bottom
-                }
+        Group {
+            if panel == .style {
+                stylePage
+            } else if edit != nil || model.page == .one {
+                fullPage
+            } else {
+                allPage
             }
         }
         .overlay(alignment: .center) {
@@ -293,19 +272,11 @@ struct CaptionEditorView: View {
         }
     }
 
-    /// 鍵盤出來時可用的高度變小，影片跟著縮，句子清單才有地方。
-    /// 樣式頁要在影片上拖字幕，影片放大一點，下面的按鈕和滑桿捲得到就好。
-    private func videoHeight(in size: CGSize) -> CGFloat {
-        // 影片載入好就照真的長寬比，沒載入好先照直橫式猜。
+    /// 影片的高除以寬。載入好就照真的，沒載入好先照直橫式猜。
+    private var pictureRatio: CGFloat {
         let canvas: CGSize = model.canvasSize
-        let ratio: CGFloat = canvas.width > 0 && canvas.height > 0
-            ? canvas.height / canvas.width
-            : (model.project.isLandscape ? 9.0 / 16.0 : 16.0 / 9.0)
-        let natural: CGFloat = size.width * ratio
-        // 還有黃句要看的時候影片小一點，句子和「確認」才露得出來。
-        let list: CGFloat = model.project.pendingCount > 0 ? 0.30 : 0.42
-        let share: CGFloat = keyboardUp ? 0.30 : (panel == .style ? 0.52 : list)
-        return max(80, min(natural, size.height * share))
+        guard canvas.width > 0, canvas.height > 0 else { return model.project.isLandscape ? 9.0 / 16.0 : 16.0 / 9.0 }
+        return canvas.height / canvas.width
     }
 
     @ViewBuilder
@@ -328,53 +299,383 @@ struct CaptionEditorView: View {
         }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 0) {
-            CaptionIconButton(icon: "xmark", label: "關閉", action: leave)
-            Spacer(minLength: 4)
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(model.project.pendingCount > 0 ? Color.yellow : Color.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Spacer(minLength: 4)
-            CaptionIconButton(icon: "arrow.uturn.backward", label: "復原") {
-                CaptionKeyboard.settle { model.undo() }
+    @ViewBuilder
+    private var banners: some View {
+        if let message = model.saveError {
+            ScriptErrorBanner(message: message) {
+                model.saveError = nil
             }
-            .disabled(!model.canUndo || panel == .shift || model.isPicking)
-            moreMenu
+        } else if edit == nil, let problem = model.recognitionProblem {
+            // 打字時讓位給句子。
+            ScriptErrorBanner(message: problem) {
+                model.hideRecognitionProblem()
+            }
         }
-        .padding(.horizontal, 8)
-        .frame(height: 52)
     }
 
-    private var title: String {
+    private var undoKey: some View {
+        IconKey(icon: "arrow.uturn.backward", label: "復原") { model.undo() }
+            .disabled(!canUndo)
+    }
+
+    /// 改字時只復原這次打的字，不會動到前面的句子。
+    private var canUndo: Bool {
+        guard model.canUndo else { return false }
+        if let edit { return model.selectedLine?.text != edit.before }
+        return panel != .shift && !model.isPicking
+    }
+
+    // MARK: - 一次看一句
+
+    private var fullPage: some View {
+        ZStack {
+            fullVideo
+            VStack(spacing: 0) {
+                fullTopRow
+                banners
+                Spacer(minLength: 8)
+                if let edit {
+                    editArea(edit)
+                } else {
+                    oneArea
+                }
+            }
+        }
+    }
+
+    private var fullVideo: some View {
+        ZStack {
+            // 橫的影片填滿會裁掉大半，整個放進來。
+            CaptionPlayerSurface(player: model.player, fills: pictureRatio > 1)
+                .contentShape(Rectangle())
+                .onTapGesture { model.togglePlay() }
+                .gesture(swipe)
+                .accessibilityElement()
+                .accessibilityLabel(model.isPlaying ? "暫停" : "播放")
+                .accessibilityAddTraits(.isButton)
+            VideoShade(top: 150, bottom: 424)
+            playerProblem
+        }
+        .ignoresSafeArea()
+    }
+
+    /// 左右滑：先跳過這句看下一句，或回上一句。
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 30)
+            .onEnded { value in
+                let across: CGFloat = value.translation.width
+                guard edit == nil, abs(across) > 60, abs(across) > abs(value.translation.height) * 1.5 else { return }
+                model.stepPending(forward: across < 0)
+            }
+    }
+
+    private var fullTopRow: some View {
+        VideoTopRow(backLabel: edit == nil ? Self.leaveLabel : "回上一步，改的字會留著", onBack: backFromFull) {
+            undoKey
+            if edit == nil {
+                IconKey(icon: "list.bullet", label: "看全部句子", name: "全部句子") {
+                    listFromOne = true
+                    model.open(.all)
+                }
+            }
+        }
+    }
+
+    private static let leaveLabel = "回上一頁，字幕會自己存好"
+
+    private func backFromFull() {
+        if edit == nil {
+            leave()
+        } else {
+            CaptionKeyboard.settle { edit = nil }
+        }
+    }
+
+    private var oneArea: some View {
+        let line: CaptionLine? = model.selectedLine
+        return VStack(spacing: 22) {
+            if let line {
+                CaptionBigLine(line: line, needsLook: model.needsLook(line))
+            }
+            VStack(spacing: 16) {
+                steps
+                if let line {
+                    oneKeys(line)
+                } else {
+                    Label("都對好了", systemImage: "checkmark")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Theme.good)
+                        .frame(maxWidth: .infinity, minHeight: 72)
+                }
+            }
+            .padding(.top, 18)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 18)
+            .background {
+                UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous)
+                    .fill(CutLook.panel)
+                    .ignoresSafeArea(edges: .bottom)
+            }
+        }
+    }
+
+    private var steps: some View {
+        let queue: [CaptionLine] = model.queue
+        let marks: [CaptionSteps.Step] = queue.map { line -> CaptionSteps.Step in
+            if line.id == model.selectedID { return .current }
+            return model.needsLook(line) ? .todo : .done
+        }
+        return CaptionSteps(steps: marks,
+                            onPick: { index in
+                                if queue.indices.contains(index) { model.select(queue[index].id) }
+                            },
+                            onStep: { model.stepPending(forward: $0) })
+            // 點的範圍 44 點高，版面上只占那條線的 5 點。
+            .padding(.vertical, -19.5)
+    }
+
+    @ViewBuilder
+    private func oneKeys(_ line: CaptionLine) -> some View {
+        if model.needsLook(line), let choice = line.choice {
+            VStack(spacing: 16) {
+                HStack(spacing: 10) {
+                    CaptionChoiceKey(words: choice.script, icon: "doc.text", source: "稿子") {
+                        take(line.text, for: line)
+                    }
+                    CaptionChoiceKey(words: choice.heard, icon: "ear", source: "聽到") {
+                        take(choice.heardText, for: line)
+                    }
+                }
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                HStack(spacing: 10) {
+                    CaptionBigKey(title: "再聽一次", icon: "arrow.counterclockwise", isSmall: true) { model.replay() }
+                    CaptionBigKey(title: "改字", icon: "pencil", isSmall: true) { startEdit(line, splits: false) }
+                }
+            }
+        } else {
+            HStack(spacing: 10) {
+                CaptionBigKey(icon: "arrow.counterclockwise", label: "再聽一次") { model.replay() }
+                    .frame(width: 72)
+                CaptionBigKey(title: "改字", icon: "pencil") { startEdit(line, splits: false) }
+                CaptionBigKey(title: "對", icon: "checkmark", isPrimary: true) { accept(line) }
+            }
+        }
+    }
+
+    /// 這句對了，到下一句。清單上的「對」也走這裡。
+    private func accept(_ line: CaptionLine) {
+        model.confirm(line.id)
+        closeIfDone()
+    }
+
+    private func take(_ text: String, for line: CaptionLine) {
+        model.choose(text, for: line.id)
+        closeIfDone()
+    }
+
+    /// 一次看一句都對完了：存好回完成頁。從字幕清單打開的還要燒錄，換到全部句子那頁。
+    private func closeIfDone() {
+        guard model.page == .one, model.pending.isEmpty else { return }
+        if fromFinish {
+            leave()
+        } else {
+            model.open(.all)
+        }
+    }
+
+    // MARK: - 改字、拆開
+
+    private func startEdit(_ line: CaptionLine, splits: Bool) {
+        model.pause()
+        edit = Edit(id: line.id, splits: splits, before: line.text)
+    }
+
+    private func editArea(_ edit: Edit) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if edit.splits {
+                Text("把游標點到要拆開的地方")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white)
+                    .padding(.leading, 4)
+            }
+            HStack(spacing: 10) {
+                CaptionTextBox(
+                    text: model.selectedLine?.text ?? "",
+                    startsInMiddle: edit.splits,
+                    onChange: { model.setText($0, of: edit.id) },
+                    onCursor: { model.moveCursor($0, in: edit.id) },
+                    onBegin: { model.beganTyping(edit.id) },
+                    onEnd: { model.endedTyping() },
+                    onReturn: finishEdit
+                )
+                .padding(.horizontal, 4)
+                .background(CutLook.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Theme.accent, lineWidth: 2)
+                }
+                Button(action: finishEdit) {
+                    IconKeyFace(icon: edit.splits ? "scissors" : "checkmark", isOn: true, size: 60)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(edit.splits ? "從這裡拆開" : "改好了")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 20)
+        .background(alignment: .bottom) {
+            LinearGradient(colors: [.clear, .black.opacity(0.95)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 260)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// 改好的字就是對的：算確認過。一次看一句時接著到下一句，清單上改的留在原地。
+    private func finishEdit() {
+        guard let doing = edit else { return }
+        CaptionKeyboard.settle {
+            guard edit == doing else { return }
+            if doing.splits {
+                // 拆不開就留著，讓人再點一次。
+                if model.split(doing.id) { edit = nil }
+                return
+            }
+            edit = nil
+            let isOne: Bool = model.page == .one
+            model.confirm(doing.id, goesOn: isOne)
+            if isOne { closeIfDone() }
+        }
+    }
+
+    // MARK: - 全部句子
+
+    private var allPage: some View {
+        GeometryReader { geo in
+            let island: CGFloat = geo.safeAreaInsets.top
+            let whole: CGFloat = geo.size.height + island + geo.safeAreaInsets.bottom
+            VStack(spacing: 0) {
+                videoArea(size: CGSize(width: geo.size.width, height: max(260, whole * 0.41)), island: island)
+                banners
+                lineArea
+                bottom
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+    }
+
+    private func videoArea(size: CGSize, island: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            videoWindow(size)
+            VideoShade(top: 130, bottom: 114)
+            playerProblem
+            VStack(spacing: 0) {
+                allTopRow
+                Spacer(minLength: 0)
+                CaptionPlayerBar(model: model, clock: model.clock)
+                    .padding(.bottom, 8)
+            }
+            .padding(.top, island)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        // 影片比這塊高，看不到的地方不可以接到手指。
+        .contentShape(Rectangle())
+    }
+
+    /// 影片照寬度填滿，只露出字幕那一截。字幕照真的位置畫，手指可以直接拖、雙指縮放。
+    private func videoWindow(_ size: CGSize) -> some View {
+        let full: CGFloat = size.width * pictureRatio
+        let top: CGFloat = windowTop(full: full, visible: size.height)
+        return ZStack {
+            CaptionPlayerSurface(player: model.player)
+                .contentShape(Rectangle())
+                .onTapGesture { model.togglePlay() }
+                .accessibilityHidden(true)
+            // 字幕平常由影片畫，手指開始拖才換成這一層；平移、連選時不給拖，免得碰到。
+            if panel == .none && !model.isPicking {
+                CaptionPlacementLayer(model: model, clock: model.clock, isQuiet: true,
+                                      onAdjusting: { adjusting in
+                                          if adjusting { model.pause() }
+                                          model.hideCaptionsInVideo(adjusting)
+                                      })
+            }
+        }
+        .frame(width: size.width, height: full)
+        .offset(y: top)
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: top)
+    }
+
+    /// 影片往上推多少，字幕才會在播放列上面一點。沒拖過的位置是大概的高度。
+    private func windowTop(full: CGFloat, visible: CGFloat) -> CGFloat {
+        guard full > visible else { return (visible - full) / 2 }
+        let style: CaptionStyle = model.project.style
+        let middle: CGFloat
+        if let spot = style.spot {
+            middle = CGFloat(spot.y)
+        } else {
+            switch style.position {
+            case .top: middle = 0.17
+            case .middle: middle = 0.5
+            case .bottom: middle = 0.62
+            }
+        }
+        return min(0, max(visible - full, visible * 0.72 - middle * full))
+    }
+
+    private var allTopRow: some View {
+        VideoTopRow(backLabel: backsToStep ? "回上一步" : Self.leaveLabel, onBack: backFromAll) {
+            // 沒有東西可以復原時不占位子。
+            if model.canUndo {
+                undoKey
+            }
+            // 不用 textformat：中文系統會把它畫成「格式」兩個字。
+            IconKey(icon: "paintpalette", label: "樣式") { panel = .style }
+                .disabled(panel == .shift || model.isPicking)
+            moreMenu
+        }
+    }
+
+    /// 返回是不是還留在校對裡。
+    private var backsToStep: Bool {
+        panel == .shift || model.isPicking || (listFromOne && !model.pending.isEmpty)
+    }
+
+    private func backFromAll() {
+        if panel == .shift {
+            model.endShift()
+            panel = .none
+        } else if model.isPicking {
+            model.cancelPicking()
+        } else if listFromOne, !model.pending.isEmpty {
+            model.open(.one)
+        } else {
+            leave()
+        }
+    }
+
+    private var menuTitle: String {
         let count = model.project.pendingCount
-        if count > 0 { return "還有 \(count) 句要確認" }
-        return model.project.lines.isEmpty ? "沒有字幕" : "都確認了"
+        return count > 0 ? "還有 \(count) 句要確認" : "\(model.shownCount) 句字幕"
     }
 
     private var moreMenu: some View {
         Menu {
-            Section {
-                Button("全部確認", systemImage: "checkmark.circle") {
-                    CaptionKeyboard.settle { model.confirmAll() }
-                }
-                .disabled(model.project.pendingCount == 0)
+            Section(menuTitle) {
+                Button("全部確認", systemImage: "checkmark.circle") { model.confirmAll() }
+                    .disabled(model.project.pendingCount == 0)
                 Button("全部取代", systemImage: "character.cursor.ibeam") {
                     findText = ""
                     replaceText = ""
                     model.pause()
-                    CaptionKeyboard.settle { askReplace = true }
+                    askReplace = true
                 }
                 Button("整支平移", systemImage: "arrow.left.and.right") {
-                    hideKeyboard()
-                    // 收鍵盤時最後的字會在這一輪送進來，等它進來再記下平移的起點。
-                    DispatchQueue.main.async {
-                        model.beginShift()
-                        panel = .shift
-                    }
+                    model.beginShift()
+                    panel = .shift
                 }
+                // 在影片上就能直接拖，這裡是給不知道的人：樣式頁有寫怎麼做。
+                Button("移動字幕、改大小", systemImage: "hand.draw") { panel = .style }
             }
             Section {
                 Button("看 SRT", systemImage: "doc.text", action: showSRT)
@@ -394,45 +695,20 @@ struct CaptionEditorView: View {
             }
             Section {
                 Button("重新對字幕", systemImage: "waveform") {
-                    hideKeyboard()
                     model.pause()
                     askRecognize = true
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.title3)
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
+            IconKeyFace(icon: "ellipsis")
         }
         .accessibilityLabel("更多")
         .disabled(panel == .shift || model.isPicking)
     }
 
     @ViewBuilder
-    private var middle: some View {
-        if panel == .style {
-            ScrollView {
-                VStack(spacing: 4) {
-                    Text("在影片上拖字幕可以換位置，兩指撐開、捏小可以改大小。")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    CaptionStylePicker(style: styleBinding)
-                        .padding(.top, 8)
-                    // 新的字幕專案用設定裡的預設樣式；想沿用這次調好的，按這裡存成預設。
-                    CaptionTextButton(title: "以後的新字幕都用這個樣式") {
-                        settings.captionStyle = model.project.style
-                        model.show("新的字幕專案會用這個樣式")
-                    }
-                    .disabled(settings.captionStyle == model.project.style)
-                    .opacity(settings.captionStyle == model.project.style ? 0.4 : 1)
-                }
-                .padding(16)
-            }
-            .frame(maxHeight: .infinity)
-        } else if model.project.lines.isEmpty {
+    private var lineArea: some View {
+        if model.project.lines.isEmpty {
             VStack(spacing: 16) {
                 Text("沒有聽到可以做字幕的話")
                     .font(.headline)
@@ -441,30 +717,58 @@ struct CaptionEditorView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            CaptionLineList(model: model, isLocked: panel == .shift,
+                            onEdit: { startEdit($0, splits: false) },
+                            onSplit: { startEdit($0, splits: true) },
+                            onConfirm: accept)
+        }
+    }
+
+    // MARK: - 樣式
+
+    /// 影片整個放進來，字幕可以直接拖、雙指縮放。
+    private var stylePage: some View {
+        GeometryReader { geo in
             VStack(spacing: 0) {
-                if model.project.pendingCount > 0, !keyboardUp {
-                    // 「確認」是什麼意思（多米 12 月回報）：講清楚黃句是什麼、要做什麼。
-                    Text("黃色是沒聽清楚的句子：點一下聽聽看，字對了按確認，不對直接改字。")
-                        .font(.footnote)
-                        .foregroundStyle(.yellow.opacity(0.9))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                }
-                if !keyboardUp {
-                    if model.project.pendingCount == 0, model.shownCount > 0 {
-                        Text("字幕的位置可以直接在影片上拖，兩指撐開、捏小可以改大小。")
-                            .font(.footnote)
-                            .foregroundStyle(CutLook.text72)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
+                VideoTopRow(backLabel: "回上一步", onBack: { panel = .none }) { undoKey }
+                CaptionPlayerSurface(player: model.player)
+                    .accessibilityHidden(true)
+                    .overlay {
+                        CaptionPlacementLayer(model: model, clock: model.clock)
                     }
-                    CaptionListHeader(model: model)
+                    .overlay { playerProblem }
+                    .frame(width: geo.size.width,
+                           height: max(80, min(geo.size.width * pictureRatio, geo.size.height * 0.46)))
+                CaptionPlayerBar(model: model, clock: model.clock)
+                banners
+                styleControls
+                bar {
+                    CaptionWideButton(title: "完成", prominent: true) { panel = .none }
                 }
-                CaptionLineList(model: model, keyboardUp: keyboardUp, isLocked: panel == .shift)
             }
         }
+    }
+
+    private var styleControls: some View {
+        ScrollView {
+            VStack(spacing: 4) {
+                Text("在影片上拖字幕可以換位置，兩指撐開、捏小可以改大小。")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CaptionStylePicker(style: styleBinding)
+                    .padding(.top, 8)
+                // 新的字幕專案用設定裡的預設樣式；想沿用這次調好的，按這裡存成預設。
+                CaptionTextButton(title: "以後的新字幕都用這個樣式") {
+                    settings.captionStyle = model.project.style
+                    model.show("新的字幕專案會用這個樣式")
+                }
+                .disabled(settings.captionStyle == model.project.style)
+                .opacity(settings.captionStyle == model.project.style ? 0.4 : 1)
+            }
+            .padding(16)
+        }
+        .frame(maxHeight: .infinity)
     }
 
     private var styleBinding: Binding<CaptionStyle> {
@@ -476,84 +780,51 @@ struct CaptionEditorView: View {
 
     // MARK: - 下面一排
 
+    /// 從完成頁來的平常不放：不燒錄，按返回回完成頁，在那裡匯出時才一次做進去。
     @ViewBuilder
     private var bottom: some View {
+        if panel == .shift {
+            bar { shiftBar }
+        } else if model.isPicking {
+            bar { pickBar }
+        } else if !fromFinish {
+            bar { burnBar }
+        } else if showsOutput {
+            bar { outputRows }
+        }
+    }
+
+    private func bar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 8) {
-            switch panel {
-            case .none:
-                burnBar
-            case .style:
-                CaptionWideButton(title: "完成", prominent: true) { panel = .none }
-            case .shift:
-                shiftBar
-            }
+            content()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Color(white: 0.08).ignoresSafeArea(edges: .bottom))
+        .background(CutLook.editorBar.ignoresSafeArea(edges: .bottom))
     }
 
     @ViewBuilder
     private var burnBar: some View {
-        if model.isPicking {
-            pickBar
-        } else {
-            VStack(spacing: 8) {
-                if showsOutput {
-                    outputRows
-                }
-                if fromFinish {
-                    finishRow
-                } else if model.has4K, !isBurnedClean, model.project.canBurn {
-                    HStack(spacing: 10) {
-                        ForEach(CaptionResolution.allCases) { resolution in
-                            CaptionChip(title: resolution.label, selected: model.resolution == resolution) {
-                                model.resolution = resolution
-                            }
-                        }
+        if showsOutput {
+            outputRows
+        }
+        if model.has4K, !isBurnedClean, model.project.canBurn {
+            HStack(spacing: 10) {
+                ForEach(CaptionResolution.allCases) { resolution in
+                    CaptionChip(title: resolution.label, selected: model.resolution == resolution) {
+                        model.resolution = resolution
                     }
-                }
-                if !fromFinish {
-                HStack(spacing: 10) {
-                    // 不用 textformat：中文系統會把它畫成「格式」兩個字，變成「格式 樣式」。
-                    CaptionWideButton(title: "樣式", icon: "paintpalette", prominent: false) {
-                        hideKeyboard()
-                        panel = .style
-                    }
-                    .frame(maxWidth: isBurnedClean ? 96 : 120)
-                    burnButtons
-                }
-                }
-                if !fromFinish, model.project.isBurnStale, model.project.canBurn {
-                    Text("照片裡的舊字幕版不會自動刪掉")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .frame(maxWidth: .infinity)
                 }
             }
         }
-    }
-
-    /// 從完成頁來的底列：樣式、還差幾句或「校對好了，回去匯出」。不燒錄，回完成頁按「匯出到照片」才一次做進去。
-    private var finishRow: some View {
-        let count = model.project.pendingCount
-        return HStack(spacing: 10) {
-            CaptionWideButton(title: "樣式", icon: "paintpalette", prominent: false) {
-                hideKeyboard()
-                panel = .style
-            }
-            .frame(maxWidth: 120)
-            if count > 0 {
-                CaptionWideButton(title: "還差 \(count) 句", trailingIcon: "chevron.down", prominent: false) {
-                    hideKeyboard()
-                    DispatchQueue.main.async {
-                        model.stepPending(forward: true)
-                    }
-                }
-                .accessibilityLabel("還差 \(count) 句，跳到下一句要確認的")
-            } else {
-                CaptionWideButton(title: "校對好了，回去匯出", icon: "checkmark", prominent: true, action: leave)
-            }
+        HStack(spacing: 10) {
+            burnButtons
+        }
+        if model.project.isBurnStale, model.project.canBurn {
+            Text("照片裡的舊字幕版不會自動刪掉")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.72))
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -606,51 +877,6 @@ struct CaptionEditorView: View {
                 }
             }
         }
-    }
-
-    // MARK: - 計數列（30-prototype-spec E1：標題寫還有幾句，這列寫第幾句／共幾句）
-
-    private var showsCounter: Bool {
-        panel == .none && !keyboardUp && model.project.pendingCount > 0
-    }
-
-    private var counterText: String {
-        let total = model.project.pendingCount
-        guard let position = model.pendingPosition else { return "－／\(total)" }
-        return "\(position)／\(total)"
-    }
-
-    private var counterRow: some View {
-        let total = model.project.pendingCount
-        let position = model.pendingPosition
-        return HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Text("要確認的句子")
-                    .foregroundStyle(.white.opacity(0.85))
-                Text(counterText)
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-                    .foregroundStyle(.yellow)
-            }
-            .font(.subheadline)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(position.map { "要確認的句子，第 \($0) 句，共 \(total) 句" }
-                                ?? "要確認的句子，共 \(total) 句")
-            Spacer(minLength: 4)
-            CaptionIconButton(icon: "chevron.up", label: "上一句要確認的") {
-                CaptionKeyboard.settle { model.stepPending(forward: false) }
-            }
-            CaptionIconButton(icon: "chevron.down", label: "下一句要確認的") {
-                CaptionKeyboard.settle { model.stepPending(forward: true) }
-            }
-        }
-        .disabled(model.isPicking || panel == .shift)
-        .padding(.leading, 16)
-        .padding(.trailing, 4)
-        .frame(height: 48)
-        .background(Color(white: 0.11))
     }
 
     // MARK: - 輸出狀態列（30-prototype-spec E2，和完成頁同一份）
@@ -922,17 +1148,21 @@ struct CaptionIconButton: View {
 /// 只有畫面，沒有系統的播放控制，不會蓋住字幕。
 private struct CaptionPlayerSurface: UIViewRepresentable {
     let player: AVPlayer
+    /// 填滿、裁掉多的；不然就整個放進來。
+    var fills = false
 
     func makeUIView(context: Context) -> CaptionPlayerUIView {
         let view = CaptionPlayerUIView()
         view.backgroundColor = .black
-        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.videoGravity = fills ? .resizeAspectFill : .resizeAspect
         view.playerLayer.player = player
         return view
     }
 
     func updateUIView(_ view: CaptionPlayerUIView, context: Context) {
         if view.playerLayer.player !== player { view.playerLayer.player = player }
+        let gravity: AVLayerVideoGravity = fills ? .resizeAspectFill : .resizeAspect
+        if view.playerLayer.videoGravity != gravity { view.playerLayer.videoGravity = gravity }
     }
 
     static func dismantleUIView(_ view: CaptionPlayerUIView, coordinator: ()) {
@@ -949,38 +1179,16 @@ private final class CaptionPlayerUIView: UIView {
     }
 }
 
-/// 播放鍵、進度條、時間。只有這一條跟著時間重畫。
-private struct CaptionTransport: View {
+/// 只有這一條跟著時間重畫。
+private struct CaptionPlayerBar: View {
     @ObservedObject var model: CaptionEditorModel
     @ObservedObject var clock: CaptionClock
 
-    private var duration: Double { max(0.1, model.playLength) }
-
     var body: some View {
-        HStack(spacing: 6) {
-            CaptionIconButton(icon: model.isPlaying ? "pause.fill" : "play.fill",
-                              label: model.isPlaying ? "暫停" : "播放") {
-                model.togglePlay()
-            }
-            Slider(value: position, in: 0...duration) { editing in
-                if editing { model.pause() }
-            }
-            .accessibilityLabel("播放位置")
-            Text(CaptionTime.text(clock.time))
-                .font(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.8))
-                .frame(minWidth: 56, alignment: .trailing)
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 48)
-    }
-
-    private var position: Binding<Double> {
-        Binding<Double>(
-            get: { min(max(0, clock.time), duration) },
-            set: { model.scrub(to: $0) }
-        )
+        PlayerBar(time: clock.time, length: model.playLength, isPlaying: model.isPlaying,
+                  onPlay: { model.togglePlay() },
+                  onScrub: { model.scrub(to: $0) },
+                  onScrubBegan: { model.pause() })
     }
 }
 
@@ -995,85 +1203,56 @@ enum CaptionTime {
 
 // MARK: - 句子清單
 
-/// 清單上方一列：左邊「N 句字幕」，右邊「顯示不燒的 N 句」開關。沒有不燒的句子時不放開關。
-private struct CaptionListHeader: View {
-    @ObservedObject var model: CaptionEditorModel
-
-    var body: some View {
-        let hidden: Int = model.hiddenCount
-        HStack(spacing: 8) {
-            Text("\(model.shownCount) 句字幕")
-                .font(.subheadline)
-                .foregroundStyle(CutLook.text72)
-                .monospacedDigit()
-            Spacer(minLength: 8)
-            if hidden > 0 {
-                Toggle(isOn: $model.showsHidden) {
-                    Text("看不會出現的 \(hidden) 句")
-                        .font(.subheadline)
-                        .foregroundStyle(CutLook.text72)
-                        .monospacedDigit()
-                }
-                .toggleStyle(.switch)
-                .tint(Theme.switchOn)
-                .fixedSize()
-            }
-        }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 44)
-    }
-}
-
-/// 要確認的排最前面，其餘照時間。
+/// 照時間排，要確認的是黃字。
 private struct CaptionLineList: View {
     @ObservedObject var model: CaptionEditorModel
-    let keyboardUp: Bool
     /// 整支平移中：點一句照樣跳過去聽，但不能改。
     let isLocked: Bool
+    let onEdit: (CaptionLine) -> Void
+    let onSplit: (CaptionLine) -> Void
+    let onConfirm: (CaptionLine) -> Void
     /// 連選拖曳用的各句位置。不是發佈的，捲動時一直在變也不會讓清單重畫。
     @State private var drag = CaptionPickDrag()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollViewReader { proxy in
             list
+                .onAppear {
+                    // 清單排好了才捲得過去。
+                    DispatchQueue.main.async {
+                        if let selected = model.selectedID { proxy.scrollTo(selected, anchor: .center) }
+                    }
+                }
                 .onChange(of: model.selectedID) { _, _ in
                     scrollToSelected(proxy)
                 }
                 .onChange(of: model.focusTick) { _, _ in
-                    // 上下鍵跳到同一句（只剩一句黃的）也捲回去。
+                    // 「還差 N 句」跳到同一句（只剩一句黃的）也捲回去。
                     scrollToSelected(proxy)
-                }
-                .onChange(of: keyboardUp) { _, up in
-                    guard up else { return }
-                    // 等鍵盤把版面推上來，正在改的那句才不會被蓋住。
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        scrollToSelected(proxy)
-                    }
                 }
         }
     }
 
     private func scrollToSelected(_ proxy: ScrollViewProxy) {
         guard let selected = model.selectedID else { return }
-        withAnimation(.easeOut(duration: 0.2)) {
-            proxy.scrollTo(selected, anchor: .top)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            proxy.scrollTo(selected, anchor: .center)
         }
     }
 
     private var list: some View {
         let gone: Set<UUID> = model.cutIDs
         return List {
-            // 打開時黃的在前；確認了停在原位，下次打開才重排（研究 21 改善 9）。
-            ForEach(model.front) { line in
-                row(line, gone: gone)
+            if model.hiddenCount > 0 {
+                hiddenSwitch
             }
-            ForEach(model.rest) { line in
+            ForEach(model.listed) { line in
                 row(line, gone: gone)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.interactively)
         .frame(maxHeight: .infinity)
         // 長按黃的一句、不放直接滑：滑過的黃句都選起來。
         .background { LongPressDrag(onBegan: pressBegan, onMoved: dragMoved, onEnded: pressEnded) }
@@ -1093,14 +1272,7 @@ private struct CaptionLineList: View {
               model.pending.contains(where: { $0.id == id }) else { return }
         drag.pressing = id
         drag.hover = nil
-        CaptionKeyboard.settle {
-            // 等鍵盤的這一輪手指可能已經放開：放開了就只選這一句，不算在拖。
-            if drag.pressing == id {
-                model.beginDragPick(id)
-            } else {
-                model.startPicking(id)
-            }
-        }
+        model.beginDragPick(id)
     }
 
     private func dragMoved(to place: CGPoint) {
@@ -1116,6 +1288,20 @@ private struct CaptionLineList: View {
         model.endDragPick()
     }
 
+    private var hiddenSwitch: some View {
+        Toggle(isOn: $model.showsHidden) {
+            Text("看不會出現的 \(model.hiddenCount) 句")
+                .font(.subheadline)
+                .foregroundStyle(CutLook.text72)
+                .monospacedDigit()
+        }
+        .toggleStyle(.switch)
+        .tint(Theme.switchOn)
+        .listRowInsets(EdgeInsets(top: 2, leading: 26, bottom: 2, trailing: 26))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
     private func row(_ line: CaptionLine, gone: Set<UUID>) -> some View {
         CaptionLineRow(
             line: line,
@@ -1129,16 +1315,18 @@ private struct CaptionLineList: View {
             isLocked: isLocked,
             isPicking: model.isPicking,
             isPicked: model.picked.contains(line.id),
-            showsDone: line.isConfirmed && line.status.needsReview && model.frontIDs.contains(line.id),
             emphasizes: model.project.style.emphasize,
             // 只有展開的那句要知道放大哪個詞，其他句不用每次重算。
             emphasis: model.selectedID == line.id ? model.emphasisWord(of: line.id) : nil,
             drag: drag,
-            model: model
+            model: model,
+            onEdit: { onEdit(line) },
+            onSplit: { onSplit(line) },
+            onConfirm: { onConfirm(line) }
         )
-        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+        .listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10))
         .listRowBackground(Color.clear)
-        .listRowSeparatorTint(.white.opacity(0.12))
+        .listRowSeparator(.hidden)
     }
 }
 
@@ -1220,8 +1408,6 @@ private struct CaptionLineRow: View {
     /// 連選中：句子都收起來，點一句是接著選。
     let isPicking: Bool
     let isPicked: Bool
-    /// 這次打開後確認的：停在原位，右邊畫綠勾。
-    let showsDone: Bool
     /// 字幕樣式開著重點字放大。
     let emphasizes: Bool
     /// 這句現在放大的詞（自動挑的或自己選的）。沒有是 nil。
@@ -1230,41 +1416,44 @@ private struct CaptionLineRow: View {
     let drag: CaptionPickDrag
     /// 只拿來叫動作，不跟著它重畫。
     let model: CaptionEditorModel
+    let onEdit: () -> Void
+    let onSplit: () -> Void
+    let onConfirm: () -> Void
 
     private var isExpanded: Bool { isSelected && !isLocked && !isPicking }
     /// 還要人看過。整句剪掉的不用。
     private var needsLook: Bool { line.blocksBurning && !isCut }
+    private var isGone: Bool { line.isHidden || isCut }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(markColor)
-                .frame(width: 4)
-            VStack(alignment: .leading, spacing: 8) {
-                meta
-                doubtNote
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                words
                 if isExpanded {
-                    expanded
-                } else {
-                    collapsedText
+                    editKey
+                } else if !needsLook && !isGone {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Theme.good)
+                        .accessibilityHidden(true)
                 }
             }
-            if !isExpanded && !isLocked && !isPicking && needsLook {
-                confirmButton
-            } else if !isExpanded && showsDone {
-                doneMark
+            .padding(.leading, isExpanded ? 4 : 0)
+            if isExpanded {
+                expanded
             }
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 6)
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.top, isExpanded ? 6 : 0)
+        .padding(.bottom, isExpanded ? 12 : 0)
+        .padding(.horizontal, isExpanded ? 12 : 16)
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .background { CaptionRowFrameReader(id: line.id, drag: drag) }
         .accessibilityAction(named: "從這句開始連選") { startPicking() }
     }
 
     private var rowBackground: Color {
         if isPicked { return Theme.accent.opacity(0.16) }
-        return isSelected && !isPicking ? Color.white.opacity(0.07) : Color.clear
+        return isExpanded ? CutLook.key : Color.clear
     }
 
     /// 點句子：平常是選這句、跳過去播；連選中是接著選。
@@ -1281,56 +1470,52 @@ private struct CaptionLineRow: View {
     /// 長按黃的那句開始連選，只能往上下相鄰的黃句延伸（帳本 #11：連選算確認過）。
     private func startPicking() {
         guard !isLocked, !isPicking, needsLook else { return }
-        CaptionKeyboard.settle { model.startPicking(line.id) }
+        model.startPicking(line.id)
     }
 
-    private var doneMark: some View {
-        Image(systemName: "checkmark.circle.fill")
-            .font(.title2)
-            .foregroundStyle(Theme.good)
-            .frame(width: 48, height: 52)
-            .accessibilityLabel("已確認")
-    }
-
-    private var markColor: Color {
-        if needsLook { return .yellow }
-        return isPlaying ? Theme.accent : Color.white.opacity(0.18)
-    }
-
-    private var meta: some View {
-        HStack(spacing: 8) {
-            if !isCut {
-                Text("\(CaptionTime.text(start)) – \(CaptionTime.text(end))")
-                    .monospacedDigit()
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(line.text.isEmpty ? " " : line.text)
+                .font(.title3.weight(weight))
+                .foregroundStyle(ink)
+                .strikethrough(isGone)
+                .accessibilityValue(spokenState)
+                .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
+            if let note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(needsLook ? CutLook.warn : CutLook.text60)
             }
-            if line.isHidden {
-                Text(line.status == .missing ? "沒講到，不會出現在影片上" : "隱藏了，不會出現在影片上")
-            } else if isCut {
-                Text("剪掉了，不會出現在影片上")
-            }
-            if needsLook {
-                Text(statusText)
-                    .foregroundStyle(.yellow)
-            }
-            Spacer(minLength: 0)
         }
-        .font(.caption)
-        .foregroundStyle(.white.opacity(0.6))
+        .frame(maxWidth: .infinity, minHeight: isExpanded ? 52 : 60, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture(perform: tapped)
     }
 
-    /// 數字或關鍵的字不一樣，寫出兩邊各是什麼。
-    @ViewBuilder
-    private var doubtNote: some View {
-        if needsLook, let note = line.doubtNote {
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.yellow)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: tapped)
+    private var weight: Font.Weight {
+        if isExpanded { return .bold }
+        return isPlaying ? .semibold : .medium
+    }
+
+    private var ink: Color {
+        if isGone { return Color.white.opacity(0.4) }
+        if needsLook { return CutLook.warn }
+        return isExpanded ? Theme.accent : Color.white
+    }
+
+    private var spokenState: String {
+        if isGone { return "" }
+        return needsLook ? "要確認" : "已確認"
+    }
+
+    /// 為什麼不會出現；點開的黃句寫為什麼要看，數字或關鍵的字不一樣就寫兩邊各是什麼。
+    private var note: String? {
+        if line.isHidden {
+            return line.status == .missing ? "沒講到，不會出現在影片上" : "隱藏了，不會出現在影片上"
         }
+        if isCut { return "剪掉了，不會出現在影片上" }
+        guard needsLook, isExpanded else { return nil }
+        return [statusText, line.doubtNote ?? ""].filter { !$0.isEmpty }.joined(separator: "・")
     }
 
     private var statusText: String {
@@ -1344,59 +1529,44 @@ private struct CaptionLineRow: View {
         }
     }
 
-    private var collapsedText: some View {
-        Text(line.text.isEmpty ? " " : line.text)
-            .font(.body.weight(isPlaying ? .semibold : .regular))
-            .foregroundStyle(.white.opacity(line.isHidden || isCut ? 0.4 : 1))
-            .strikethrough(line.isHidden || isCut)
-            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: tapped)
-            .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var confirmButton: some View {
-        Button {
-            CaptionKeyboard.settle { model.confirm(line.id) }
-        } label: {
-            Image(systemName: "checkmark.circle")
-                .font(.title2)
-                .foregroundStyle(.yellow)
-                .frame(width: 48, height: 52)
+    private var editKey: some View {
+        Button(action: onEdit) {
+            PartIconView("pencil", size: 24)
+                .foregroundStyle(.white)
+                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("確認")
+        .accessibilityLabel("改字")
     }
 
     // MARK: 展開
 
     @ViewBuilder
     private var expanded: some View {
-        CaptionTextBox(
-            text: line.text,
-            onChange: { model.setText($0, of: line.id) },
-            onCursor: { model.moveCursor($0, in: line.id) },
-            onBegin: { model.beganTyping(line.id) },
-            onEnd: { model.endedTyping() }
-        )
         if needsLook, line.status == .uncertain,
-           let scriptText = line.scriptText, let heardText = line.heardText {
+           let scriptText = line.scriptText, let heardText = line.heardText, scriptText != heardText {
             choice("用稿子的", scriptText)
             choice("用聽到的", heardText)
         }
-        tools
+        TileRow {
+            TileKey("拆開", icon: "arrow.left.and.line.vertical.and.arrow.right", height: 76, action: onSplit)
+            TileKey("併下句", icon: "arrow.down.to.line", height: 76) { model.mergeNext(line.id) }
+                .disabled(!canMerge)
+            TileKey(line.isHidden ? "顯示" : "隱藏", icon: line.isHidden ? "eye" : "eye.slash", height: 76) {
+                model.toggleHidden(line.id)
+            }
+        }
+        timeRow
         emphasisPicker
         if needsLook {
-            CaptionWideButton(title: "確認", icon: "checkmark", prominent: true) {
-                CaptionKeyboard.settle { model.confirm(line.id) }
-            }
+            WideKey("對", icon: "checkmark", height: 52, action: onConfirm)
         }
     }
 
     private func choice(_ title: String, _ text: String) -> some View {
         Button {
-            CaptionKeyboard.settle { model.choose(text, for: line.id) }
+            model.choose(text, for: line.id)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -1410,28 +1580,45 @@ private struct CaptionLineRow: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(CutLook.sheetKey, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private var tools: some View {
-        HStack(spacing: 4) {
-            tool("scissors", "拆開") {
-                CaptionKeyboard.settle { model.split(line.id) }
+    private var timeRow: some View {
+        HStack(spacing: 0) {
+            nudgeKey("minus", "早 0.1 秒出現", by: -0.1)
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                Image(systemName: "clock")
+                if !isCut {
+                    Text(CaptionTime.text(start))
+                        .monospacedDigit()
+                }
             }
-            tool("arrow.down.to.line", "併下句") {
-                CaptionKeyboard.settle { model.mergeNext(line.id) }
-            }
-            .disabled(!canMerge)
-            .opacity(canMerge ? 1 : 0.35)
-            tool(line.isHidden ? "eye" : "eye.slash", line.isHidden ? "顯示" : "隱藏") {
-                CaptionKeyboard.settle { model.toggleHidden(line.id) }
-            }
-            tool("minus.circle", "早 0.1") { model.nudge(line.id, by: -0.1) }
-            tool("plus.circle", "晚 0.1") { model.nudge(line.id, by: 0.1) }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(.white)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isCut ? "剪掉了" : "從 \(CaptionTime.text(start)) 到 \(CaptionTime.text(end))")
+            Spacer(minLength: 4)
+            nudgeKey("plus", "晚 0.1 秒出現", by: 0.1)
         }
+        .frame(minHeight: 48)
+        .background(CutLook.sheetKey, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func nudgeKey(_ icon: String, _ label: String, by delta: Double) -> some View {
+        Button {
+            model.nudge(line.id, by: delta)
+        } label: {
+            PartIconView(.symbol(icon), size: 24)
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     /// 重點字放大：這句放大哪個詞，或不放大。自己選過的存在句子裡（CaptionLine.emphasis）。
@@ -1447,12 +1634,12 @@ private struct CaptionLineRow: View {
                     Spacer(minLength: 4)
                     if line.emphasis != nil {
                         Button {
-                            CaptionKeyboard.settle { model.setEmphasis(nil, of: line.id) }
+                            model.setEmphasis(nil, of: line.id)
                         } label: {
                             Text("改回自動")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Theme.accent)
-                                .frame(minHeight: 32)
+                                .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -1476,157 +1663,19 @@ private struct CaptionLineRow: View {
 
     private func emphasisChip(_ title: String, selected: Bool, label: String,
                               action: @escaping () -> Void) -> some View {
-        Button {
-            CaptionKeyboard.settle(action)
-        } label: {
+        Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(selected ? Color.black : Color.white)
                 .lineLimit(1)
                 .padding(.horizontal, 12)
-                .frame(minHeight: 40)
-                .background(selected ? Theme.good : Color.white.opacity(0.10), in: Capsule())
+                .frame(minHeight: 44)
+                .background(selected ? Theme.good : CutLook.sheetKey, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func tool(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.body)
-                Text(title)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// 改字用的輸入框。SwiftUI 的輸入框在 iOS 17 拿不到游標位置，所以包 UITextView。
-private struct CaptionTextBox: UIViewRepresentable {
-    let text: String
-    let onChange: (String) -> Void
-    let onCursor: (Int) -> Void
-    let onBegin: () -> Void
-    let onEnd: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(self)
-    }
-
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.delegate = context.coordinator
-        view.isScrollEnabled = false
-        view.backgroundColor = UIColor.white.withAlphaComponent(0.12)
-        view.layer.cornerRadius = 12
-        view.layer.cornerCurve = .continuous
-        view.font = UIFont.preferredFont(forTextStyle: .title3)
-        view.adjustsFontForContentSizeCategory = true
-        view.textColor = .white
-        view.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
-        view.returnKeyType = .done
-        view.keyboardAppearance = .dark
-        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        view.text = text
-        context.coordinator.known = text
-        return view
-    }
-
-    func updateUIView(_ view: UITextView, context: Context) {
-        context.coordinator.owner = self
-        // 只有外面改了才換字；自己打的不要蓋回去，注音組字才不會斷。
-        guard text != context.coordinator.known else { return }
-        context.coordinator.known = text
-        view.text = text
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        let fit = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: max(48, fit.height))
-    }
-
-    static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
-        // 列被收走時字還在組，先收進來。
-        coordinator.report(view)
-        view.delegate = nil
-    }
-
-    final class Coordinator: NSObject, UITextViewDelegate {
-        var owner: CaptionTextBox
-        /// 外面知道的字。
-        var known = ""
-
-        init(_ owner: CaptionTextBox) {
-            self.owner = owner
-        }
-
-        func report(_ view: UITextView) {
-            let value: String = view.text ?? ""
-            guard value != known else { return }
-            known = value
-            let owner = self.owner
-            // 可能正在更新畫面，晚一輪再送。
-            DispatchQueue.main.async {
-                owner.onChange(value)
-            }
-        }
-
-        func textViewDidBeginEditing(_ view: UITextView) {
-            let owner = self.owner
-            DispatchQueue.main.async {
-                owner.onBegin()
-            }
-        }
-
-        func textViewDidChange(_ view: UITextView) {
-            // 組字中先不送。
-            guard view.markedTextRange == nil else { return }
-            report(view)
-        }
-
-        func textViewDidChangeSelection(_ view: UITextView) {
-            guard view.markedTextRange == nil else { return }
-            owner.onCursor(view.selectedRange.location)
-        }
-
-        func textViewDidEndEditing(_ view: UITextView) {
-            // 收鍵盤才組完的字不一定會通知游標動了，拆句要用，補報一次。
-            let owner = self.owner
-            owner.onCursor(view.selectedRange.location)
-            report(view)
-            DispatchQueue.main.async {
-                owner.onEnd()
-            }
-        }
-
-        /// 字幕一句一行：按 Enter 就收鍵盤，貼上的換行改成空格。
-        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText: String) -> Bool {
-            guard replacementText.contains(where: { $0.isNewline }) else { return true }
-            if replacementText.count == 1 {
-                view.resignFirstResponder()
-                return false
-            }
-            let flat = replacementText.split(whereSeparator: { $0.isNewline }).joined(separator: " ")
-            if let start = view.position(from: view.beginningOfDocument, offset: range.location),
-               let end = view.position(from: start, offset: range.length),
-               let target = view.textRange(from: start, to: end) {
-                view.replace(target, withText: flat)
-                report(view)
-            }
-            return false
-        }
     }
 }
 

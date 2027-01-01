@@ -80,6 +80,16 @@ struct CaptionLine: Codable, Equatable, Identifiable {
         doubtScript?.components(separatedBy: "、") ?? []
     }
 
+    /// 稿子和聽到的只差一個字或數字，可以直接選一個。
+    /// 沒聽到、併過有好幾個、字改過對不回去的是 nil，照一般的句子看。
+    var choice: CaptionChoice? {
+        guard doubt != nil, let script = doubtScript, let heard = doubtHeard, !script.isEmpty, !heard.isEmpty,
+              script != heard, doubtScripts.count == 1,
+              text.components(separatedBy: script).count == 2 else { return nil }
+        return CaptionChoice(script: script, heard: heard,
+                             heardText: text.replacingOccurrences(of: script, with: heard))
+    }
+
     /// 併進另一句的原因，兩個都寫出來。
     mutating func addDoubt(of other: CaptionLine) {
         guard let mine = doubtScript, let theirs = other.doubtScript else { return }
@@ -106,6 +116,16 @@ struct CaptionLine: Codable, Equatable, Identifiable {
     var isBurnable: Bool {
         !isHidden && end > start && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+}
+
+/// 二選一。這一句現在的字就是稿子那邊。
+struct CaptionChoice: Equatable {
+    /// 稿子寫的，例如「30 分鐘」。
+    let script: String
+    /// 聽到的，例如「13 分鐘」。
+    let heard: String
+    /// 選聽到的，整句會變成這樣。
+    let heardText: String
 }
 
 struct CaptionStyle: Codable, Equatable {

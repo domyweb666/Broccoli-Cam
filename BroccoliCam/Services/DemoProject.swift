@@ -403,6 +403,7 @@ enum DemoProject {
                         isConfirmed: !sentence.isExtra,
                         words: [CaptionWord(text: sentence.text, start: sentence.start, end: sentence.end)])
         }
+        if UserDefaults.standard.bool(forKey: "debugCaptionDoubts") { addDoubts(to: &project.lines) }
         if UserDefaults.standard.bool(forKey: "debugCutExtras") { addCutExtras(to: &project.lines) }
         project.recognition = CaptionRecognition(engine: "示範", onDevice: true, failedRanges: [], coverage: 1)
         let saved = project
@@ -417,6 +418,28 @@ enum DemoProject {
         }
         UserDefaults.standard.set(project.id.uuidString, forKey: lastKey)
         return (project.id, movie, script)
+    }
+
+    /// 字幕校對的示範（-debugCaptionDoubts YES）：除了重講那句，再多兩句要確認，
+    /// 一句對不太上，一句數字跟稿子不一樣（稿子兩個小時、聽到三個小時）。
+    private static func addDoubts(to lines: inout [CaptionLine]) {
+        for index in lines.indices {
+            switch lines[index].text {
+            case "後來發現是我把時間切得太碎":
+                lines[index].status = .uncertain
+                lines[index].isConfirmed = false
+            case "接下來的兩個小時只做這件事":
+                lines[index].status = .uncertain
+                lines[index].isConfirmed = false
+                lines[index].heardText = "接下來的三個小時只做這件事"
+                lines[index].doubt = .number
+                lines[index].doubtScript = "兩個小時"
+                lines[index].doubtHeard = "三個小時"
+                lines[index].doubtTime = lines[index].start
+            default:
+                break
+            }
+        }
     }
 
     /// 剪一剪的示範（-debugCutExtras YES）：「後來發現…」後面漏講一句，再放 7 處口頭禪（嗯 4、那個 2、然後 1）。

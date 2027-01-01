@@ -41,6 +41,13 @@ final class CaptionEditorModel: ObservableObject {
         case failed(String)
     }
 
+    enum Page {
+        /// 一次看一句，只看要確認的。
+        case one
+        /// 全部句子。
+        case all
+    }
+
     typealias Photo = PhotoStep
 
     struct Limits {
@@ -113,8 +120,9 @@ final class CaptionEditorModel: ObservableObject {
     @Published private(set) var isReloading = false
     /// 預覽畫布的大小（1080 那一級，轉正之後）。樣式頁拖字幕用它換算，和燒出來的比例一樣。還沒載入是 0。
     @Published private(set) var canvasSize: CGSize = .zero
-    /// 打開時要確認的句子，清單排最前。這次確認了也留在原位，下次打開才重排（研究 21 改善 9）。
-    @Published private(set) var frontIDs: Set<UUID> = []
+    @Published private(set) var page: Page = .all
+    /// 這一輪要確認的句子，確認了也留著，分段進度才算得出對到第幾句。下次打開或重新對字幕才重算。
+    @Published private(set) var queueIDs: Set<UUID> = []
     /// 連選中的句子，照清單上的順序。只能往上下相鄰的黃句延伸。空的是沒在連選。
     @Published private(set) var picked: [UUID] = [] {
         // 連選不管從哪裡收掉，拖曳也跟著結束，清單才不會一直鎖著不能捲。
@@ -122,7 +130,7 @@ final class CaptionEditorModel: ObservableObject {
     }
     /// 長按之後手指沒放、拖著選的起點。nil 是沒在拖。
     @Published private(set) var dragAnchor: UUID?
-    /// 用上下鍵或燒錄鍵跳句子時加一，清單就算選的是同一句也捲過去。
+    /// 用燒錄鍵跳句子時加一，清單就算選的是同一句也捲過去。
     @Published private(set) var focusTick = 0
     /// 清單上要不要列出不燒的句子。改錯字時那些句子礙眼，預設收起來。
     @Published var showsHidden = false
@@ -161,6 +169,8 @@ final class CaptionEditorModel: ObservableObject {
     private var watches = Set<AnyCancellable>()
     private var seeking = false
     private var scrubTarget: Double?
+    /// 一次看一句時，播到這裡就停。
+    private var stopTime: Double?
     private var burnFraction: Double = 0
 
     init(id: UUID, output: OutputStatus? = nil) {
@@ -183,28 +193,22 @@ final class CaptionEditorModel: ObservableObject {
     func needsLook(_ line: CaptionLine) -> Bool { line.blocksBurning && !cutIDs.contains(line.id) }
     /// 剪好的影片有多長（播放列用）。
     var playLength: Double { timeline.outputDuration }
-    /// 還要確認的，照清單上的順序（都在前段，照時間）。
+    /// 還要確認的，照時間。
     var pending: [CaptionLine] { project.lines.filter { needsLook($0) } }
-    /// 清單前段：打開時黃的（確認了也留著），加上之後才變黃的。照時間。不燒的句子收起來時不列。
-    var front: [CaptionLine] { listed.filter { frontIDs.contains($0.id) || needsLook($0) } }
-    /// 清單後段：其餘照時間。
-    var rest: [CaptionLine] { listed.filter { !frontIDs.contains($0.id) && !needsLook($0) } }
-    /// 清單上列得出來的句子：不燒的收起來時就拿掉（上下鍵、連選都照清單走，也跟著跳過）。
-    private var listed: [CaptionLine] { showsHidden ? project.lines : project.lines.filter { !$0.isHidden } }
+    /// 這一輪要對的句子，對過的也在裡面，照時間。
+    var queue: [CaptionLine] {
+        project.lines.filter { (queueIDs.contains($0.id) || needsLook($0)) && !cutIDs.contains($0.id) }
+    }
+    var selectedLine: CaptionLine? { project.lines.first { $0.id == selectedID } }
+    /// 清單上列得出來的句子：不燒的收起來時就拿掉（跳句子、連選都照清單走，也跟著跳過）。
+    var listed: [CaptionLine] { showsHidden ? project.lines : project.lines.filter { !$0.isHidden } }
     /// 不燒的句子有幾句。
     var hiddenCount: Int { project.lines.filter(\.isHidden).count }
-    /// 會燒的句子有幾句（清單上方「N 句字幕」）。
+    /// 會燒的句子有幾句（「更多」選單上面「N 句字幕」）。
     var shownCount: Int { project.lines.filter { !$0.isHidden && !cutIDs.contains($0.id) }.count }
-    /// 清單上由上到下的順序。
-    var ordered: [CaptionLine] { front + rest }
     var isPicking: Bool { !picked.isEmpty }
     /// 手指還按著在拖選。這時候清單不捲動，上下滑是選句子。
     var isDragPicking: Bool { dragAnchor != nil }
-    /// 選中的是第幾句要確認的（從 1 算）。選中的不是黃的就是 nil。
-    var pendingPosition: Int? {
-        guard let selectedID else { return nil }
-        return pending.firstIndex { $0.id == selectedID }.map { $0 + 1 }
-    }
     var isBurning: Bool {
         switch burn {
         case .running, .hot: return true
@@ -298,6 +302,7 @@ final class CaptionEditorModel: ObservableObject {
             freezeOrder()
             selectedID = selectedID ?? pending.first?.id
             phase = .ready
+            if page == .one { open(.one) }
         } catch {
             guard !Task.isCancelled else { return }
             log("字幕校對打不開：\(error.localizedDescription)")
@@ -366,10 +371,23 @@ final class CaptionEditorModel: ObservableObject {
         saveNow(force: true, backup: isFirst)
     }
 
-    /// 黃的排最前，記下這時候是哪幾句。之後確認了也不重排，下次打開或重新對字幕才重排。
+    /// 記下這一輪要對哪幾句。有要對的就一次看一句，沒有就看全部。
     private func freezeOrder() {
-        frontIDs = Set(pending.map(\.id))
+        queueIDs = Set(pending.map(\.id))
+        page = queueIDs.isEmpty ? .all : .one
         picked = []
+    }
+
+    /// 換頁。一次看一句的那頁自己把字幕畫大，影片裡的先不畫；打開就播選中的那句，它對過了就播下一句。
+    func open(_ next: Page) {
+        page = next
+        hideCaptionsInVideo(next == .one)
+        if next == .one {
+            goToNextPending(after: selectedLine?.start ?? 0)
+        } else {
+            stopTime = nil
+            player.pause()
+        }
     }
 
     func hideRecognitionProblem() {
@@ -412,6 +430,7 @@ final class CaptionEditorModel: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             phase = .ready
+            if page == .one { open(.one) }
         }
     }
 
@@ -486,9 +505,9 @@ final class CaptionEditorModel: ObservableObject {
         if next.burnedFile != nil, burnContentDiffers(next, project) {
             next.isBurnStale = true
         }
-        // 改之前黃的都留在前段：確認了、隱藏了也停在原位，不跳到下面去。
+        // 後來才變黃的也算進這一輪。
         let wasYellow: [UUID] = pending.map(\.id)
-        if !frontIDs.isSuperset(of: wasYellow) { frontIDs.formUnion(wasYellow) }
+        if !queueIDs.isSuperset(of: wasYellow) { queueIDs.formUnion(wasYellow) }
         project = next
         if !picked.isEmpty {
             let yellow = Set(pending.map(\.id))
@@ -519,6 +538,7 @@ final class CaptionEditorModel: ObservableObject {
 
     func undo() {
         guard shiftBase == nil, let last = undoStack.popLast() else { return }
+        let waiting: Set<UUID> = Set(pending.map(\.id))
         canUndo = !undoStack.isEmpty
         typingID = nil
         styledAt = nil
@@ -528,6 +548,13 @@ final class CaptionEditorModel: ObservableObject {
         commit(next)
         if let selectedID, !next.lines.contains(where: { $0.id == selectedID }) {
             self.selectedID = nil
+        }
+        guard page == .one else { return }
+        if let back = pending.first(where: { !waiting.contains($0.id) }) {
+            // 一次看一句時，回到剛剛按「對」的那一句。
+            select(back.id)
+        } else if selectedLine == nil {
+            open(pending.isEmpty ? .all : .one)
         }
     }
 
@@ -570,10 +597,11 @@ final class CaptionEditorModel: ObservableObject {
         cursor = utf16Offset
     }
 
-    func confirm(_ lineID: UUID) {
+    /// goesOn：確認完跳到下一句黃的。
+    func confirm(_ lineID: UUID, goesOn: Bool = true) {
         let start = project.lines.first { $0.id == lineID }?.start ?? 0
         update(lineID) { $0.isConfirmed = true }
-        goToNextPending(after: start)
+        if goesOn { goToNextPending(after: start) }
     }
 
     func confirmAll() {
@@ -607,11 +635,11 @@ final class CaptionEditorModel: ObservableObject {
         select(next.id)
     }
 
-    /// 上下鍵：跳到清單上的下一句（或上一句）黃的，到底就從頭（從尾）繞回來。
+    /// 左右滑、「還差 N 句」：跳到下一句（或上一句）黃的，到底就從頭（從尾）繞回來。
     func stepPending(forward: Bool) {
         let left = pending
         guard !left.isEmpty, !isPicking else { return }
-        let order = ordered
+        let order = listed
         var target: CaptionLine?
         if let selectedID, let here = order.firstIndex(where: { $0.id == selectedID }) {
             target = forward
@@ -647,7 +675,7 @@ final class CaptionEditorModel: ObservableObject {
             }
             return
         }
-        let order = ordered
+        let order = listed
         guard let top = order.firstIndex(where: { $0.id == first }),
               let bottom = order.firstIndex(where: { $0.id == last }),
               let at = order.firstIndex(where: { $0.id == lineID }) else { return }
@@ -680,7 +708,7 @@ final class CaptionEditorModel: ObservableObject {
     /// 手指拖到這一句：選起點到這句，往回拖就退掉。中間碰到不是黃的就停在它前面，和用點的一樣不能跳著選。
     func dragPick(to lineID: UUID) {
         guard let dragAnchor else { return }
-        let order: [CaptionLine] = ordered
+        let order: [CaptionLine] = listed
         let canPick: [Bool] = order.map { needsLook($0) }
         guard let anchor = order.firstIndex(where: { $0.id == dragAnchor }),
               let current = order.firstIndex(where: { $0.id == lineID }),
@@ -711,20 +739,21 @@ final class CaptionEditorModel: ObservableObject {
         goToNextPending(after: lastStart)
     }
 
-    func split(_ lineID: UUID) {
-        guard let line = project.lines.first(where: { $0.id == lineID }) else { return }
+    /// 從游標的地方拆開。游標在頭尾、拆不開就回 false。
+    func split(_ lineID: UUID) -> Bool {
+        guard let line = project.lines.first(where: { $0.id == lineID }) else { return true }
         guard let (first, second) = CaptionEditing.split(line, atUTF16: cursor) else {
             show("把游標放在要拆開的地方")
-            return
+            return false
         }
-        // 前段的句子拆開，後半句也留在前段，不會跳到下面去。
-        if frontIDs.contains(lineID) { frontIDs.insert(second.id) }
+        if queueIDs.contains(lineID) { queueIDs.insert(second.id) }
         change { project in
             guard let index = project.lines.firstIndex(where: { $0.id == lineID }) else { return }
             project.lines[index] = first
             project.lines.insert(second, at: index + 1)
         }
         cursor = 0
+        return true
     }
 
     func canMerge(_ line: CaptionLine) -> Bool {
@@ -873,12 +902,24 @@ final class CaptionEditorModel: ObservableObject {
             return
         }
         seek(to: timeline.outputTime(for: line.start))
+        // 多播一點點，最後一個字才不會被切掉。
+        if page == .one { stopTime = timeline.outputTime(for: line.end) + 0.15 }
         player.play()
+    }
+
+    /// 再聽一次選中的這句。
+    func replay() {
+        if let selectedID { select(selectedID) }
     }
 
     func togglePlay() {
         if isPlaying {
             player.pause()
+            return
+        }
+        if page == .one {
+            // 這句播完了就從頭再播一次，不會一路播到下一句。
+            if stopTime != nil, clock.time < playLength - 0.1 { player.play() } else { replay() }
             return
         }
         if clock.time >= playLength - 0.1 { seek(to: 0) }
@@ -890,6 +931,7 @@ final class CaptionEditorModel: ObservableObject {
     }
 
     func scrub(to time: Double) {
+        stopTime = nil
         clock.time = time
         scrubTarget = time
         pumpSeek()
@@ -1061,6 +1103,10 @@ final class CaptionEditorModel: ObservableObject {
     private func ticked(_ seconds: Double) {
         guard seconds.isFinite, !seeking, scrubTarget == nil else { return }
         clock.time = seconds
+        if let end = stopTime, seconds >= end {
+            stopTime = nil
+            player.pause()
+        }
         let current = shownLines.first { $0.start <= seconds && seconds < $0.end }?.id
         if current != playingID { playingID = current }
     }

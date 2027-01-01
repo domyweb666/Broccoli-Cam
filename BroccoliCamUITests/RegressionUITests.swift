@@ -1,9 +1,10 @@
 import XCTest
 
-/// 第十四輪的回歸：這輪之前就有的「加字幕 → 校對 → 全部確認 → 燒錄 → 存照片」那條路，在新完成頁上還走得完，
+/// 第十四輪的回歸：這輪之前就有的「加字幕 → 校對 → 燒錄 → 存照片」那條路，在新完成頁上還走得完，
 /// 燒好之後回到完成頁，「存到照片」把字幕做進去、存進照片。
 /// 模擬器沒有相機、沒有中文辨識，用示範專案（-debugDemoProject finish，專案自帶句子、有一句重講沒確認）
-/// 和假的存照片結果（-debugPhotoResult ok）。截圖檔名 regress- 開頭。
+/// 和假的存照片結果（-debugPhotoResult ok）。-debugCaptionDoubts YES 多兩句要確認，一句數字跟稿子不一樣。
+///截圖檔名 regress- 開頭。
 final class RegressionUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -46,7 +47,7 @@ final class RegressionUITests: XCTestCase {
 
     func testCaptionBurnAndExportStillWork() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-debugDemoProject", "finish", "-debugPhotoResult", "ok"]
+        app.launchArguments = ["-debugDemoProject", "finish", "-debugPhotoResult", "ok", "-debugCaptionDoubts", "YES"]
         app.launch()
 
         // 1. 完成頁：字幕還沒做。
@@ -55,44 +56,69 @@ final class RegressionUITests: XCTestCase {
         expect(captionRow, "字幕：還沒做", timeout: 30)
         shot(app, "regress-01-finish")
 
-        // 2. 點字幕列進校對頁。示範專案已經有句子，不用再辨識；重講那句還沒確認。
-        let more = button(app, "更多")
-        tapWhenReady(captionRow, until: more, timeout: 60)
-        expect(more, "校對頁的「更多」", timeout: 5)
-        expect(text(app, "還有 1 句要確認"), "還有 1 句要確認", timeout: 20)
-        // UIUX 改版：燒錄鈕的旁白是「還差 1 句，跳到下一句要確認的」。
-        expect(buttonStarting(app, "還差 1 句"), "燒錄鈕還差 1 句")
+        // 2. 點字幕進校對頁。示範專案已經有句子，不用再辨識；有三句要確認，一次看一句，自己播。
+        let right = button(app, "對")
+        tapWhenReady(captionRow, until: right, timeout: 60)
+        expect(right, "校對頁的「對」", timeout: 5)
+        expect(text(app, "第 1 句，共 3 句"), "第 1 句，共 3 句", timeout: 20)
+        expect(text(app, "這本書改變了我看時"), "重講的那句")
+        XCTAssertFalse(button(app, "燒錄").exists, "從完成頁進來不該有燒錄鈕")
+
+        // 2b. 按「對」到下一句；復原回到剛剛那句。
+        right.tap()
+        expect(text(app, "第 2 句，共 3 句"), "按「對」到第 2 句")
+        button(app, "復原").tap()
+        expect(text(app, "第 1 句，共 3 句"), "復原回到第 1 句")
+        right.tap()
+        expect(text(app, "後來發現是我把時間切得太碎"), "第 2 句的字")
         sleep(1)
         shot(app, "regress-02-editor")
 
-        // 3. 更多 → 全部確認。
-        more.tap()
-        let confirmAll = button(app, "全部確認")
-        expect(confirmAll, "選單裡的全部確認", timeout: 10)
-        confirmAll.tap()
-        expect(text(app, "都確認了"), "都確認了", timeout: 10)
-        // 12 月改版：從完成頁進來的校對頁不燒錄、不匯出，改成「校對好了，回去匯出」，回完成頁再決定。
-        XCTAssertFalse(button(app, "燒錄").exists, "從完成頁進來不該有燒錄鈕")
-        let back = button(app, "校對好了，回去匯出")
-        expect(back, "校對好了，回去匯出", timeout: 10)
-        XCTAssertTrue(back.isEnabled, "全部確認之後按得下去")
+        // 2c. 改字：輸入框在鍵盤上面，復原只退掉這次打的字。
+        button(app, "改字").tap()
+        let box = app.textViews["這句字幕"].firstMatch
+        expect(box, "改字的輸入框", timeout: 10)
+        let undoTyping = button(app, "復原")
+        XCTAssertFalse(undoTyping.isEnabled, "還沒打字，復原應該按不下去")
         sleep(1)
-        shot(app, "regress-03-confirmed")
+        shot(app, "regress-02b-edit")
+        box.typeText("了")
+        XCTAssertEqual(box.value as? String, "後來發現是我把時間切得太碎了", "字沒有打在最後面")
+        let canUndo = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: undoTyping)
+        _ = XCTWaiter.wait(for: [canUndo], timeout: slow(10))
+        undoTyping.tap()
+        let isBack = expectation(for: NSPredicate(format: "value == %@", "後來發現是我把時間切得太碎"), evaluatedWith: box)
+        XCTAssertEqual(XCTWaiter.wait(for: [isBack], timeout: slow(10)), .completed, "復原沒有退掉打的字")
+        button(app, "回上一步，改的字會留著").tap()
+        expect(text(app, "第 2 句，共 3 句"), "不按勾回來，這句還沒算對", timeout: 10)
+
+        // 3. 全部句子：點一句才有工具。
+        button(app, "看全部句子").tap()
+        expect(button(app, "更多"), "全部句子頁的「更多」", timeout: 10)
+        let plain = text(app, "我以前總覺得時間不夠用")
+        expect(plain, "上一句", timeout: 10)
+        plain.tap()
+        for name in ["拆開", "併下句", "隱藏", "早 0.1 秒出現", "晚 0.1 秒出現", "改字"] {
+            expect(button(app, name), name)
+        }
+        let playing = button(app, "暫停")
+        if playing.waitForExistence(timeout: slow(3)) { playing.tap() }
+        sleep(1)
+        shot(app, "regress-03-list")
 
         // 3b. 重點字放大：點「這本書改變了我看時間的方式」，影片跳到這句播，「時間」整份字幕講了好幾次，放大變綠。
         // 展開的那句下面有「放大的字」可以換。
-        // 清單在影片下面只露出一兩句（展開的那句就佔掉大半），整下滑會一次滑過頭。
-        // 改成每次往上拖一小段、停住不讓它慣性滑走，拖到那句按得到為止。
+        // 這句在上面，展開的那句佔掉大半；每次往下拖一小段、停住不讓它慣性滑走，拖到那句按得到為止。
         let timeLine = text(app, "這本書改變了我看時間的方式")
         let list = app.collectionViews.firstMatch
         var drags = 0
         while drags < 12, !(timeLine.exists && timeLine.isHittable) {
             if list.exists {
-                let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
-                let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
                 from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
             } else {
-                app.swipeUp()
+                app.swipeDown()
             }
             drags += 1
         }
@@ -124,10 +150,22 @@ final class RegressionUITests: XCTestCase {
         XCTAssertTrue(value.hasPrefix("距離上緣"), "字幕沒有跟著手指動：\(value)")
         shot(app, "regress-05b-dragged-style")
         button(app, "完成").tap()
-        expect(back, "收起樣式頁", timeout: 10)
+        expect(button(app, "更多"), "收起樣式頁", timeout: 10)
 
-        // 4. 回完成頁。字幕列變成已校對。
-        back.tap()
+        // 4. 返回是回到一次看一句，還是剛剛那句。最後一句數字不一樣，稿子和聽到的選一個。
+        button(app, "回上一步").tap()
+        expect(text(app, "第 2 句，共 3 句"), "回到第 2 句", timeout: 10)
+        right.tap()
+        expect(text(app, "第 3 句，共 3 句"), "第 3 句，共 3 句")
+        expect(button(app, "用稿子的 兩個小時"), "稿子那邊")
+        let heard = button(app, "用聽到的 三個小時")
+        expect(heard, "聽到那邊")
+        XCTAssertFalse(right.exists, "二選一時不該還有「對」")
+        sleep(1)
+        shot(app, "regress-03b-pick")
+
+        // 4b. 選了就是最後一句，自己存好回完成頁。字幕列變成已校對。
+        heard.tap()
         let captioned = buttonStarting(app, "字幕：已校對 ")
         expect(captioned, "字幕：已校對 N 句", timeout: 30)
         expect(button(app, "匯出"), "回到完成頁")
@@ -148,5 +186,36 @@ final class RegressionUITests: XCTestCase {
         expect(button(app, "匯出"), "回到完成頁", timeout: 10)
         expect(button(app, "再錄一支"), "存過之後是再錄一支")
         shot(app, "regress-08-after-export")
+    }
+    /// 全部句子頁的「全部確認」；沒有要確認的時候再打開，直接是全部句子，不會自己關掉。
+    func testConfirmAllThenReopen() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-debugDemoProject", "finish", "-debugCaptionDoubts", "YES"]
+        app.launch()
+
+        let caption = buttonStarting(app, "字幕")
+        expect(caption, "完成頁的字幕", timeout: 180)
+        let showAll = button(app, "看全部句子")
+        tapWhenReady(caption, until: showAll, timeout: 60)
+        showAll.tap()
+        let more = button(app, "更多")
+        expect(more, "更多", timeout: 10)
+        more.tap()
+        for name in ["全部取代", "整支平移", "移動字幕、改大小", "看 SRT", "原片儲存到照片", "重新對字幕"] {
+            expect(button(app, name), "選單裡的\(name)", timeout: 10)
+        }
+        shot(app, "regress-09-more")
+        button(app, "全部確認").tap()
+        let leave = button(app, "回上一頁，字幕會自己存好")
+        expect(leave, "都確認了，返回就是離開", timeout: 10)
+        leave.tap()
+
+        expect(caption, "回到完成頁", timeout: 30)
+        tapWhenReady(caption, until: more, timeout: 60)
+        expect(more, "再打開直接是全部句子", timeout: 10)
+        XCTAssertFalse(button(app, "對").exists, "沒有要確認的句子了")
+        sleep(3)
+        XCTAssertTrue(more.exists, "沒有要確認的也不可以自己關掉")
+        shot(app, "regress-10-reopened")
     }
 }
