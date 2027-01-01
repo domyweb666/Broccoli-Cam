@@ -71,6 +71,17 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(whole.waitForExistence(timeout: slow(5)), "沒有換回鋪滿")
     }
 
+    /// 按錄影鍵正中間沒反應時再按偏上一點，分出是中間被東西蓋住，還是按到了但 App 沒動作。
+    private func recordTrouble(_ app: XCUIApplication, expecting result: XCUIElement) -> String {
+        shot(app, "screen-record-trouble")
+        let record = app.buttons["開始錄影"].firstMatch
+        guard record.exists else { return "錄影鍵不見了" }
+        let state = "錄影鍵 \(record.frame)，能按 \(record.isEnabled)，點得到 \(record.isHittable)"
+        record.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        let works = result.waitForExistence(timeout: slow(5))
+        return state + (works ? "。按偏上有反應，正中間被蓋住了" : "。按偏上也沒反應")
+    }
+
     /// 錄影中只剩時間、停止、收音；點提詞才出現暫停和上下跳，過幾秒自己收；不會因為點了就停。
     func testRolling() throws {
         let app = launchCamera(["-debugFakeRolling", "YES", "-countdown", "<integer>0</integer>",
@@ -83,7 +94,7 @@ final class ScreensUITests: XCTestCase {
             if record.exists, record.isHittable { record.tap() }
             _ = stop.waitForExistence(timeout: slow(3))
         }
-        XCTAssertTrue(stop.exists, "沒有開始錄")
+        if !stop.exists { XCTFail("沒有開始錄。" + recordTrouble(app, expecting: stop)) }
         XCTAssertTrue(contains(app, "錄了 0:").waitForExistence(timeout: slow(5)), "沒有時間")
         for name in ["素材", "腳本", "設定", "更多", "一鍵優化", "看完整的 9:16 畫面", "暫停"] {
             XCTAssertFalse(app.buttons[name].exists, "錄影中還有：\(name)")
@@ -114,7 +125,9 @@ final class ScreensUITests: XCTestCase {
             if record.isHittable { record.tap() }
             _ = record.waitForNonExistence(timeout: slow(3))
         }
-        XCTAssertFalse(record.exists, "沒有開始倒數")
+        if record.exists {
+            XCTFail("沒有開始倒數。" + recordTrouble(app, expecting: app.buttons["停止"].firstMatch))
+        }
         var stayed = false
         // 機器慢的時候查一次就可能超過四秒，多試幾次。
         for _ in 0..<3 where !stayed {
@@ -705,7 +718,10 @@ final class ScreensUITests: XCTestCase {
         let app = launch("home", ["-debugPrecheck", "backlight,noisy"])
         dismissPermissionAlerts()
         sleep(2)
-        XCTAssertTrue(openPrecheckCard(app), "錄前檢查的小卡沒出來")
+        guard openPrecheckCard(app) else {
+            XCTFail("錄前檢查的小卡沒出來。" + recordTrouble(app, expecting: app.buttons["照樣錄"].firstMatch))
+            return
+        }
         sleep(1)
         shot(app, "screen-11-precheck")
         // 「我改一下」：小卡收掉、回到待機，錄影鍵還是「開始錄影」。
@@ -721,7 +737,10 @@ final class ScreensUITests: XCTestCase {
                                   "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
         dismissPermissionAlerts()
         sleep(2)
-        XCTAssertTrue(openPrecheckCard(app), "錄前檢查的小卡沒出來（大字）")
+        guard openPrecheckCard(app) else {
+            XCTFail("錄前檢查的小卡沒出來（大字）。" + recordTrouble(app, expecting: app.buttons["照樣錄"].firstMatch))
+            return
+        }
         sleep(1)
         shot(app, "screen-13-precheck-large")
     }
@@ -808,7 +827,8 @@ final class ScreensUITests: XCTestCase {
         look.tap()
         XCTAssertTrue(close.waitForExistence(timeout: slow(5)), "關掉之後打不開")
         sleep(1)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        // 再上面是狀態列，那裡的點擊可能被系統收走。
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: slow(5)), "點後面變暗的地方沒有關")
     }
 
@@ -902,6 +922,12 @@ final class ScreensUITests: XCTestCase {
         app.buttons["不用"].firstMatch.tap()
         app.buttons["關閉"].firstMatch.tap()
         XCTAssertTrue(app.buttons["開始錄影"].firstMatch.waitForExistence(timeout: slow(5)), "關掉之後沒回到主畫面")
+
+        // 主畫面沒有狀態列，暗處要一路到螢幕最上面都點得到。
+        openModes(app)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        XCTAssertTrue(app.buttons["關閉"].firstMatch.waitForNonExistence(timeout: slow(5)),
+                      "點安全區上面變暗的地方沒有關")
     }
 
     func testMaterialsLargeText() throws {

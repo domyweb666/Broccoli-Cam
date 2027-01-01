@@ -265,17 +265,18 @@ struct RecordingView: View {
 
     private var shutterRow: some View {
         ZStack {
-            RecordButton(phase: viewModel.phase, isDone: viewModel.stopMark.isShown, angle: 0, isLarge: true) {
-                recordTapped()
-            }
-            .disabled(dimsRecord)
-            .opacity(dimsRecord ? 0.35 : 1)
             if isLive {
                 LiveRow(isRecording: viewModel.phase == .recording || viewModel.phase == .finishing,
                         elapsed: viewModel.elapsed)
             } else {
                 homeKeys
             }
+            // 放最上面：兩邊那排橫跨整個寬度，疊在上面會擋到錄影鍵。
+            RecordButton(phase: viewModel.phase, isDone: viewModel.stopMark.isShown, angle: 0, isLarge: true) {
+                recordTapped()
+            }
+            .disabled(dimsRecord)
+            .opacity(dimsRecord ? 0.35 : 1)
         }
         .frame(height: 78)
     }
@@ -298,6 +299,7 @@ struct RecordingView: View {
             Spacer(minLength: 0)
             Color.clear
                 .frame(width: 78, height: 1)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
             HomeKey(name: "拍攝模式", label: ModeWords.name(settings)) {

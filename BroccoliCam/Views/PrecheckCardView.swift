@@ -11,9 +11,10 @@ struct PrecheckCardLayer: View {
 
     var body: some View {
         ZStack {
+            // contentShape 要在 ignoresSafeArea 前面，不然安全區外面看得到暗、點了沒反應。
             Color.black.opacity(0.4)
-                .ignoresSafeArea()
                 .contentShape(Rectangle())
+                .ignoresSafeArea()
                 .onTapGesture(perform: onFix)
                 .accessibilityHidden(true)
 

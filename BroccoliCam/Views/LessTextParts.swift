@@ -613,9 +613,10 @@ private struct HalfSheetModifier<Sheet: View>: ViewModifier {
                 .accessibilityHidden(isPresented)
             ZStack {
                 if isPresented {
+                    // contentShape 要在 ignoresSafeArea 前面，不然安全區外面看得到暗、點了沒反應。
                     Color.black.opacity(isPeeking ? 0.001 : 0.58)
-                        .ignoresSafeArea()
                         .contentShape(Rectangle())
+                        .ignoresSafeArea()
                         .onTapGesture(perform: close)
                         .accessibilityHidden(true)
                         .transition(.opacity)
