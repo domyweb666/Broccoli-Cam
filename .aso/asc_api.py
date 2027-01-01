@@ -20,10 +20,10 @@ API = "https://api.appstoreconnect.apple.com"
 BUNDLE_ID = "org.domyweb.broccolicam"
 APP_NAME = "河馬相機"
 # 要送哪一版。環境變數 ASC_VERSION 可以換，不設就是這個
-VERSION = os.environ.get("ASC_VERSION") or "1.1"
+VERSION = os.environ.get("ASC_VERSION") or "1.2"
 # 1.0 在 2026-12-29 公開了，之後都是更新，一定要填「此版本的新功能」
 FIRST_RELEASE = False
-# 後台還留著這些版本號的草稿，就改名成 VERSION。1.0 已經上架，不能改名
+# 後台還留著這些版本號的草稿，就改名成 VERSION。1.0、1.1 已經上架，不能改名，所以是空的
 RENAME_FROM = set()
 PRIMARY = "zh-Hant"
 # 2026-12-16 多米：1.0 先不做英國英文商店頁。要做時加回 "en-GB"（文案在 04-英國英文.md）

@@ -1,9 +1,9 @@
-# 河馬相機商店展示圖草稿（還沒送審）。.aso/截圖/make_screenshots.py 的複本，送審中的 1.0 用原本那支，這支不會動到它。
+# 河馬相機商店展示圖，1.1 起用這支。.aso/截圖/make_screenshots.py 是 1.0 花椰菜相機的舊版。
 # 跟原本不一樣的：名字和圖示換成河馬相機的、底色從花椰菜綠換成圖示的深棕、手機邊框調亮一點（深棕底上才看得到邊）、
-# 說明字讀 .aso/hippo/商店文案草稿.md 的截圖文字表、總覽存成同資料夾的 總覽.png（進 git）。
+# 說明字讀 .aso/05-素材文案.md 的 1.2 截圖表、總覽存成同資料夾的 總覽.png（進 git）。
 # 用法：python -I .aso/hippo/截圖/make_screenshots.py
-# 原圖沿用 .aso/截圖/raw/1.png～10.png；要重截的放 .aso/hippo/截圖/raw/，同格號的會優先用這邊的。
-# 輸出：out/6.9/（1320×2868）、out/6.3/（1206×2622），檔名 01.jpg～10.jpg，不進 git。
+# 原圖放 .aso/hippo/截圖/raw/<格號>.png，有幾張做幾張。.aso/截圖/raw/ 是 1.1 以前的舊畫面，1.2 起不用。
+# 輸出：.aso/截圖/out/6.9/（1320×2868）、6.3/（1206×2622），檔名 01.jpg～10.jpg，asc_screenshots.py 從這裡傳。
 import re
 import shutil
 import sys
@@ -14,9 +14,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 sys.stdout.reconfigure(encoding="utf-8")
 HERE = Path(__file__).parent
 ROOT = HERE.parent.parent.parent
-RAWS = [ROOT / ".aso/截圖/raw", HERE / "raw"]  # 後面的蓋過前面的
-OUT = HERE / "out"
-COPY = HERE.parent / "商店文案草稿.md"
+RAWS = [HERE / "raw"]
+OUT = ROOT / ".aso/截圖/out"
+COPY = ROOT / ".aso/05-素材文案.md"
 ICON = ROOT / "BroccoliCam/Assets.xcassets/AppIcon.appiconset/icon.png"
 FONT = r"C:\Windows\Fonts\NotoSansTC-VF.ttf"
 SIZES = {"6.3": (1206, 2622), "6.9": (1320, 2868)}
@@ -44,7 +44,7 @@ NOTE = "後製功能，先送 3 支，之後買斷"
 
 
 def read_copy():
-    """{格號: (大標, 一句)}，從商店文案草稿的截圖文字表讀。"""
+    """{格號: (大標, 一句)}，從 05-素材文案.md 的 1.2 截圖表讀。"""
     found = {}
     if not COPY.exists():
         return found
