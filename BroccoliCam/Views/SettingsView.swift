@@ -297,7 +297,7 @@ struct SettingsView: View {
             Toggle("錄前暖身", isOn: $settings.recordWarmup)
             Toggle("錄完檢查", isOn: $settings.takeCheck)
             if let onUnsaved {
-                // 沒存的影片、收著的段落、最近丟掉（留 30 天）都在這張清單裡。主畫面只有還有沒存的影片時才有提示條。
+                // 沒存的影片、收著的段落、最近丟掉（留 30 天）都在這張清單裡。主畫面只在素材縮圖上用數字提醒。
                 Button {
                     onUnsaved()
                     dismiss()
@@ -316,7 +316,7 @@ struct SettingsView: View {
         } header: {
             Text("錄影")
         } footer: {
-            Text("錄前檢查：按下錄影先花一秒看光線和背景聲音，臉太暗、背光、太吵才會跳提醒。分段錄影只檢查第一段。\n錄前暖身：主畫面多一顆「暖身」，緊張時按一下，花半分鐘呼吸、開嗓、唸一句繞口令。")
+            Text("錄前檢查：按下錄影先花一秒看光線和背景聲音，臉太暗、背光、太吵才會跳提醒。分段錄影只檢查第一段。\n錄前暖身：主畫面的「更多」裡有「暖身」，緊張時按一下，花半分鐘呼吸、開嗓、唸一句繞口令。")
         }
     }
 

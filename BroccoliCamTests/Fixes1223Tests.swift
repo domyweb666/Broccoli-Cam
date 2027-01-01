@@ -122,6 +122,40 @@ final class Fixes1223Tests: XCTestCase {
         }
     }
 
+    /// 框拉到最低也不被下面那一疊和右邊那排鍵蓋住；碰不到鍵的位置照原樣。
+    func testPromptStaysClearOfKeys() {
+        let preview = CGSize(width: 390, height: 763)
+        let keys = PromptObstacles(controls: 260, railTop: 320)
+        for listener in [false, true] {
+            for top in stride(from: CGFloat(8), through: 700, by: 20) {
+                for width: CGFloat in [160, 328, 378] {
+                    let rect = PromptFrame.constrain(CGRect(x: 31, y: top, width: width, height: 200),
+                                                     in: preview, listener: listener, avoiding: keys)
+                    XCTAssertLessThanOrEqual(rect.maxY, preview.height - keys.controls, "壓到分段列：\(rect)")
+                    XCTAssertGreaterThanOrEqual(rect.minX, PromptFrame.edge, "\(rect)")
+                    if rect.maxY > keys.railTop {
+                        XCTAssertLessThanOrEqual(rect.maxX, preview.width - PromptFrame.railWidth, "壓到右邊那排：\(rect)")
+                    }
+                    if listener {
+                        XCTAssertEqual(rect.midX, preview.width / 2, accuracy: 0.01, "有人聽時沒有置中")
+                    }
+                    // 再收一次不能又移動，拖完放開才不會跳。
+                    let again = PromptFrame.constrain(rect, in: preview, listener: listener, avoiding: keys)
+                    XCTAssertEqual(again.minX, rect.minX, accuracy: 0.01)
+                    XCTAssertEqual(again.width, rect.width, accuracy: 0.01)
+                    XCTAssertEqual(again.minY, rect.minY, accuracy: 0.01)
+                }
+            }
+        }
+        let high = CGRect(x: 31, y: 8, width: 328, height: 244)
+        XCTAssertEqual(PromptFrame.constrain(high, in: preview, listener: false, avoiding: keys), high)
+        // 鍵高到幾乎沒地方，還是留得下最小的框。
+        let tight = PromptFrame.constrain(high, in: preview, listener: false,
+                                          avoiding: PromptObstacles(controls: 740, railTop: 0))
+        XCTAssertGreaterThanOrEqual(tight.height, PromptFrame.minimumSize(in: preview).height - 0.01)
+        XCTAssertEqual(tight.minY, PromptFrame.topInset, accuracy: 0.01)
+    }
+
     // MARK: - 素材頁打開專案
 
     func testMaterialsOpensProjectAsVideo() throws {

@@ -41,6 +41,8 @@ struct RecordingView: View {
     @State private var afterSheet: AfterSheet?
     /// 直放時下面那一疊（分段列、收音、錄影鍵）實際量到多高，自己的小窗要在這之上。
     @State private var overlayHeight: CGFloat = 0
+    /// 右邊那排鍵量到多高。錄影中收起來也留著，提詞框才不會跳。
+    @State private var railHeight: CGFloat = 0
     /// 錄前暖身正在跑（按了「暖身」才有）。
     @State private var warmup: WarmupModel?
     /// 更新後的「新功能」頁蓋滿畫面。這時音量鍵、藍牙鍵都不算數；不能放進 remoteActive，isQuiet 也看它，頁面會自己收掉。
@@ -150,7 +152,7 @@ struct RecordingView: View {
         .animation(.easeOut(duration: 0.2), value: viewModel.precheck)
         .animation(.easeOut(duration: 0.2), value: warmup != nil)
         .animation(.easeOut(duration: 0.25), value: showLook)
-        .animation(.easeOut(duration: 0.2), value: frame)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: frame)
     }
 
     // MARK: - 版面（直放鋪滿整個螢幕，橫放照舊）
@@ -194,14 +196,21 @@ struct RecordingView: View {
                 .padding(.bottom, 10)
             if showsRail {
                 rail
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        railHeight = height
+                    }
                     .padding(.trailing, 12)
-                    .padding(.bottom, viewModel.isSegmented || viewModel.undo != nil ? 12 : 38)
+                    .padding(.bottom, viewModel.undo != nil ? 12 : railGap)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .transition(.opacity)
             }
             noticeLayer
                 .padding(.bottom, 10)
+            // 錄影中分段列的「接成一支影片」會收掉，高度照開錄前的留著，提詞框和自己的小窗才不會跳。
             bottomStack
+                .frame(minHeight: isLive ? overlayHeight : nil, alignment: .bottom)
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { height in
@@ -209,11 +218,25 @@ struct RecordingView: View {
                 }
         }
         .padding(.bottom, Self.bottomGap)
-        .animation(.easeOut(duration: 0.2), value: showsRail)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsRail)
         .accessibilityHidden(showLook)
     }
 
-    /// 錄影中分段列只是藏起來，高度照留，自己的小窗才不會跳。
+    /// 右邊那排離下面那一疊多遠。
+    private var railGap: CGFloat {
+        viewModel.isSegmented ? 12 : 38
+    }
+
+    /// 提詞框要讓開的鍵。錄影中右邊那排收起來也照算；復原條只出現幾秒，不算進去。
+    private func promptObstacles(in preview: CGSize) -> PromptObstacles {
+        // 還沒量到就先當沒有。
+        guard overlayHeight > 0, railHeight > 0 else { return PromptObstacles(controls: controlsOverlap) }
+        // 多留 8 點，字不貼著鍵。
+        return PromptObstacles(controls: controlsOverlap,
+                               railTop: preview.height - controlsOverlap - railGap - railHeight - 8)
+    }
+
+    /// 錄影中分段列只是藏起來，位置照留。
     private var bottomStack: some View {
         VStack(spacing: 0) {
             if viewModel.isSegmented {
@@ -436,7 +459,7 @@ struct RecordingView: View {
             cameraArea: frame.camera,
             cameraCorner: frame.cameraCorner,
             bottomInset: controlsOverlap,
-            railInset: uiAngle == 0 && showsRail ? 60 : 0,
+            railInset: uiAngle == 0 ? PromptFrame.railWidth : 0,
             onLog: log,
             promptRect: rect,
             boxesPrompt: uiAngle != 0 || promptDraft != nil || settings.promptFrame != nil,
@@ -520,7 +543,8 @@ struct RecordingView: View {
             isBusy: viewModel.isBusy,
             onRewind: { keepPromptKeys(); viewModel.prompter.reset() },
             onJump: { forward in keepPromptKeys(); viewModel.jump(forward: forward) },
-            onPlay: { keepPromptKeys(); viewModel.togglePrompter() },
+            // 試捲時鍵一直在，計時早就到了；按暫停要重新算，不然鍵馬上不見。
+            onPlay: { promptTaps += 1; viewModel.togglePrompter() },
             onVoice: { keepPromptKeys(); voiceTapped() },
             onAdjust: { startAdjusting() }
         )
@@ -697,7 +721,8 @@ struct RecordingView: View {
     /// 直放時提詞框的位置：拖動中的草稿，或存下來的位置，沒存過是預設位置。
     private func promptRect(in preview: CGSize) -> CGRect {
         if let promptDraft { return promptDraft }
-        return PromptFrame.resolve(settings.promptFrame, in: preview, listener: showsListener)
+        return PromptFrame.resolve(settings.promptFrame, in: preview, listener: showsListener,
+                                   avoiding: promptObstacles(in: preview))
     }
 
     /// 跳轉後的小膠囊放在哪個高度（直放）。要讓開提詞框和下面那排鍵。
@@ -712,6 +737,7 @@ struct RecordingView: View {
             size: preview,
             rect: rect,
             listener: showsListener,
+            obstacles: promptObstacles(in: preview),
             onDrag: { draft in promptDraft = draft },
             onCommit: { final in
                 settings.promptFrame = PromptFrame.relative(final, in: preview)
@@ -813,10 +839,11 @@ struct RecordingView: View {
             .onChange(of: showUnsaved) { _, _ in updateHardwareEnabled() }
             .onChange(of: viewModel.watchingPending) { _, watching in watchingChanged(watching) }
             .onChange(of: adjusting) { _, _ in updateHardwareEnabled() }
-            .onChange(of: viewModel.phase) { _, phase in
+            .onChange(of: viewModel.phase) { old, phase in
                 // 面板會蓋住停止鈕；一鍵優化跑到一半就開錄也在這裡停掉。
                 guard phase != .idle else { return }
-                promptTaps = 0
+                // 倒數每秒也會進來，那時候不收，不然剛點出來的鍵一秒內就不見。
+                if old == .idle || phase == .recording { promptTaps = 0 }
                 // 按了錄影，提示條、提詞下面那排鍵都收起來。
                 viewModel.undo = nil
                 showLook = false
@@ -1370,7 +1397,7 @@ private struct PreviewStack: View {
     let cameraCorner: CGFloat
     /// 下面被鍵蓋住的高度，視訊通話的自己小窗放在這之上。
     let bottomInset: CGFloat
-    /// 右邊那排鍵占的寬度，自己小窗往左讓開。
+    /// 右邊那排鍵占的寬度，自己小窗往左讓開。錄影中那排收起來也照留，開錄時小窗才不會跳。
     let railInset: CGFloat
     /// 除錯層開著時給，頭像框橫放時記座標用。
     let onLog: ((String) -> Void)?
@@ -1933,28 +1960,40 @@ private struct LiveRow: View {
     let elapsed: TimeInterval
 
     var body: some View {
-        HStack(spacing: 0) {
-            if isRecording {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(Theme.record)
-                        .frame(width: 10, height: 10)
-                        .accessibilityHidden(true)
-                    Text(time)
-                        .font(.body.weight(.bold))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+        // 左右各一半、中間留給停止鍵，字再大也不會壓過去。
+        HStack(spacing: 88) {
+            ZStack(alignment: .leading) {
+                if isRecording {
+                    clock
                 }
-                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("錄了 \(time)")
             }
-            Spacer(minLength: 88)
-            MicIndicator(meter: camera.meter, route: camera.micRoute, showsName: false)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            // 「沒有偵測到聲音」放不下就只留圖示。
+            ViewThatFits(in: .horizontal) {
+                MicIndicator(meter: camera.meter, route: camera.micRoute, showsName: false)
+                MicIndicator(meter: camera.meter, route: camera.micRoute, showsName: false, showsWarning: false)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var clock: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(Theme.record)
+                .frame(width: 10, height: 10)
+                .accessibilityHidden(true)
+            Text(time)
+                .font(.body.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("錄了 \(time)")
     }
 
     private var time: String {
@@ -2229,6 +2268,8 @@ private struct MicIndicator: View {
     let route: MicRoute
     /// 位置不夠時不寫外接麥的名字，旁白照樣唸。
     var showsName = true
+    /// 位置不夠時「沒有偵測到聲音」只留黃色圖示，旁白照樣唸。
+    var showsWarning = true
 
     private var accessibilityText: String {
         let source = route.kind.isExternal ? "收音用\(route.name)" : "收音用手機麥克風"
@@ -2246,10 +2287,15 @@ private struct MicIndicator: View {
         HStack(spacing: 6) {
             Image(systemName: meter.micStatus == .noSignal ? "mic.slash.fill" : (route.kind.isExternal ? "mic.badge.plus" : "mic.fill"))
                 .font(.caption)
+                // 藍牙的黃字錄影中不寫，靠圖示變黃提醒。
+                .foregroundStyle(meter.micStatus == .noSignal || route.isPhoneQuality
+                    ? Color.yellow : Color.white.opacity(0.85))
             if meter.micStatus == .noSignal {
-                Text("沒有偵測到聲音")
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
+                if showsWarning {
+                    Text("沒有偵測到聲音")
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                }
             } else {
                 Capsule()
                     .fill(.white.opacity(0.25))

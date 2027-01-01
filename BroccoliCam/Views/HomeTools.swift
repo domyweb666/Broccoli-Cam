@@ -2,12 +2,22 @@ import SwiftUI
 
 // 直放主畫面的工具：提詞框的位置、點提詞才出現的幾顆鍵、「更多」半頁、素材縮圖、提詞框調整模式。
 
+/// 直放時被鍵占掉的地方，提詞框要讓開。
+struct PromptObstacles {
+    /// 下面那一疊（分段列、收音、錄影鍵）連同離底的空隙有多高。
+    var controls: CGFloat = 0
+    /// 右邊那排鍵從哪個高度開始。
+    var railTop: CGFloat = .infinity
+}
+
 /// 提詞框在預覽區裡的位置。只管直放；橫放照舊是貼著鏡頭的一直欄（RecordingView 的 PromptBand）。
 enum PromptFrame {
     /// 上緣留的空白，和原本的提詞一樣。
     static let topInset: CGFloat = 8
     /// 左右至少留這麼多。
     static let edge: CGFloat = 6
+    /// 右邊那排鍵占的寬度：鍵 48 加離螢幕邊 12。
+    static let railWidth: CGFloat = 60
 
     /// 預設位置：寬 84%、高 32%，貼著上緣置中（就是原本的提詞區）。
     static func standard(in size: CGSize) -> CGRect {
@@ -21,37 +31,48 @@ enum PromptFrame {
         CGSize(width: max(150, size.width * 0.42), height: max(80, size.height * 0.12))
     }
 
-    /// 框最低可以到哪裡。底下要留給工具列、優化鍵和快門；有人聽時字要貼著鏡頭，只能在上半部。
-    static func bottomLimit(in size: CGSize, listener: Bool) -> CGFloat {
-        size.height * (listener ? 0.5 : 0.78)
+    /// 框最低可以到哪裡。不能壓到下面那一疊鍵；有人聽時字要貼著鏡頭，只能在上半部。
+    /// 鍵再高也留得下最小的框。
+    static func bottomLimit(in size: CGSize, listener: Bool, controls: CGFloat = 0) -> CGFloat {
+        let usual: CGFloat = size.height * (listener ? 0.5 : 0.78)
+        return max(min(usual, size.height - controls), topInset + minimumSize(in: size).height)
     }
 
-    /// 把框收進可以放的範圍：不小於最小、不超出預覽區。
+    /// 把框收進可以放的範圍：不小於最小、不超出預覽區、不被鍵蓋住。
     /// 有人聽（字疊在聆聽者上、要貼鏡頭）時左右固定置中，只能上下拉，而且整個在上半部。
-    static func constrain(_ rect: CGRect, in size: CGSize, listener: Bool) -> CGRect {
+    /// 低到碰到右邊那排鍵時，右緣多讓一截：先往左移，移不動才變窄。
+    static func constrain(_ rect: CGRect, in size: CGSize, listener: Bool,
+                          avoiding obstacles: PromptObstacles = PromptObstacles()) -> CGRect {
         guard size.width > 0, size.height > 0 else { return rect }
         let minimum = minimumSize(in: size)
-        let lowest: CGFloat = bottomLimit(in: size, listener: listener)
-        let maxWidth: CGFloat = size.width - edge * 2
+        let lowest: CGFloat = bottomLimit(in: size, listener: listener, controls: obstacles.controls)
         let maxHeight: CGFloat = lowest - topInset
         var result = rect
-        result.size.width = min(max(result.width, minimum.width), maxWidth)
+        // 先定高低，才知道會不會碰到右邊那排鍵。
         result.size.height = min(max(result.height, min(minimum.height, maxHeight)), maxHeight)
+        result.origin.y = min(max(result.minY, topInset), lowest - result.height)
+        let right: CGFloat = edge + (result.maxY > obstacles.railTop ? railWidth : 0)
+        // 有人聽時框要置中，左右一起讓。
+        let maxWidth: CGFloat = size.width - right - (listener ? right : edge)
+        result.size.width = min(max(result.width, minimum.width), maxWidth)
         if listener {
             result.origin.x = (size.width - result.width) / 2
         } else {
-            result.origin.x = min(max(result.minX, edge), size.width - edge - result.width)
+            result.origin.x = min(max(result.minX, edge), size.width - right - result.width)
         }
-        result.origin.y = min(max(result.minY, topInset), lowest - result.height)
         return result
     }
 
     /// 存下來的比例換成這台手機上的位置。沒存過就是預設位置。
-    static func resolve(_ stored: CGRect?, in size: CGSize, listener: Bool) -> CGRect {
-        guard let stored else { return constrain(standard(in: size), in: size, listener: listener) }
+    /// 只管畫在哪，存的值不動。
+    static func resolve(_ stored: CGRect?, in size: CGSize, listener: Bool,
+                        avoiding obstacles: PromptObstacles = PromptObstacles()) -> CGRect {
+        guard let stored else {
+            return constrain(standard(in: size), in: size, listener: listener, avoiding: obstacles)
+        }
         let rect = CGRect(x: stored.minX * size.width, y: stored.minY * size.height,
                           width: stored.width * size.width, height: stored.height * size.height)
-        return constrain(rect, in: size, listener: listener)
+        return constrain(rect, in: size, listener: listener, avoiding: obstacles)
     }
 
     /// 存成比例，換手機、換尺寸都套得上。
@@ -178,6 +199,8 @@ struct PromptKeys: View {
     /// 剛點過提詞，或開著旁白。
     let isRevealed: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var isLost: Bool {
         tools.showsVoice && tools.voice == .lost
     }
@@ -217,8 +240,8 @@ struct PromptKeys: View {
             }
         }
         .transition(.opacity)
-        .animation(.easeInOut(duration: 0.2), value: isOpen)
-        .animation(.easeInOut(duration: 0.2), value: tools.voice)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isOpen)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: tools.voice)
     }
 }
 
@@ -533,6 +556,8 @@ struct PromptFrameEditor: View {
     let rect: CGRect
     /// 有人聽：只能上下拉、在上半部。
     let listener: Bool
+    /// 跟主畫面讓開同一批鍵，放開後才不會再跳一下。
+    let obstacles: PromptObstacles
     let onDrag: (CGRect) -> Void
     let onCommit: (CGRect) -> Void
 
@@ -691,7 +716,7 @@ struct PromptFrameEditor: View {
 
     private func moved(_ base: CGRect, by translation: CGSize) -> CGRect {
         let dx: CGFloat = listener ? 0 : translation.width
-        return PromptFrame.constrain(base.offsetBy(dx: dx, dy: translation.height), in: size, listener: listener)
+        return constrained(base.offsetBy(dx: dx, dy: translation.height))
     }
 
     /// 拖右下角。置中的時候往右拉一點，兩邊一起變寬。
@@ -700,12 +725,16 @@ struct PromptFrameEditor: View {
         var width: CGFloat = base.width + translation.width * (listener ? 2 : 1)
         if snap { width = (width / 8).rounded() * 8 }
         let next = CGRect(x: base.minX, y: base.minY, width: width, height: base.height + translation.height)
-        return PromptFrame.constrain(next, in: size, listener: listener)
+        return constrained(next)
     }
 
     /// 旁白上下滑一下移動一點。
     private func nudge(_ dy: CGFloat) {
-        onCommit(PromptFrame.constrain(rect.offsetBy(dx: 0, dy: dy), in: size, listener: listener))
+        onCommit(constrained(rect.offsetBy(dx: 0, dy: dy)))
+    }
+
+    private func constrained(_ next: CGRect) -> CGRect {
+        PromptFrame.constrain(next, in: size, listener: listener, avoiding: obstacles)
     }
 }
 

@@ -102,6 +102,30 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(record.waitForExistence(timeout: slow(10)), "停不下來")
     }
 
+    /// 倒數中點提詞叫出的鍵，要撐過換秒，不能一秒內就收。
+    func testCountdownKeysStay() throws {
+        let app = launchCamera(["-debugFakeRolling", "YES", "-countdown", "<integer>30</integer>",
+                                "-recordPrecheck", "<false/>"])
+        let record = app.buttons["開始錄影"].firstMatch
+        XCTAssertTrue(record.waitForExistence(timeout: slow(30)), "沒有錄影鍵")
+        let down = app.buttons["往下跳"].firstMatch
+        // 倒數中再按一次是取消，所以只在還沒開始時按。
+        for _ in 0..<5 where record.exists {
+            if record.isHittable { record.tap() }
+            _ = record.waitForNonExistence(withTimeout: slow(3))
+        }
+        XCTAssertFalse(record.exists, "沒有開始倒數")
+        var stayed = false
+        // 機器慢的時候查一次就可能超過四秒，多試幾次。
+        for _ in 0..<3 where !stayed {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+            guard down.waitForExistence(timeout: 3) else { continue }
+            Thread.sleep(forTimeInterval: 1.2)
+            stayed = down.exists
+        }
+        XCTAssertTrue(stayed, "倒數中點出來的鍵一秒內就收了")
+    }
+
     /// 整篇漏講的補錄：字再多，錄影鍵、重錄、用這段都要在螢幕裡。
     func testLongPatchKeepsControlsOnScreen() throws {
         let app = launch("patch")
@@ -326,7 +350,10 @@ final class ScreensUITests: XCTestCase {
         XCTAssertLessThanOrEqual(pause.frame.maxY, app.buttons["開始錄影"].firstMatch.frame.minY, "暫停壓到錄影鍵")
         sleep(1)
         shot(app, "screen-62-low-prompt")
+        // 捲超過四秒才按暫停，鍵也要再留一下。
+        sleep(4)
         pause.tap()
+        XCTAssertTrue(app.buttons["試捲"].firstMatch.waitForExistence(timeout: 3), "按了暫停，提詞的鍵馬上不見")
 
         more.tap()
         let frameKey = app.buttons["調整提詞框位置和大小"].firstMatch

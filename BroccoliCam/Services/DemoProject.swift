@@ -155,7 +155,7 @@ enum DemoProject {
     }
 
     /// 「接著編輯」的示範（-debugDemoProject resume）：一支已經存過照片、剪掉一段、完成頁還開著 App 就被關掉的影片。
-    /// 清單寫好之後開主畫面，提示條要出「接著編輯」，按了回到完成頁、剪掉的那段還在。
+    /// 清單寫好之後開主畫面，素材縮圖有數字，素材頁最上面那條按「接著編輯」回到完成頁、剪掉的那段還在。
     static func makeInterrupted() async throws {
         let made = try await makeFinish()
         guard var project = await FinishModel.existingProject(for: made) else {
