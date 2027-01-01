@@ -13,7 +13,7 @@ import UIKit
 /// 時間設計成一鍵剪剛好剪 6 處共 18 秒（開頭空白 1.8、重講 3.0、停頓 2.4、4.2、4.5、結尾空白 2.1），1:44 → 1:26。
 /// 每次開都重建一份新的專案，舊的示範專案刪掉，測試每次都從「還沒剪」開始。影片本身只做一次，存在 Caches 重複用。
 enum DemoProject {
-    /// 啟動參數寫的情境：cut、finish、look、lookFinish，截圖用的 home、materials、achievements（後面可以接 Empty、Last、Full、Banner）、settings、patch、patches、misses、resume、updateNotice、support、paywall、pass。
+    /// 啟動參數寫的情境：cut、finish、look、lookFinish，截圖用的 home、materials、achievements（後面可以接 Empty、Last、Full、Banner）、settings、patch、patches、misses、resume、updateNotice、support、paywall、pass、marks。
     static var mode: String? {
         guard let value = UserDefaults.standard.string(forKey: "debugDemoProject"), !value.isEmpty else { return nil }
         return value
@@ -677,6 +677,7 @@ private final class CreatorFrames {
 /// settings 用跟 achievements 一樣的紀錄開設定頁（最上面的成就卡才有郵票可以排）。
 /// patch 直接開補錄畫面（整篇漏講的長稿），patches 是一次補三處（-debugPatchCount 改處數），misses 是完成頁那張檢查小卡、漏講五處，resume 是編輯到一半被關掉、重開之後的主畫面。
 /// paywall 直接打開付費頁，pass 打開設定裡的「後製全開」內頁；額度和買斷的結果用 -debugPass、-debugPurchase 指定（見 PassDemo）。
+/// marks 是「少字、全螢幕」改版的共用零件（LessTextDemoView）。
 /// updateNotice 是更新提示在首頁的樣子（UpdateNoticeDemoView），App Store 的回應是假的，不連網。
 struct DemoProjectView: View {
     let mode: String
@@ -702,6 +703,8 @@ struct DemoProjectView: View {
                 UpdateNoticeDemoView()
             } else if mode == "support" {
                 SupportChatDemoView()
+            } else if mode == "marks" {
+                LessTextDemoView()
             } else if mode == "paywall" {
                 PaywallDemoView()
             } else if mode == "pass" {
@@ -759,7 +762,7 @@ struct DemoProjectView: View {
             }
         }
         .task {
-            guard mode != "home", !["patch", "patches", "misses", "updateNotice", "support", "paywall", "pass"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
+            guard mode != "home", !["patch", "patches", "misses", "updateNotice", "support", "paywall", "pass", "marks"].contains(mode), !screenReady, projectID == nil, recorded == nil, problem == nil else { return }
             do {
                 if mode == "materials" {
                     let made = try await DemoProject.makeFinish()

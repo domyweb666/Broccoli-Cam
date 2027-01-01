@@ -7,6 +7,7 @@ import XCTest
 /// 錄前暖身用 home 按「暖身」，呼吸那步和最後一頁各截一張。
 /// 更新提示用 updateNotice（首頁的樣子）和 settings 最下面的測試開關，一般字級和最大字級各截。
 /// 支援對話用 support（網址是假的，連不到官網），只看送出前的說明頁，不按同意；一般字級和最大字級各截。
+/// 「少字、全螢幕」改版的共用零件用 marks：工具鍵的記號、按住不算按、半頁、進度條。
 /// 截圖檔名 screen- 開頭。
 final class ScreensUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -707,6 +708,63 @@ final class ScreensUITests: XCTestCase {
         dismissPermissionAlerts()
         sleep(3)
         XCTAssertFalse(app.buttons["暖身"].firstMatch.exists, "關掉錄前暖身還看得到暖身鈕")
+    }
+
+    /// 共用零件：記號的旁白、按住放開不會觸發、半頁開著時後面的摸不到、黃點和拖曳分得開、三種關法。
+    func testLessTextParts() throws {
+        let app = launch("marks")
+        let look = app.buttons["畫面，未完成"].firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: slow(30)), "共用零件的示範沒打開")
+        for name in ["剪輯，未完成", "字幕，還有 3 句要確認", "聲音，做好了"] {
+            XCTAssertTrue(app.buttons[name].firstMatch.exists, "沒有：\(name)")
+        }
+        sleep(1)
+        shot(app, "screen-120-marks")
+
+        let close = app.buttons["關閉"].firstMatch
+        look.press(forDuration: 1.5)
+        XCTAssertFalse(close.waitForExistence(timeout: 2), "按住放開也觸發了")
+        look.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: slow(5)), "按一下沒有打開半頁")
+        sleep(1)
+        XCTAssertFalse(app.buttons["剪輯，未完成"].firstMatch.exists, "半頁開著，旁白還摸得到後面的鍵")
+        shot(app, "screen-121-half-sheet")
+
+        let track = text(app, "播放位置")
+        XCTAssertTrue(track.exists, "沒有進度條")
+        XCTAssertEqual(track.value as? String, "0:12")
+        track.coordinate(withNormalizedOffset: CGVector(dx: 0.31, dy: 0.5)).tap()
+        XCTAssertTrue(text(app, "點了黃點 1").waitForExistence(timeout: slow(5)), "點黃點沒反應")
+        XCTAssertEqual(track.value as? String, "0:12", "點黃點不該跳")
+        track.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: track.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(text(app, "放開了").waitForExistence(timeout: slow(5)), "拖完沒有說放開")
+        XCTAssertNotEqual(track.value as? String, "0:12", "拖曳沒有動")
+
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(withTimeout: slow(5)), "按關閉沒有關")
+        look.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: slow(5)), "關掉之後打不開")
+        sleep(1)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        XCTAssertTrue(close.waitForNonExistence(withTimeout: slow(5)), "點後面變暗的地方沒有關")
+    }
+
+    /// 最大的字：半頁的關閉鍵要在螢幕裡，最下面那顆捲得到。
+    func testLessTextPartsLargest() throws {
+        let app = launch("marks", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let look = app.buttons["畫面，未完成"].firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: slow(30)), "共用零件的示範沒打開")
+        for _ in 0..<4 where !look.isHittable { app.swipeUp() }
+        look.tap()
+        let close = app.buttons["關閉"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: slow(5)), "半頁沒打開")
+        sleep(1)
+        shot(app, "screen-122-half-sheet-largest")
+        XCTAssertTrue(app.frame.contains(close.frame), "關閉鍵跑出螢幕：\(close.frame)")
+        let last = app.buttons["這次先存原片"].firstMatch
+        for _ in 0..<6 where !last.isHittable { app.swipeUp() }
+        XCTAssertTrue(last.isHittable, "最下面那顆捲不到")
     }
 
     func testMaterialsLargeText() throws {
