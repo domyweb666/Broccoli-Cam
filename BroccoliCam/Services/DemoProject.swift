@@ -403,6 +403,7 @@ enum DemoProject {
                         isConfirmed: !sentence.isExtra,
                         words: [CaptionWord(text: sentence.text, start: sentence.start, end: sentence.end)])
         }
+        if UserDefaults.standard.bool(forKey: "debugCutExtras") { addCutExtras(to: &project.lines) }
         project.recognition = CaptionRecognition(engine: "示範", onDevice: true, failedRanges: [], coverage: 1)
         let saved = project
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -416,6 +417,35 @@ enum DemoProject {
         }
         UserDefaults.standard.set(project.id.uuidString, forKey: lastKey)
         return (project.id, movie, script)
+    }
+
+    /// 剪一剪的示範（-debugCutExtras YES）：「後來發現…」後面漏講一句，再放 7 處口頭禪（嗯 4、那個 2、然後 1）。
+    /// 有口頭禪的句子每個字都要有時間才找得到，照字數平分。影片、剪得掉的地方都不變。
+    private static func addCutExtras(to lines: inout [CaptionLine]) {
+        let spoken: [String: [String]] = [
+            "早上起床先不要看手機": ["嗯", "早上起床先不要看手機"],
+            "先想今天最重要的一件事": ["先想", "那個", "今天最重要的一件事"],
+            "把它寫在紙上，放在看得到的地方": ["把它寫在紙上，", "嗯", "放在看得到的地方"],
+            "中間有人找你，先記下來": ["然後", "中間有人找你，先記下來"],
+            "一開始會很不習慣": ["一開始", "嗯", "會很不習慣"],
+            "總覺得漏掉了什麼訊息": ["總覺得", "那個", "漏掉了什麼訊息"],
+            "但做了一個禮拜之後": ["但做了", "嗯", "一個禮拜之後"]
+        ]
+        for index in lines.indices {
+            guard let parts = spoken[lines[index].text] else { continue }
+            let text: String = parts.joined()
+            let step: Double = (lines[index].end - lines[index].start) / Double(text.count)
+            var cursor: Double = lines[index].start
+            lines[index].text = text
+            lines[index].heardText = text
+            lines[index].words = parts.map { part -> CaptionWord in
+                let word = CaptionWord(text: part, start: cursor, end: cursor + step * Double(part.count))
+                cursor = word.end
+                return word
+            }
+        }
+        lines.append(CaptionLine(text: "重要的事先排進去", scriptText: "重要的事先排進去", heardText: nil,
+                                 start: 23.5, end: 23.9, status: .missing, isHidden: true))
     }
 
     // MARK: - 做影片

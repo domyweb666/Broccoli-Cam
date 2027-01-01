@@ -1,46 +1,46 @@
 import SwiftUI
+import UIKit
 
-/// 口頭禪清單（剪一剪頁的「找口頭禪」打開的半頁）。一處一列：時間、前後文、勾選。
-/// 點字試聽那一處（播原片），勾了才剪；勾和不勾都是改剪一剪那一串剪法，所以復原、救回、匯出照舊。
-/// 顏色、列的樣子照剪一剪頁（CutLook）。
+/// 口頭禪一個字一組：「嗯」4 處、「那個」2 處。連著的「嗯嗯」算「嗯」。
+struct FillerGroup: Identifiable {
+    let word: String
+    let kind: FillerWords.Kind
+    var items: [FillerWords.Candidate]
+
+    var id: String { word }
+
+    /// 語助詞排前面，再照第一次出現的先後。
+    static func make(_ found: [FillerWords.Candidate]) -> [FillerGroup] {
+        var groups: [FillerGroup] = []
+        for item in found {
+            let word: String = item.kind == .sound ? String(item.text.prefix(1)) : item.text
+            if let index = groups.firstIndex(where: { $0.word == word }) {
+                groups[index].items.append(item)
+            } else {
+                groups.append(FillerGroup(word: word, kind: item.kind, items: [item]))
+            }
+        }
+        return groups.filter { $0.kind == .sound } + groups.filter { $0.kind == .phrase }
+    }
+}
+
+/// 口頭禪（剪一剪頁上面那顆「嗯、那個」打開的半頁）。上面選字，一次選起來；下面一處一列，先聽再按剪刀選。
+/// 一開始都不選。按「剪掉 N 個」才真的剪，算一步復原；已經剪掉的在這裡也能救回。
 struct FillerListView: View {
     @ObservedObject var model: CutEditorModel
-    @Environment(\.dismiss) private var dismiss
+    let onDone: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// 選起來要剪的（Candidate.id）。
+    @State private var picks: Set<String> = []
 
     var body: some View {
         let found: [FillerWords.Candidate] = model.fillers
-        VStack(spacing: 0) {
-            header
-            if found.isEmpty {
-                empty
-            } else {
-                summary(found)
-                list(found)
-            }
+        if found.isEmpty {
+            empty
+        } else {
+            chooser(found)
         }
-        .overlay(alignment: .bottom) {
-            noteBubble
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(CutLook.sheet)
-    }
-
-    /// 標題置中，右邊「完成」。
-    private var header: some View {
-        ZStack {
-            Text("口頭禪")
-                .font(.headline)
-                .foregroundStyle(Color.white)
-                .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 0) {
-                Spacer(minLength: 4)
-                CaptionTextButton(title: "完成") { dismiss() }
-            }
-        }
-        .padding(.horizontal, 4)
-        .padding(.top, 12)
-        .frame(minHeight: 56)
     }
 
     /// 沒找到。辨識不一定會把「嗯」寫出來，所以不說「沒有口頭禪」。
@@ -55,138 +55,173 @@ struct FillerListView: View {
                 .multilineTextAlignment(.center)
         }
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
     }
 
-    /// 找到幾處，加一顆把還沒勾的「嗯」「呃」一次勾起來的鈕。「那個」「然後」不在裡面，要自己聽過再勾。
-    private func summary(_ found: [FillerWords.Candidate]) -> some View {
-        let cuts: [CaptionCut] = model.project.cuts
-        let timeline: EditTimeline = model.timeline
-        let sounds: [FillerWords.Candidate] = found.filter { item in
-            item.kind == .sound && FillerWords.state(of: item, cuts: cuts, timeline: timeline) == .kept
-        }
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 8) {
-                Text("找到 \(found.count) 處，要剪的再勾")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(CutLook.text85)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !sounds.isEmpty {
-                    CaptionTextButton(title: "嗯呃全選") { model.cutFillers(sounds) }
-                        .padding(.trailing, -8)
-                }
+    private func chooser(_ found: [FillerWords.Candidate]) -> some View {
+        let kept: [FillerWords.Candidate] = model.keptFillers(found)
+        let picked: [FillerWords.Candidate] = kept.filter { picks.contains($0.id) }
+        return VStack(spacing: 16) {
+            if !kept.isEmpty {
+                chips(FillerGroup.make(kept))
             }
-            .frame(minHeight: 44)
-            Text("點字可以試聽。「那個」「然後」常常是正常講話，聽過再勾。")
-                .font(.caption)
-                .foregroundStyle(CutLook.text60)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 8)
+            if let phrase = picked.first(where: { $0.kind == .phrase }) {
+                Text("「\(phrase.text)」常常是正常講話，先聽過再剪。")
+                    .font(.footnote)
+                    .foregroundStyle(CutLook.text72)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            list(found)
+            WideKey(picked.isEmpty ? "先選要剪的" : "剪掉 \(picked.count) 個", icon: "scissors") {
+                model.cutFillers(picked)
+                onDone()
+            }
+            .disabled(picked.isEmpty)
         }
-        .padding(.horizontal, 16)
     }
 
+    // MARK: - 選字
+
+    private func chips(_ groups: [FillerGroup]) -> some View {
+        let least: CGFloat = dynamicTypeSize.isAccessibilitySize ? 150 : 100
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: least), spacing: 10)], spacing: 10) {
+            ForEach(groups) { group in
+                chip(group)
+            }
+        }
+    }
+
+    private func chip(_ group: FillerGroup) -> some View {
+        let ids: Set<String> = Set(group.items.map(\.id))
+        let isOn: Bool = ids.isSubset(of: picks)
+        return Button {
+            if isOn {
+                picks.subtract(ids)
+            } else {
+                picks.formUnion(ids)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(group.word)
+                    .fontWeight(.medium)
+                Text("\(ids.count)")
+                    .fontWeight(.bold)
+                    .monospacedDigit()
+            }
+            .font(.body)
+            .lineLimit(1)
+            .foregroundStyle(isOn ? CutLook.ink : Color.white)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(isOn ? Theme.accent : CutLook.sheetKey, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("全選「\(group.word)」，\(ids.count) 處")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    // MARK: - 每一處
+
+    /// 自己捲，底下那顆「剪掉」才一直看得到。
     private func list(_ found: [FillerWords.Candidate]) -> some View {
         let cuts: [CaptionCut] = model.project.cuts
         let timeline: EditTimeline = model.timeline
-        return ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(found) { item in
-                    row(item, FillerWords.state(of: item, cuts: cuts, timeline: timeline))
+        return HugOrScroll(most: UIScreen.main.bounds.height * 0.42) {
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(found) { item in
+                        FillerRow(item: item, state: FillerWords.state(of: item, cuts: cuts, timeline: timeline),
+                                  isPicked: picks.contains(item.id),
+                                  onPlay: { model.audition(start: item.start, end: item.end) },
+                                  onPick: { pick(item) },
+                                  onRestore: { model.restoreFiller(item) })
+                    }
                 }
             }
-        }
-        .frame(maxHeight: .infinity)
-    }
-
-    /// 一列加底下的分隔線。
-    private func row(_ item: FillerWords.Candidate, _ state: FillerWords.State) -> some View {
-        VStack(spacing: 0) {
-            FillerRow(item: item, state: state,
-                      onPlay: { model.audition(item) },
-                      onToggle: { model.setFiller(item, cut: state != .cut) })
-            Rectangle()
-                .fill(CutLook.fill12)
-                .frame(height: 0.5)
-                .padding(.leading, 12)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
-    /// 剪一剪頁閃一下的字被這一頁蓋住了，在這裡也放一份。
-    @ViewBuilder
-    private var noteBubble: some View {
-        if let note = model.note {
-            Text(note)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(.black.opacity(0.8), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.2)))
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
-                .allowsHitTesting(false)
+    private func pick(_ item: FillerWords.Candidate) {
+        if picks.contains(item.id) {
+            picks.remove(item.id)
+        } else {
+            picks.insert(item.id)
         }
     }
 }
 
-/// 一處口頭禪：時間碼｜前後文（口頭禪那幾個字比較亮）｜勾選。點字試聽。
+/// 一處口頭禪：試聽｜前後文（口頭禪那幾個字比較亮）｜剪刀。已經剪掉的，右邊是救回。
 private struct FillerRow: View {
     let item: FillerWords.Candidate
     let state: FillerWords.State
+    let isPicked: Bool
     let onPlay: () -> Void
-    let onToggle: () -> Void
+    let onPick: () -> Void
+    let onRestore: () -> Void
+
+    private var context: String { item.before + item.text + item.after }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(CutTime.code(item.start))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(CutLook.text60)
-                VStack(alignment: .leading, spacing: 2) {
-                    words
-                        .font(.body)
-                        .multilineTextAlignment(.leading)
-                    if let hint {
-                        Text(hint)
-                            .font(.caption)
-                            .foregroundStyle(CutLook.text60)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onPlay)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("試聽")
-            Button(action: onToggle) {
-                Image(systemName: state == .cut ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(state == .cut ? Theme.accent : CutLook.text60)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+        HStack(alignment: .center, spacing: 12) {
+            Button(action: onPlay) {
+                IconKeyFace(icon: "play.fill", fill: CutLook.sheetKey)
             }
             .buttonStyle(.plain)
-            .disabled(state == .gone)
-            .opacity(state == .gone ? 0.3 : 1)
-            .accessibilityLabel("剪掉「\(item.text)」")
-            .accessibilityValue(state == .cut ? "勾了" : "沒勾")
+            .accessibilityLabel("試聽")
+            .accessibilityValue("\(CutTime.code(item.start))，\(context)")
+            VStack(alignment: .leading, spacing: 2) {
+                words
+                    .font(.body)
+                    .multilineTextAlignment(.leading)
+                if let hint {
+                    Text(hint)
+                        .font(.caption)
+                        .foregroundStyle(CutLook.text60)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if state == .cut {
+                Button(action: onRestore) {
+                    square("arrow.uturn.backward", isOn: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("救回「\(item.text)」")
+                .accessibilityHint(context)
+            } else {
+                Button(action: onPick) {
+                    square("scissors", isOn: isPicked)
+                }
+                .buttonStyle(.plain)
+                .disabled(state == .gone)
+                .opacity(state == .gone ? 0.3 : 1)
+                .accessibilityLabel("剪掉「\(item.text)」")
+                .accessibilityValue(isPicked ? "勾了" : "沒勾")
+                .accessibilityHint(context)
+            }
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 12)
         .frame(minHeight: 56)
     }
 
-    /// 前後文淡一點，口頭禪那幾個字白色加粗。
+    private func square(_ symbol: String, isOn: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(isOn ? CutLook.ink : Color.white)
+            .frame(width: 48, height: 48)
+            .background(isOn ? Theme.accent : CutLook.sheetKey, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+    }
+
+    /// 口頭禪那幾個字奶油白加粗；選起來、剪掉的變灰加刪除線。
     private var words: Text {
-        let before: Text = Text(item.before).foregroundStyle(CutLook.text60)
-        let filler: Text = Text(item.text).foregroundStyle(Color.white).fontWeight(.semibold)
-        let after: Text = Text(item.after).foregroundStyle(CutLook.text60)
-        return Text("\(before)\(filler)\(after)")
+        let isGone: Bool = isPicked || state != .kept
+        let filler: Text = Text(item.text)
+            .foregroundStyle(isGone ? CutLook.todoRing : Theme.accent)
+            .fontWeight(.bold)
+            .strikethrough(isGone)
+        return Text("\(Text(item.before))\(filler)\(Text(item.after))")
+            .foregroundStyle(Color.white)
     }
 
     /// 字下面那行小字。沒有要說的是 nil。

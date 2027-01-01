@@ -3,15 +3,17 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// 剪一剪清單的一列。留著的句子、剪掉的一段、或被別的剪法整句剪掉的句子。
+/// 剪一剪清單的一列。留著的句子、剪掉的一段、被別的剪法整句剪掉的句子、或漏講的一處。
 struct CutRow: Identifiable, Equatable {
     enum Kind: Equatable {
         /// 留著的句子，右邊是剪刀。
         case line(CaptionLine)
         /// 剪掉的一段。lines 是這段剪掉的句子（重講、自己剪的那句，或整句落在裡面的），可能是空的。
         case cut(CaptionCut, lines: [CaptionLine])
-        /// 整句被剪掉、但不屬於任何一條剪法（落在兩條相連的剪法中間）。只顯示，不能按。
+        /// 整句被剪掉、但不屬於哪一條剪法（落在兩條相連的剪法中間）。
         case gone(CaptionLine)
+        /// 漏講的一處（連著漏掉的幾句），可以補錄。
+        case missing([CaptionLine])
     }
 
     let id: UUID
@@ -20,7 +22,7 @@ struct CutRow: Identifiable, Equatable {
     let kind: Kind
 }
 
-/// 剪一剪頁：讀專案、沒字幕先對字幕、一鍵剪、剪一句、救回、復原、存檔、播放原片。
+/// 剪一剪頁：讀專案、沒字幕先對字幕、一鍵剪、剪一句、救回、復原、存檔、播放剪好的樣子。
 /// 存檔和播放的做法照校對頁（CaptionEditorModel）。原片不動，改的只有專案裡的剪法。
 @MainActor
 final class CutEditorModel: ObservableObject {
@@ -68,8 +70,6 @@ final class CutEditorModel: ObservableObject {
     private var scanTask: Task<Void, Never>?
     private var noteTask: Task<Void, Never>?
     private var freshTask: Task<Void, Never>?
-    /// 試聽口頭禪，播過那一處就停。
-    private var auditionTask: Task<Void, Never>?
     /// 補錄畫面還蓋著。
     private var isPatchScreenUp = false
     private var recognizeTicket = 0
@@ -90,10 +90,23 @@ final class CutEditorModel: ObservableObject {
     private var touched = false
     private var dirty = false
 
+    // 播放。時間一律用原時間（跟句子、剪法同一個基準），要跳的時候才換成播放器上的。
     private var timeObserver: Any?
     private var watches = Set<AnyCancellable>()
+    private var itemWatches = Set<AnyCancellable>()
+    /// 播放器裡這一份（或正在換上的那一份）套的是哪些剪法。
+    private var mounted = EditTimeline(duration: 0)
+    private var mountTask: Task<Void, Never>?
+    /// 剪法改了，新的一份還在準備。
+    private var isMounting = false
+    /// 換好、跳好就接著播。
+    private var resumes = false
     private var seeking = false
+    /// 換了影片就加一，上一份還沒跳完的不算。
+    private var seekTicket = 0
     private var scrubTarget: Double?
+    /// 正在試聽，播到這裡（原時間）就停。
+    private var auditionEnd: Double?
 
     struct Limits {
         var portrait: Int
@@ -102,7 +115,7 @@ final class CutEditorModel: ObservableObject {
 
     /// 點一句從它前面幾秒開始播，跟校對頁「點了從那句前 0.5 秒播」一樣。
     static let leadIn: Double = 0.5
-    /// 試聽口頭禪：那一處講完再多播幾秒才停，聽得到後面接什麼。
+    /// 試聽：那一處講完再多播幾秒才停，聽得到後面接什麼。
     static let auditionTail: Double = 0.8
 
     init(id: UUID) {
@@ -112,15 +125,15 @@ final class CutEditorModel: ObservableObject {
 
     // MARK: - 給畫面的
 
-    /// 有在剪的（有啟用的剪法）。畫面用它決定底列是「一鍵剪」還是「看成品／完成」。
+    /// 有在剪的（有啟用的剪法）。
     var hasCuts: Bool { !project.activeCuts.isEmpty }
     var summary: CutSummary { project.cutSummary }
     var timeline: EditTimeline { project.editTimeline }
     /// 找到的口頭禪（照現在的字幕找，每次重算）。
     var fillers: [FillerWords.Candidate] { project.fillers }
 
-    /// 清單：句子和剪掉的段落照時間排。救回的剪法不列（那句變回留著的）。
-    /// 漏講的句子（時間是猜的、沒有講）不列；沒有字的也不列。
+    /// 清單：句子、剪掉的段落、漏講的地方照時間排。救回的剪法不列（那句變回留著的）。
+    /// 漏講的時間是猜的，前後順序照稿子，補錄也插在同一個地方（patchTime）；猜不出來的放最後。沒有字的不列。
     var rows: [CutRow] {
         let lines: [CaptionLine] = project.lines
             .filter { $0.status != .missing && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -148,6 +161,10 @@ final class CutEditorModel: ObservableObject {
         for line in lines where !claimed.contains(line.id) {
             let kind: CutRow.Kind = removed.contains(line.id) ? .gone(line) : .line(line)
             result.append(CutRow(id: line.id, time: line.start, kind: kind))
+        }
+        for group in project.missingGroups {
+            guard let first = group.first else { continue }
+            result.append(CutRow(id: first.id, time: first.start.isFinite ? first.start : .infinity, kind: .missing(group)))
         }
         // 同一秒的話剪掉的排前面（剪掉的段落多半在句子前面）。
         return result.enumerated().sorted { first, second in
@@ -179,7 +196,6 @@ final class CutEditorModel: ObservableObject {
         scanTask?.cancel()
         scanTask = nil
         freshTask?.cancel()
-        auditionTask?.cancel()
         fresh = nil
         isScanning = false
         recognizeTicket += 1
@@ -189,7 +205,7 @@ final class CutEditorModel: ObservableObject {
 
     func leaveForeground(toBackground: Bool) {
         if dirty || (toBackground && touched) { saveNow(force: true, backup: toBackground) }
-        if toBackground { player.pause() }
+        if toBackground { pause() }
     }
 
     func returnToForeground() {
@@ -199,7 +215,7 @@ final class CutEditorModel: ObservableObject {
 
     /// 要離開了。寫成功（或沒東西要寫）回 true。
     func finish(_ done: @escaping (Bool) -> Void) {
-        player.pause()
+        halt()
         scanTask?.cancel()
         guard touched else {
             done(true)
@@ -389,6 +405,17 @@ final class CutEditorModel: ObservableObject {
         apply(next.cuts)
     }
 
+    /// 救回一句：這句被好幾條相連的剪法一起剪掉，把碰得到它的都關掉。算一步。
+    func restore(_ line: CaptionLine) {
+        guard !isScanning else { return }
+        let span = line.speechSpan ?? EditTimeline.Span(start: line.start, end: line.end)
+        var next = project
+        for cut in project.activeCuts where cut.start < span.end && span.start < cut.end {
+            next.setCut(cut.id, enabled: false)
+        }
+        apply(next.cuts)
+    }
+
     /// 全部救回。
     func restoreAll() {
         guard !isScanning else { return }
@@ -399,18 +426,20 @@ final class CutEditorModel: ObservableObject {
 
     // MARK: - 口頭禪
 
-    /// 勾或不勾一處口頭禪。勾了是多一條自己剪的剪法，救回、復原跟剪一句一樣。
-    /// 剪完太短、或會多吃到旁邊的字就不剪。
-    func setFiller(_ candidate: FillerWords.Candidate, cut: Bool) {
-        guard phase == .ready, !isScanning else { return }
-        if cut, !FillerWords.isSafe(candidate, in: project.cuts, duration: project.duration) {
-            show("這裡先不剪：剪了會太短，或吃到旁邊的字")
-            return
-        }
-        apply(FillerWords.toggled(candidate, on: cut, in: project.cuts))
+    /// 還留在影片裡的那幾處。
+    func keptFillers(_ found: [FillerWords.Candidate]) -> [FillerWords.Candidate] {
+        let edited: EditTimeline = timeline
+        return found.filter { FillerWords.state(of: $0, cuts: project.cuts, timeline: edited) == .kept }
     }
 
-    /// 一次勾好幾處，算一步（復原一次全部回來）。不安全的那幾處跳過。
+    /// 救回一處剪掉的口頭禪。
+    func restoreFiller(_ candidate: FillerWords.Candidate) {
+        guard phase == .ready, !isScanning else { return }
+        apply(FillerWords.toggled(candidate, on: false, in: project.cuts))
+    }
+
+    /// 一次剪好幾處，算一步（復原一次全部回來）。勾了是多一條自己剪的剪法，救回、復原跟剪一句一樣。
+    /// 剪完太短、或會多吃到旁邊的字的那幾處跳過。
     func cutFillers(_ candidates: [FillerWords.Candidate]) {
         guard phase == .ready, !isScanning else { return }
         var next: [CaptionCut] = project.cuts
@@ -426,16 +455,19 @@ final class CutEditorModel: ObservableObject {
         if skipped > 0 { show("有 \(skipped) 處先不剪：剪了會太短，或吃到旁邊的字") }
     }
 
-    /// 試聽一處：從前面 0.5 秒播到講完再多一點就停。播的是原片，勾了也聽得到那一聲。
-    func audition(_ candidate: FillerWords.Candidate) {
-        guard phase == .ready else { return }
-        play(from: candidate.start)
-        let length: Double = Self.leadIn + max(0, candidate.end - candidate.start) + Self.auditionTail
-        auditionTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.player.pause()
+    /// 試聽一處：從前面 0.5 秒播到講完再多一點就停。那裡有剪掉的地方就先換上整支原片，剪了也聽得到。
+    func audition(start: Double, end: Double) {
+        guard phase == .ready, !isSwapping else { return }
+        auditionEnd = nil
+        let from: Double = max(0, start - Self.leadIn)
+        let to: Double = min(project.duration - 0.1, end + Self.auditionTail)
+        if mounted.removed.contains(where: { $0.start < to && from < $0.end }) || playerProblem != nil {
+            mount([], at: from, playing: true)
+        } else {
+            seek(to: from)
+            resume()
         }
+        auditionEnd = to
     }
 
     /// 復原上一步。可以一直按到開啟這一頁的時候。
@@ -453,10 +485,9 @@ final class CutEditorModel: ObservableObject {
     private func takeOut(_ snapshots: [PatchSnapshot], after lines: [CaptionLine]) {
         guard let first = snapshots.first else { return }
         isSwapping = true
-        auditionTask?.cancel()
         freshTask?.cancel()
         fresh = nil
-        player.pause()
+        halt()
         var next: CaptionProject = project
         next.undoPatches(snapshots, after: lines)
         project = next
@@ -480,10 +511,10 @@ final class CutEditorModel: ObservableObject {
         }
     }
 
-    /// 一步：記下改之前的、換上新的、存檔。
     /// 剪過、但都是自己剪的：還沒用過一鍵剪。
     var canStillOneTap: Bool { !project.cuts.contains { $0.reason != .manual } }
 
+    /// 一步：記下改之前的、換上新的、存檔。
     private func apply(_ cuts: [CaptionCut]) {
         guard cuts != project.cuts, !isSwapping else { return }
         if cuts.filter(\.isEnabled).count > project.activeCuts.count { AchievementStore.shared.record(.cut) }
@@ -503,6 +534,7 @@ final class CutEditorModel: ObservableObject {
         next.updatedAt = Date()
         project = next
         save()
+        followCuts()
     }
 
     // MARK: - 改字、補錄
@@ -528,7 +560,7 @@ final class CutEditorModel: ObservableObject {
         guard phase == .ready, !isScanning, !isPreparingPatch else { return [] }
         isPreparingPatch = true
         defer { isPreparingPatch = false }
-        player.pause()
+        pause()
         let targets = await PatchFlow.targets(project: project, groups: groups.map { $0.map(\.id) }, look: look)
         isPatchScreenUp = !targets.isEmpty
         return targets
@@ -579,7 +611,7 @@ final class CutEditorModel: ObservableObject {
     /// 算一步，按復原就整次拿掉。
     func addPatches(_ takes: [PatchTake]) {
         guard phase == .ready, !isScanning, !isSwapping, takes.first?.target.projectID == id else { return }
-        player.pause()
+        halt()
         isSwapping = true
         Task {
             do {
@@ -639,66 +671,153 @@ final class CutEditorModel: ObservableObject {
         }
     }
 
-    // MARK: - 播放（原片）
+    // MARK: - 播放（剪好的樣子）
 
-    /// 點一列：從那裡前 0.5 秒開始播。
+    /// 點一句：從它前 0.5 秒開始播。前面剪掉了就從剪好的樣子往前算，不會播到剪掉的。
     func play(from time: Double) {
-        auditionTask?.cancel()
-        seek(to: time - Self.leadIn)
-        player.play()
+        guard !isSwapping else { return }
+        let edited: EditTimeline = timeline
+        let target: Double = edited.sourceTime(for: max(0, edited.outputTime(for: time) - Self.leadIn))
+        playEdited(from: target)
     }
 
     func togglePlay() {
-        auditionTask?.cancel()
+        guard !isSwapping else { return }
         if isPlaying {
-            player.pause()
+            pause()
             return
         }
-        if clock.time >= project.duration - 0.1 { seek(to: 0) }
-        player.play()
+        let edited: EditTimeline = timeline
+        let isAtEnd: Bool = edited.outputTime(for: clock.time) >= edited.outputDuration - 0.1
+        playEdited(from: isAtEnd ? 0 : clock.time)
     }
 
     func pause() {
-        auditionTask?.cancel()
-        player.pause()
+        halt()
+        guard auditionEnd != nil else { return }
+        auditionEnd = nil
+        followCuts()
     }
 
     func scrub(to time: Double) {
-        clock.time = time
-        scrubTarget = time
+        if auditionEnd != nil { pause() }
+        // 剪掉的地方停不住，落在接點後面。
+        let target: Double = mounted.sourceTime(for: mounted.outputTime(for: time))
+        clock.time = target
+        scrubTarget = target
         pumpSeek()
     }
 
     private func seek(to time: Double) {
-        let target = min(max(0, time), max(0, project.duration - 0.05))
-        scrub(to: target)
+        scrub(to: min(max(0, time), max(0, project.duration - 0.05)))
     }
 
-    private func pumpSeek() {
-        guard !seeking, let target = scrubTarget, player.currentItem?.status == .readyToPlay else { return }
-        scrubTarget = nil
-        seeking = true
-        let time = CMTime(seconds: target, preferredTimescale: 600)
-        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.seeking = false
-                self?.pumpSeek()
+    private func playEdited(from time: Double) {
+        auditionEnd = nil
+        if mounted.removed != timeline.removed || playerProblem != nil {
+            mount(project.activeCuts, at: time, playing: true)
+        } else {
+            if abs(time - clock.time) > 0.001 { seek(to: time) }
+            resume()
+        }
+    }
+
+    /// 停下來，換影片換到一半的也不接著播。
+    private func halt() {
+        resumes = false
+        player.pause()
+        if isPlaying { isPlaying = false }
+    }
+
+    /// 接著播。影片正在換、位置還沒跳到，就等好了再播，不會先漏出別的地方的聲音。
+    private func resume() {
+        resumes = true
+        if !isPlaying { isPlaying = true }
+        playWhenSettled()
+    }
+
+    private func playWhenSettled() {
+        guard resumes, !isMounting, !seeking, scrubTarget == nil, player.currentItem?.status == .readyToPlay else { return }
+        resumes = false
+        player.play()
+    }
+
+    /// 剪法改了，播放器跟著換成新的樣子。本來在播的接著播；正好播到剛剪掉的地方，就從它後面接。
+    private func followCuts() {
+        let wasPlaying: Bool = isPlaying && auditionEnd == nil
+        auditionEnd = nil
+        if mounted.removed != timeline.removed {
+            mount(project.activeCuts, at: clock.time, playing: wasPlaying)
+        } else if !wasPlaying {
+            halt()
+        }
+    }
+
+    /// 換上套了這些剪法的影片，停在 time（原時間）。連著剪好幾刀，只換最後一次的。
+    private func mount(_ cuts: [CaptionCut], at time: Double, playing: Bool) {
+        mountTask?.cancel()
+        halt()
+        isMounting = true
+        mounted = EditTimeline(duration: project.duration, cuts: cuts)
+        seek(to: time)
+        resumes = playing
+        isPlaying = playing
+        var wanted: CaptionProject = project
+        wanted.cuts = cuts
+        let next: CaptionVideo = CaptionBridge.makeEditedVideo(wanted)
+        mountTask = Task { [weak self] in
+            do {
+                let item: AVPlayerItem = try await next.playerItem()
+                try Task.checkCancellation()
+                self?.install(next, item)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.isMounting = false
+                self?.playbackBroke(error)
             }
         }
     }
 
-    /// 播的是原片（不套剪法、不畫字幕）。
-    private func openPlayer() async throws {
-        releasePlayer()
-        let video = CaptionBridge.makeVideo(project)
-        try await video.prepare()
-        let item: AVPlayerItem = try await video.playerItem()
-        try Task.checkCancellation()
-        self.video = video
+    private func install(_ next: CaptionVideo, _ item: AVPlayerItem) {
+        isMounting = false
+        seekTicket += 1
+        seeking = false
+        playerProblem = nil
+        video = next
+        itemWatches.removeAll()
         player.replaceCurrentItem(with: item)
         player.actionAtItemEnd = .pause
-        watchPlayer()
+        if timeObserver == nil { watchPlayer() }
         watchItem(item)
+    }
+
+    private func pumpSeek() {
+        guard !isMounting, !seeking, let target = scrubTarget, let video,
+              player.currentItem?.status == .readyToPlay else { return }
+        scrubTarget = nil
+        seeking = true
+        let ticket: Int = seekTicket
+        let seconds: Double = min(max(0, video.outputTime(for: target)), max(0, video.duration - 0.05))
+        let time = CMTime(seconds: seconds, preferredTimescale: 600)
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.seekTicket == ticket else { return }
+                self.seeking = false
+                self.pumpSeek()
+                self.playWhenSettled()
+            }
+        }
+    }
+
+    /// 從頭開播放器：播的是剪好的樣子，不畫字幕。
+    private func openPlayer() async throws {
+        releasePlayer()
+        let timeline: EditTimeline = project.editTimeline
+        let next: CaptionVideo = CaptionBridge.makeEditedVideo(project)
+        let item: AVPlayerItem = try await next.playerItem()
+        try Task.checkCancellation()
+        mounted = timeline
+        install(next, item)
     }
 
     private func watchItem(_ item: AVPlayerItem) {
@@ -708,13 +827,15 @@ final class CutEditorModel: ObservableObject {
                 guard let self else { return }
                 MainActor.assumeIsolated {
                     switch status {
-                    case .readyToPlay: self.pumpSeek()
+                    case .readyToPlay:
+                        self.pumpSeek()
+                        self.playWhenSettled()
                     case .failed: self.playbackBroke(self.player.currentItem?.error)
                     default: break
                     }
                 }
             }
-            .store(in: &watches)
+            .store(in: &itemWatches)
         NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
@@ -724,12 +845,12 @@ final class CutEditorModel: ObservableObject {
                     self.playbackBroke(error)
                 }
             }
-            .store(in: &watches)
+            .store(in: &itemWatches)
     }
 
     private func playbackBroke(_ error: Error?) {
+        halt()
         guard playerProblem == nil else { return }
-        player.pause()
         playerProblem = "影片播不出來"
         log("剪一剪預覽播不出來：\(error?.localizedDescription ?? "影音服務重新啟動")")
     }
@@ -740,7 +861,8 @@ final class CutEditorModel: ObservableObject {
             .sink { [weak self] status in
                 guard let self else { return }
                 MainActor.assumeIsolated {
-                    self.isPlaying = status != .paused
+                    // 等著接著播的時候播放器是停的，畫面上還是算在播。
+                    self.isPlaying = status != .paused || self.resumes
                 }
             }
             .store(in: &watches)
@@ -754,24 +876,30 @@ final class CutEditorModel: ObservableObject {
     }
 
     private func ticked(_ seconds: Double) {
-        guard seconds.isFinite, !seeking, scrubTarget == nil else { return }
-        clock.time = seconds
-        let current = project.lines.first { $0.start <= seconds && seconds < $0.end }?.id
+        guard seconds.isFinite, !isMounting, !seeking, scrubTarget == nil, let video else { return }
+        let now: Double = video.sourceTime(for: seconds)
+        clock.time = now
+        let current = project.lines.first { $0.status != .missing && $0.start <= now && now < $0.end }?.id
         if current != playingID { playingID = current }
+        if let end = auditionEnd, now >= end { pause() }
     }
 
     private func releasePlayer() {
-        player.pause()
+        mountTask?.cancel()
+        halt()
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
         }
         watches.removeAll()
+        itemWatches.removeAll()
         player.replaceCurrentItem(with: nil)
         video = nil
+        isMounting = false
+        seekTicket += 1
         seeking = false
         scrubTarget = nil
-        isPlaying = false
+        auditionEnd = nil
     }
 
     // MARK: - 提示
