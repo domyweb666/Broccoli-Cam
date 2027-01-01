@@ -165,11 +165,15 @@ final class CutEditorUITests: XCTestCase {
         shot(app, "cut-08-playing-edited")
 
         // 播的時候剪：還在播、時間還在走。
+        // 慢的機器光是找剪刀，影片就播完了。先找好，再從第一句重播，馬上剪。
+        let first = text(app, "大家好，今天想跟你聊一本書")
         guard let cut = scissors(app, beside: "我以前總覺得時間不夠用") else { return XCTFail("沒有剪刀") }
+        first.tap()
         cut.tap()
         expect(button(app, "救回：我以前總覺得時間不夠用"), "剪掉的句子")
         expectMoving(app, "播的時候剪一句")
-        // 播的時候救回。
+        // 播的時候救回。一樣先重播，免得等到播完。
+        first.tap()
         button(app, "救回：我以前總覺得時間不夠用").tap()
         expect(text(app, "我以前總覺得時間不夠用"), "救回的句子")
         expectMoving(app, "播的時候救回一句")

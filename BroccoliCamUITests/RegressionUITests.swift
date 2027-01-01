@@ -132,14 +132,14 @@ final class RegressionUITests: XCTestCase {
         expect(timeLine, "這本書改變了我看時間的方式", timeout: 10)
         if timeLine.exists {
             timeLine.tap()
+            // 點了句子會從那句前 0.5 秒開始播，這句 8.0～12.0 秒。先按暫停停在這句裡，截到的影片上才有放大變綠的「時間」；
+            // 慢的機器邊播邊找鍵，一次要二三十秒，會逾時。
+            let pause = button(app, "暫停")
+            if pause.waitForExistence(timeout: slow(3)) { pause.tap() }
             expect(button(app, "放大字"), "放大字", timeout: 10)
             button(app, "放大字").tap()
             expect(button(app, "放大「時間」"), "放大的字：時間", timeout: 10)
             expect(button(app, "這句不放大"), "放大的字：不放大")
-            // 點了句子會從那句前 0.5 秒開始播，這句 8.0～12.0 秒。等兩秒再截會播過頭、畫面上沒字幕，
-            // 先按暫停停在這句裡，截到的影片上才有放大變綠的「時間」。
-            let pause = button(app, "暫停")
-            if pause.waitForExistence(timeout: slow(3)) { pause.tap() }
             sleep(1)
             shot(app, "regress-04-emphasis")
         }

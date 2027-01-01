@@ -86,16 +86,19 @@ final class CaptionInlineUITests: XCTestCase {
 
     func testTypeInPlaceThenNextLine() throws {
         let app = openList()
-        // 用 button 找：用文字找會先找到整張卡片，中間是「拆開」。
-        let before = button(app, "我以前總覺得時間不夠用").frame
+        // 點開的那句，不管用文字還是按鍵找，拿到的框都是整張卡片（高 140），正中間是「拆開」。
+        // 所以上下對齊同一排的鉛筆，左邊從卡片往內 16 點才是字。
+        let card = button(app, "我以前總覺得時間不夠用").frame
+        let pencil = button(app, "改字").frame
+        let textLeft: CGFloat = card.minX + 16
         // 點在第四個字附近，游標要在那裡，不是最後面。
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: before.minX + 20 * 4, dy: before.midY)).tap()
+            .withOffset(CGVector(dx: textLeft + 20 * 4, dy: pencil.midY)).tap()
         let box = app.textViews["這句字幕"].firstMatch
         expect(box, "原地的輸入框")
         expect(button(app, "改好了"), "改好了的勾")
         expect(button(app, "樣式"), "還在同一頁")
-        XCTAssertEqual(box.frame.minX, before.minX, accuracy: 2, "換成輸入框時字左右跳了")
+        XCTAssertEqual(box.frame.minX, textLeft, accuracy: 2, "換成輸入框時字左右跳了")
         let keyboard = app.keyboards.firstMatch
         _ = keyboard.waitForExistence(timeout: slow(10))
         sleep(1)
