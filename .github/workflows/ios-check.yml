@@ -147,6 +147,9 @@ jobs:
           - name: 剪一剪截圖
             key: cut
             only: -only-testing:BroccoliCamUITests/CutEditorUITests
+          - name: 分段錄影截圖
+            key: beads
+            only: -only-testing:BroccoliCamUITests/SegmentBeadsUITests
     steps:
       - uses: actions/checkout@v4
 

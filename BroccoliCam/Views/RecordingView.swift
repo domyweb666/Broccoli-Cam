@@ -267,7 +267,9 @@ struct RecordingView: View {
         ZStack {
             if isLive {
                 LiveRow(isRecording: viewModel.phase == .recording || viewModel.phase == .finishing,
-                        elapsed: viewModel.elapsed)
+                        elapsed: viewModel.elapsed,
+                        piece: viewModel.isSegmented ? viewModel.currentIndex + 1 : nil,
+                        pieceCount: viewModel.pieces.count)
             } else {
                 homeKeys
             }
@@ -1955,11 +1957,14 @@ private struct HomeInfoRow: View {
     }
 }
 
-/// 錄影中錄影鍵兩邊：左時間、右收音。倒數時還沒有時間，只有收音。
+/// 錄影中錄影鍵兩邊：左時間（分段錄影時再加第幾段）、右收音。倒數時還沒有時間，只有收音。
 private struct LiveRow: View {
     @EnvironmentObject private var camera: CameraService
     let isRecording: Bool
     let elapsed: TimeInterval
+    /// 正在錄第幾段，從 1 開始；一鏡到底是 nil。
+    let piece: Int?
+    let pieceCount: Int
 
     var body: some View {
         // 左右各一半、中間留給停止鍵，字再大也不會壓過去。
@@ -1992,10 +1997,24 @@ private struct LiveRow: View {
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .layoutPriority(1)
+            if let piece {
+                Text("\(piece)／\(pieceCount)")
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
         }
         .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("錄了 \(time)")
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        guard let piece else { return "錄了 \(time)" }
+        return "錄了 \(time)，第 \(piece) 段，共 \(pieceCount) 段"
     }
 
     private var time: String {

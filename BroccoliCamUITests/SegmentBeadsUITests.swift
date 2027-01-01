@@ -56,4 +56,41 @@ final class SegmentBeadsUITests: XCTestCase {
                       "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]),
               "screen-42-beads-large")
     }
+
+    /// 錄影中分段列收起來，時間旁邊要看得到錄到第幾段，而且不能壓到停止鍵。
+    private func checkRolling(_ extra: [String], _ name: String) {
+        let app = launch(["-debugFakePreview", "YES", "-debugFakeRolling", "YES",
+                          "-countdown", "<integer>0</integer>", "-recordPrecheck", "<false/>"] + extra)
+        dismissPermissionAlerts()
+        let record = app.buttons["開始錄影"].firstMatch
+        XCTAssertTrue(record.waitForExistence(timeout: slow(30)), "沒有錄影鍵")
+        let stop = app.buttons["停止"].firstMatch
+        // 剛打開時還在讀段落，錄影鍵會先不理人。
+        for _ in 0..<5 where !stop.exists {
+            if record.exists, record.isHittable { record.tap() }
+            _ = stop.waitForExistence(timeout: slow(3))
+        }
+        XCTAssertTrue(stop.exists, "沒有開始錄")
+        let clock = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "錄了 0:", "第 1 段，共 6 段"))
+            .firstMatch
+        XCTAssertTrue(clock.waitForExistence(timeout: slow(5)), "時間旁邊沒有第幾段")
+        if clock.exists, stop.exists {
+            XCTAssertLessThanOrEqual(clock.frame.maxX, stop.frame.minX, "第幾段壓到停止鍵")
+        }
+        sleep(1)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testRollingShowsPiece() throws {
+        checkRolling([], "screen-43-rolling-piece")
+    }
+
+    func testRollingShowsPieceLargeText() throws {
+        checkRolling(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"],
+                     "screen-44-rolling-piece-large")
+    }
 }
