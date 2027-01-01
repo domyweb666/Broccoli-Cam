@@ -66,7 +66,7 @@ struct SettingsView: View {
     // 每一區各自一個屬性，整張表寫在一起編譯器會算不完。
     private var form: some View {
         // 別處已經有的，這裡不再重複一份：
-        // 看多少字、有人聽、顯示我的畫面、即時反應（QC-0012，回報 #94）和構圖線，在主畫面的「拍攝模式」選單；
+        // 看多少字、有人聽、自己黑屏、即時反應（QC-0012，回報 #94）和構圖線，在主畫面的「拍攝模式」；
         // 文字大小、提詞框位置、語音跟隨、畫面優化的開關，在主畫面；素材從主畫面的工具列進；
         // 「成品另存一份」和字幕專案在素材頁；這支影片的字幕樣式在校對頁，新影片用的在「我的風格」。
         Form {
@@ -214,13 +214,13 @@ struct SettingsView: View {
         }
     }
 
-    /// 構圖線選哪一種、濃淡、頭像框大小、錄影中留不留，都在主畫面的「拍攝模式」選單。這裡只留那邊沒有的。
+    /// 構圖線選哪一種、濃淡、頭像框大小，都在主畫面的「拍攝模式」選單。這裡只留那邊沒有的。
     private var guideSection: some View {
         Section {
             if settings.guideStyle == .head {
                 // 品牌外觀二選一（40-decisions #13）：虛線橢圓或 App 圖示那種四角括號，多米真機切著比。
                 Toggle("頭像框角括號", isOn: $settings.brandCorners)
-                // 偵測到臉、但頭不在框裡：框和畫面四周變紅。沒偵測到臉照舊不警告。
+                // 準備錄的時候，偵測到臉、但頭不在框裡：框變紅。錄影中不畫框。
                 Toggle("頭不在框裡時變紅", isOn: $settings.redFrameAlert)
             }
             // 主畫面預設只放語音跟隨和一鍵優化，要的人自己打開（回報 #87）。
@@ -479,93 +479,6 @@ struct SettingsView: View {
     /// 模式選單的構圖區也用這個顯示百分比。
     static func percent(_ value: Double) -> String {
         "\(Int((value * 100).rounded()))%"
-    }
-}
-
-/// 構圖線三選一：關、頭像框、九宮格。主畫面的模式選單在用，設定頁不再放一份。
-struct GuidePicker: View {
-    @EnvironmentObject private var settings: SettingsStore
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ForEach(GuideStyle.allCases) { style in
-                styleButton(style)
-            }
-        }
-    }
-
-    private func styleButton(_ style: GuideStyle) -> some View {
-        let selected = settings.guideStyle == style
-        return Button {
-            settings.guideStyle = style
-        } label: {
-            VStack(spacing: 10) {
-                GuideThumb(style: style, color: selected ? Color.black : Color.white)
-                Text(style.label)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .modifier(ModeCard(selected: selected, height: 116))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// 構圖線的小示意圖：直式畫面裡一個人形輪廓，或一個九宮格。
-private struct GuideThumb: View {
-    let style: GuideStyle
-    let color: Color
-
-    private let w: CGFloat = 34
-    private let h: CGFloat = 58
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 5)
-                .fill(color.opacity(0.22))
-            switch style {
-            case .off:
-                EmptyView()
-            case .head:
-                head
-            case .grid:
-                grid
-            }
-        }
-        .frame(width: w, height: h)
-        .accessibilityHidden(true)
-    }
-
-    private var head: some View {
-        VStack(spacing: 2) {
-            Ellipse()
-                .stroke(color, lineWidth: 1.5)
-                .frame(width: 15, height: 21)
-            UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10)
-                .stroke(color, lineWidth: 1.5)
-                .frame(width: 26, height: 11)
-        }
-    }
-
-    private var grid: some View {
-        ZStack {
-            HStack(spacing: w / 3) {
-                bar(1.5, h)
-                bar(1.5, h)
-            }
-            VStack(spacing: h / 3) {
-                bar(w, 1.5)
-                bar(w, 1.5)
-            }
-        }
-    }
-
-    private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {
-        Rectangle()
-            .fill(color)
-            .frame(width: width, height: height)
     }
 }
 

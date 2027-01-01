@@ -1,138 +1,29 @@
 import SwiftUI
 import UIKit
 
-/// 正在拉構圖的哪一條滑桿。拉的時候選單降到只剩那一條，露出預覽上的頭像框或格線（30-prototype-spec D2）。
+/// 正在拉構圖的哪一條滑桿。拉的時候半頁降到只剩那一條，露出預覽上的頭像框或格線（30-prototype-spec D2）。
 enum GuideSliderDrag: Equatable {
     case opacity
     case size
 }
 
-/// 主畫面按模式膠囊跳出來的「拍攝模式」選單。按「完成」或往下滑才關，裡面可以一次調好幾樣。
-/// 不透明深色底，上面標題和「完成」，分「提詞」「聆聽者」「我的畫面」「構圖」四組（研究 21 改善 10）。
-struct ModeSheet: View {
-    @EnvironmentObject private var settings: SettingsStore
-    @Environment(\.dismiss) private var dismiss
-
-    /// 人自己把選單拉到最高。
-    @State private var large = false
-    /// 正在拉的構圖滑桿。不是 nil 時選單只剩那一條。
-    @State private var dragging: GuideSliderDrag?
-
-    /// 不透明底，跟復原條、提示條同一個深灰（bc.css --bc-sheet）。玻璃半透明時說明字在彩條上量到 3.7～4.2:1。
-    static let background = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
-
-    /// 拉滑桿時選單的高度：把手、一行名稱和數值、一條滑桿（30-prototype-spec D2 的 124 含底部安全區）。
-    private static let dragHeight: CGFloat = 112
-
-    /// 預設展開的高度，照裡面實際有的東西一段段加起來，剛好看到全部、不會切一半。
-    /// 放不下的時候系統會收到最高，裡面可以捲。
-    private var height: CGFloat {
-        let group: CGFloat = 20                      // 組和組之間
-        let label: CGFloat = 18 + 12                 // 小標一行和下面的空隙
-        // 標題列 60，下面留白 20，加上底部安全區約 40。
-        var total: CGFloat = 60 + 20 + 40
-        total += label + 80                          // 提詞：全稿／提綱／不看
-        total += group + label + SwitchCard.detailHeight // 聆聽者：有人聽（兩行說明）
-        if settings.hasListener {
-            if CompanionAssets.available.count > 1 {
-                total += 12 + 88                     // 頭像列：72＋圈 8＋上下 8
-            }
-            total += 12 + SwitchCard.detailHeight    // 即時反應（兩行說明）
-            total += 12 + 18                         // 「擺法」小標
-            if settings.usesPrompter {
-                total += 12 + 40                     // 只剩兩種擺法的說明，兩行
-            }
-            total += 12 + 140 * 2 + 12               // 擺法兩列
-        }
-        total += group + label + SwitchCard.detailHeight + 20 // 我的畫面：說明三行
-        total += group + label + 116                 // 構圖：關／頭像框／九宮格
-        if settings.guideStyle != .off {
-            // 滑桿一條約 56，卡片上下各留 12；頭像框多一條大小。
-            total += 12 + 24 + (settings.guideStyle == .head ? 56 * 2 + 12 : 56)
-            total += 12 + SwitchCard.detailHeight    // 錄影中保留構圖線（兩行說明）
-        }
-        return total
-    }
-
-    private var detents: Set<PresentationDetent> {
-        dragging == nil ? [.height(height), .large] : [.height(Self.dragHeight)]
-    }
-
-    /// 拉滑桿時固定在矮的那一格；放開後回到原本的高度（人拉到最高就回最高）。
-    private var detent: Binding<PresentationDetent> {
-        Binding(
-            get: { dragging != nil ? .height(Self.dragHeight) : (large ? .large : .height(height)) },
-            set: { picked in
-                guard dragging == nil else { return }
-                large = picked == .large
-            }
-        )
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if dragging == nil {
-                header
-            }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    ModePicker(dragging: $dragging)
-                        .padding(.horizontal, 20)
-                        .padding(.top, dragging == nil ? 4 : 16)
-                        .padding(.bottom, 20)
-                }
-                .scrollDisabled(dragging != nil)
-                .onChange(of: dragging) { _, now in
-                    // 放開後選單長回來，捲回剛剛拉的那條，手指還在原處附近。
-                    guard now == nil else { return }
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(ModePicker.sliderID, anchor: .center)
-                    }
-                }
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: dragging)
-        .presentationDetents(detents, selection: detent)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Self.background)
-        // 拉滑桿時預覽不壓暗，頭像框和格線看得清楚。
-        .presentationBackgroundInteraction(dragging == nil ? .automatic : .enabled(upThrough: .height(Self.dragHeight)))
-    }
-
-    /// 標題「拍攝模式」置中，右上「完成」。
-    private var header: some View {
-        ZStack {
-            Text("拍攝模式")
-                .font(.headline)
-                .foregroundStyle(Color.white)
-                .accessibilityAddTraits(.isHeader)
-            HStack {
-                Spacer()
-                Button("完成") { dismiss() }
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .frame(height: 60)
-    }
-}
-
-/// 看多少字、有沒有人聽、顯示不顯示我的畫面，三件事分開選，分組小標照這三件事分，再加一組構圖。
-/// 只放在主畫面的拍攝模式選單裡，設定頁不再重複一份（QC-0012，回報 #94）。
-/// 最底下的構圖區也只在這裡（設定頁那一份 2026-12-15 拿掉了）：開錄前最後一眼都在這個選單，構圖放這裡順手。
+/// 主畫面「拍攝模式」半頁的內容：提詞、構圖線、錄的時候看到。選了不關，可以一次調好幾樣。
+/// 看多少字、有沒有人聽、看不看得到自己只在這裡調，設定頁不再重複一份（QC-0012，回報 #94）。
 struct ModePicker: View {
     @EnvironmentObject private var settings: SettingsStore
     /// 正在拉的構圖滑桿。拉的時候這裡只畫那一條。
     @Binding var dragging: GuideSliderDrag?
 
-    /// 構圖滑桿卡的位置，放開滑桿後捲回這裡。
-    static let sliderID = "guideSliders"
+    /// 「有人聽」底下打開的是哪一樣。
+    @State private var opened: ListenerOption?
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private enum ListenerOption {
+        case person
+        case layout
+        case reaction
+    }
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
 
     /// 有稿時字要貼著鏡頭，聆聽者只能墊在字後面，只有這兩種擺得下（規則在 PreviewStack.layout）。
     private static func worksWithPrompter(_ layout: CompanionLayout) -> Bool {
@@ -148,58 +39,52 @@ struct ModePicker: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             if dragging == nil {
                 promptGroup
-                listenerGroup
-                selfGroup
             }
             guideGroup
+            if dragging == nil {
+                seeGroup
+            }
         }
+        .padding(.bottom, dragging == nil ? 12 : 4)
     }
 
-    // MARK: - 四組
+    // MARK: - 三組
 
     private var promptGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: "提詞")
-            HStack(spacing: 12) {
+            TileRow {
                 ForEach(PromptAmount.allCases) { amount in
-                    amountButton(amount)
+                    let selected: Bool = settings.promptAmount == amount
+                    TileKey(amount.label, isOn: selected) {
+                        settings.promptAmount = amount
+                    } art: {
+                        ModeArt(kind: amount.art, isOn: selected)
+                    }
                 }
             }
         }
     }
 
-    /// 有人聽的子選項緊接在它下面，中間不隔別的卡（研究 21 改善 10）。
-    private var listenerGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionLabel(title: "聆聽者")
-            SwitchCard(title: "有人聽", systemImage: "person.wave.2.fill", isOn: $settings.hasListener,
-                       detail: "鏡頭旁邊多一位聆聽者，像對著真人講")
-            if settings.hasListener {
-                listenerOptions
-            }
-        }
-    }
-
-    /// 「顯示我的畫面」：開＝看得到自己。存的值還是 hideSelf，意思相反（40-decisions #12）。
-    private var selfGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionLabel(title: "我的畫面")
-            SwitchCard(title: "顯示我的畫面", systemImage: "eye", isOn: $settings.showSelf,
-                       detail: "關掉時，開錄後自己的畫面會淡掉，不會一直盯著自己。臉跑出畫面會淡回來提醒你。",
-                       detailLines: 3)
-        }
-    }
-
-    /// 構圖線：選哪一種、多濃、頭像框多大、錄影中留不留著。設定頁只剩角括號、變紅那兩個開關。
+    /// 構圖線選哪一種；選了九宮格或頭像框，底下才有濃淡、大小。
     /// 拉滑桿時只留那一條，其他都收起來（滑桿本身留在同一個位置上，手指拉著不會斷）。
     private var guideGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             if dragging == nil {
-                SectionLabel(title: "構圖")
-                GuidePicker()
+                SectionLabel(title: "構圖線")
+                TileRow {
+                    ForEach([GuideStyle.off, .grid, .head]) { style in
+                        let selected: Bool = settings.guideStyle == style
+                        TileKey(style.label, isOn: selected) {
+                            settings.guideStyle = style
+                        } art: {
+                            ModeArt(kind: style.art, isOn: selected)
+                        }
+                    }
+                }
             }
             if settings.guideStyle != .off {
                 VStack(spacing: 12) {
@@ -214,18 +99,13 @@ struct ModePicker: View {
                 .tint(Theme.accent)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Color.white.opacity(dragging == nil ? 0.10 : 0),
+                .background(dragging == nil ? CutLook.sheetKey : Color.clear,
                             in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .id(Self.sliderID)
-                if dragging == nil {
-                    SwitchCard(title: "錄影中保留構圖線", systemImage: "rectangle.dashed", isOn: $settings.guideWhileRolling,
-                               detail: "開錄後構圖線留著，我的畫面關掉時也看得到臉有沒有對準")
-                }
             }
         }
     }
 
-    /// 構圖滑桿：名稱、數值、滑桿。按下去選單降矮，放開長回來。
+    /// 構圖滑桿：名稱、數值、滑桿。按下去半頁降矮，放開長回來。
     private func guideSlider(_ kind: GuideSliderDrag, title: String, value: Binding<Double>,
                              range: ClosedRange<Double>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -245,47 +125,117 @@ struct ModePicker: View {
         }
     }
 
-    @ViewBuilder
-    private var listenerOptions: some View {
-        if CompanionAssets.available.count > 1 {
-            PersonPicker()
-        }
-        // 原本只在設定頁，設定頁的模式區拿掉後搬到這裡。
-        SwitchCard(title: "即時反應", systemImage: "face.smiling", isOn: $settings.instantReaction,
-                   detail: "聆聽者跟著你的停頓和音量點頭、抬眉")
-        SectionLabel(title: "擺法")
-        if settings.usesPrompter {
-            Text("有稿時字要貼著鏡頭，聆聽者只能墊在字後面，所以只有這兩種")
-                .font(.footnote)
-                .foregroundStyle(Color.white.opacity(0.75))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(CompanionLayout.allCases) { layout in
-                layoutButton(layout)
+    /// 「自己」「有人聽」二選一，加一顆「自己黑屏」。黑屏存的還是 hideSelf（40-decisions #12），換大類時不動它。
+    private var seeGroup: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(title: "錄的時候看到")
+            TileRow {
+                seeTile("自己", listens: false)
+                seeTile("有人聽", listens: true)
+            }
+            ModeSwitch(title: "自己黑屏", systemImage: "eye.slash", isOn: $settings.hideSelf,
+                       spokenOn: "錄的時候看不到自己", spokenOff: "錄的時候看得到自己",
+                       hint: "臉跑出畫面會淡回來提醒你")
+            if settings.hasListener {
+                listenerRow
+                listenerDetail
             }
         }
     }
 
-    private func amountButton(_ amount: PromptAmount) -> some View {
-        let selected: Bool = settings.promptAmount == amount
-        return Button {
-            settings.promptAmount = amount
-        } label: {
-            VStack(spacing: 8) {
-                Image(systemName: amount.symbol)
-                Text(amount.label)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+    private func seeTile(_ title: String, listens: Bool) -> some View {
+        let selected: Bool = settings.hasListener == listens
+        let dark: Bool = settings.hideSelf
+        let kind: ModeArt.Kind
+        let result: String
+        switch (listens, dark) {
+        case (false, false):
+            kind = .me
+            result = "錄的時候只看到自己"
+        case (false, true):
+            kind = .black
+            result = "錄的時候全黑，提詞照樣看得到"
+        case (true, false):
+            kind = .both
+            result = "錄的時候看到聆聽者和自己"
+        case (true, true):
+            kind = .listener
+            result = "錄的時候只看到聆聽者"
+        }
+        return TileKey(title, isOn: selected) {
+            settings.hasListener = listens
+        } art: {
+            ModeArt(kind: kind, isOn: selected)
+        }
+        .accessibilityLabel("\(title)，\(result)")
+    }
+
+    // MARK: - 有人聽
+
+    private var listenerRow: some View {
+        TileRow {
+            if CompanionAssets.available.count > 1 {
+                optionKey("換人", systemImage: "person.wave.2", option: .person)
             }
-            .font(.title3.weight(.semibold))
-            .modifier(ModeCard(selected: selected, height: 80))
+            optionKey("擺法", systemImage: "rectangle.portrait", option: .layout)
+            optionKey("反應", systemImage: "face.smiling", option: .reaction)
+        }
+    }
+
+    private func optionKey(_ title: String, systemImage: String, option: ListenerOption) -> some View {
+        let isOpen: Bool = opened == option
+        return Button {
+            opened = isOpen ? nil : option
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: .medium))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.callout.weight(.medium))
+            }
+            .foregroundStyle(isOpen ? CutLook.ink : Color.white)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(isOpen ? Theme.accent : CutLook.sheetKey,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(isOpen ? "已展開" : "已收起")
     }
 
-    /// 擺法按了只選不關，可以一個一個比，按「完成」才關（研究 21 改善 10）。
+    @ViewBuilder
+    private var listenerDetail: some View {
+        switch opened {
+        case .person?:
+            PersonPicker()
+        case .layout?:
+            layoutPicker
+        case .reaction?:
+            ModeSwitch(title: "即時反應", systemImage: "face.smiling", isOn: $settings.instantReaction,
+                       spokenOn: "聆聽者會跟著你的停頓和音量點頭、抬眉", spokenOff: "聆聽者自己隨意點頭")
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private var layoutPicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if settings.usesPrompter {
+                Text("有稿時字要貼著鏡頭，聆聽者只能墊在字後面，所以只有這兩種")
+                    .font(.footnote)
+                    .foregroundStyle(Color.white.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(CompanionLayout.allCases) { layout in
+                    layoutButton(layout)
+                }
+            }
+        }
+    }
+
+    /// 擺法按了只選不關，可以一個一個比（研究 21 改善 10）。
     private func layoutButton(_ layout: CompanionLayout) -> some View {
         let usable: Bool = !settings.usesPrompter || Self.worksWithPrompter(layout)
         // 選取框畫在實際生效的那顆，不畫在變灰、按不了的那顆上。
@@ -311,77 +261,201 @@ struct ModePicker: View {
     }
 }
 
-/// 選單裡的分組小標（bc.css .bc-section：13/600、白 72%）。
 private struct SectionLabel: View {
     let title: String
 
     var body: some View {
         Text(title)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color.white.opacity(0.72))
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color(red: 184 / 255, green: 184 / 255, blue: 190 / 255))
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// 大顆的開關，一整條都能按。Toggle 只有右邊那一小塊會切，所以外面包一顆按鈕。
-/// 標題底下可以放一行到兩行小字，說這個開關是幹嘛的（回報 #90）。
-private struct SwitchCard: View {
+/// 一整條都能按的開關。Toggle 只有右邊那一小塊會切，所以外面包一顆按鈕，旁白一句念完。
+private struct ModeSwitch: View {
     let title: String
     let systemImage: String
     @Binding var isOn: Bool
-    var detail: String? = nil
-    /// 說明最多幾行。「顯示我的畫面」的說明比較長，放三行。
-    var detailLines: Int = 2
-
-    /// 沒有說明的高度。
-    static let plainHeight: CGFloat = 60
-    /// 有兩行說明的高度：標題一行約 25、空隙 4、說明兩行約 40，上下各留 12。
-    /// ModeSheet 估高度也用這個。
-    static let detailHeight: CGFloat = 96
+    let spokenOn: String
+    let spokenOff: String
+    var hint: String = ""
 
     var body: some View {
         Button {
             isOn.toggle()
         } label: {
-            card
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: .medium))
+                    .frame(width: 26)
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Toggle(title, isOn: $isOn)
+                    .labelsHidden()
+                    .tint(Theme.switchOn)
+                    .allowsHitTesting(false)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.leading, 16)
+            .padding(.trailing, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(CutLook.sheetKey, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityRepresentation {
-            Toggle(title, isOn: $isOn)
-                .accessibilityHint(detail ?? "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(title)，\(isOn ? "開著" : "關著")，\(isOn ? spokenOn : spokenOff)")
+        .accessibilityHint(hint)
+        .accessibilityAction { isOn.toggle() }
+    }
+}
+
+// MARK: - 小圖
+
+/// 選項上面那張 38×48 的小圖：一個直的畫面，裡面是選了會看到的東西。線條顏色跟著外面。
+private struct ModeArt: View {
+    enum Kind {
+        case fullText
+        case points
+        case noText
+        case plain
+        case grid
+        case head
+        case me
+        case black
+        case both
+        case listener
+    }
+
+    let kind: Kind
+    let isOn: Bool
+
+    private var tile: Color { isOn ? Theme.accent : CutLook.sheetKey }
+
+    var body: some View {
+        ZStack {
+            if kind == .black {
+                RoundedRectangle(cornerRadius: 6)
+                    .inset(by: 1)
+                    .fill(Color.black)
+            }
+            content
+            RoundedRectangle(cornerRadius: 6)
+                .inset(by: 1)
+                .stroke(lineWidth: 1.7)
+        }
+        .frame(width: 38, height: 48)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch kind {
+        case .plain, .black:
+            EmptyView()
+        case .fullText:
+            lines([(7, 11, 31, 11), (7, 18, 31, 18), (7, 25, 31, 25), (7, 32, 23, 32)], width: 2)
+        case .points:
+            lines([(14, 13, 31, 13), (14, 24, 31, 24), (14, 35, 26, 35),
+                   (7.5, 13, 7.6, 13), (7.5, 24, 7.6, 24), (7.5, 35, 7.6, 35)], width: 2.6)
+        case .noText:
+            lines([(12, 17, 26, 31), (26, 17, 12, 31)], width: 2)
+        case .grid:
+            lines([(13, 1, 13, 47), (25, 1, 25, 47), (1, 16.5, 37, 16.5), (1, 31.5, 37, 31.5)], width: 1.3)
+        case .head:
+            headOutline
+                .stroke(style: StrokeStyle(lineWidth: 1.7, dash: [3, 2.5]))
+        case .me:
+            Self.person(x: 19, y: 18, radius: 5.6, half: 10, top: 8, bottom: 19)
+        case .listener:
+            listenerOutline
+                .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+        case .both:
+            ZStack {
+                listenerOutline
+                    .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+                smallWindow.fill(tile)
+                smallWindow.stroke(lineWidth: 1.7)
+                Self.person(x: 28, y: 34, radius: 2.4, half: 4, top: 3.3, bottom: 8)
+            }
         }
     }
 
-    private var card: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Label(title, systemImage: systemImage)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.white)
-                    // 「錄影中保留構圖線」在 SE 上差一點放不下，縮一點字，不要折成兩行。
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if let detail {
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.white.opacity(0.6))
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(detailLines)
-                        .minimumScaleFactor(0.85)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+    private func lines(_ list: [(CGFloat, CGFloat, CGFloat, CGFloat)], width: CGFloat) -> some View {
+        Path { path in
+            for (x1, y1, x2, y2) in list {
+                path.move(to: CGPoint(x: x1, y: y1))
+                path.addLine(to: CGPoint(x: x2, y: y2))
             }
-            Spacer(minLength: 0)
-            Toggle(title, isOn: $isOn)
-                .labelsHidden()
-                .tint(Theme.switchOn)
-                .allowsHitTesting(false)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, detail == nil ? 0 : 12)
-        .frame(maxWidth: .infinity, minHeight: detail == nil ? Self.plainHeight : Self.detailHeight)
-        .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .contentShape(Rectangle())
+        .stroke(style: StrokeStyle(lineWidth: width, lineCap: .round))
+    }
+
+    private var headOutline: Path {
+        Path { path in
+            path.addEllipse(in: CGRect(x: 11.5, y: 9.5, width: 15, height: 19))
+            path.move(to: CGPoint(x: 6, y: 44))
+            path.addCurve(to: CGPoint(x: 19, y: 32.5), control1: CGPoint(x: 7, y: 36), control2: CGPoint(x: 12, y: 32.5))
+            path.addCurve(to: CGPoint(x: 32, y: 44), control1: CGPoint(x: 26, y: 32.5), control2: CGPoint(x: 31, y: 36))
+        }
+    }
+
+    private var listenerOutline: Path {
+        Path { path in
+            path.addEllipse(in: CGRect(x: 10.8, y: 9.8, width: 10.4, height: 10.4))
+            path.move(to: CGPoint(x: 6.5, y: 33))
+            path.addCurve(to: CGPoint(x: 16, y: 22.5), control1: CGPoint(x: 6.5, y: 26),
+                          control2: CGPoint(x: 10.3, y: 22.5))
+            path.addCurve(to: CGPoint(x: 25.5, y: 33), control1: CGPoint(x: 21.7, y: 22.5),
+                          control2: CGPoint(x: 25.5, y: 26))
+            path.move(to: CGPoint(x: 25, y: 10.5))
+            path.addQuadCurve(to: CGPoint(x: 25, y: 18.5), control: CGPoint(x: 27.8, y: 14.5))
+            path.move(to: CGPoint(x: 28.5, y: 8))
+            path.addQuadCurve(to: CGPoint(x: 28.5, y: 21), control: CGPoint(x: 32.8, y: 14.5))
+        }
+    }
+
+    private var smallWindow: Path {
+        Path(roundedRect: CGRect(x: 21.5, y: 28, width: 13, height: 17), cornerRadius: 3)
+    }
+
+    /// 實心的人：頭和肩膀。top、bottom 是肩膀上下緣離頭中心多遠。
+    private static func person(x: CGFloat, y: CGFloat, radius: CGFloat, half: CGFloat,
+                               top: CGFloat, bottom: CGFloat) -> Path {
+        Path { path in
+            path.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+            let side: CGFloat = (bottom - top) * 0.32
+            path.move(to: CGPoint(x: x - half, y: y + bottom))
+            path.addCurve(to: CGPoint(x: x, y: y + top), control1: CGPoint(x: x - half, y: y + top + side),
+                          control2: CGPoint(x: x - half * 0.6, y: y + top))
+            path.addCurve(to: CGPoint(x: x + half, y: y + bottom), control1: CGPoint(x: x + half * 0.6, y: y + top),
+                          control2: CGPoint(x: x + half, y: y + top + side))
+            path.closeSubpath()
+        }
+    }
+}
+
+extension PromptAmount {
+    fileprivate var art: ModeArt.Kind {
+        switch self {
+        case .full: return .fullText
+        case .outline: return .points
+        case .none: return .noText
+        }
+    }
+}
+
+extension GuideStyle {
+    fileprivate var art: ModeArt.Kind {
+        switch self {
+        case .off: return .plain
+        case .grid: return .grid
+        case .head: return .head
+        }
     }
 }
 
@@ -448,8 +522,8 @@ private struct PersonPicker: View {
     }
 }
 
-/// 大顆選項的外觀。模式和構圖線的選單共用。
-struct ModeCard: ViewModifier {
+/// 擺法那幾張卡的外觀。
+private struct ModeCard: ViewModifier {
     let selected: Bool
     let height: CGFloat
 
@@ -458,7 +532,7 @@ struct ModeCard: ViewModifier {
             .foregroundStyle(selected ? Color.black : Color.white)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: height)
-            .background(selected ? Theme.accent : Color.white.opacity(0.10),
+            .background(selected ? Theme.accent : CutLook.sheetKey,
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .contentShape(Rectangle())
     }

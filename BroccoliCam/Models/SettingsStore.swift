@@ -107,7 +107,7 @@ extension UserDefaults {
     @objc dynamic var instantReaction: Bool { (object(forKey: "instantReaction") as? Bool) ?? true }
 }
 
-/// 構圖輔助線。只畫在預覽上，不會錄進影片。
+/// 構圖輔助線。只在準備錄的時候畫在預覽上，開錄就收掉，不會錄進影片。
 enum GuideStyle: String, CaseIterable, Identifiable {
     case off
     case head
@@ -117,7 +117,7 @@ enum GuideStyle: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .off: return "關"
+        case .off: return "不用"
         case .head: return "頭像框"
         case .grid: return "九宮格"
         }
@@ -236,9 +236,9 @@ enum SegmentPlayback: String, CaseIterable, Identifiable {
 
 /// 主畫面模式膠囊怎麼寫狀態（研究 21 改善 10 的 A／B，兩版都做加開關，預設 A）。
 enum ModeChipStyle: String, CaseIterable, Identifiable {
-    /// A：一顆膠囊寫兩三個狀態「全稿・有人聽 ⌄」，我的畫面關掉時加一個眼睛劃線
+    /// A：一顆膠囊寫兩三個狀態「全稿・有人聽 ⌄」，自己黑屏時加一個眼睛劃線
     case states
-    /// B：膠囊只寫看稿方式「全稿 ⌄」，旁邊一排小圖示表示有人聽、我的畫面關掉、構圖線開著
+    /// B：膠囊只寫看稿方式「全稿 ⌄」，旁邊一排小圖示表示有人聽、自己黑屏、構圖線開著
     case icons
 
     var id: String { rawValue }
@@ -292,9 +292,6 @@ final class SettingsStore: ObservableObject {
     @Published var guideOpacity: Double { didSet { defaults.set(guideOpacity, forKey: "guideOpacity") } }
     /// 頭像框大小倍率 0.7–1.4
     @Published var guideScale: Double { didSet { defaults.set(guideScale, forKey: "guideScale") } }
-    /// 提詞開始後構圖線還留著（濃淡減半），不看自己、畫面暗掉時也留著。
-    /// 關掉就是舊的樣子：頭像框在提詞開始後淡出、不看自己時構圖線跟著畫面一起淡掉。
-    @Published var guideWhileRolling: Bool { didSet { defaults.set(guideWhileRolling, forKey: "guideWhileRolling") } }
 
     /// 錄影倒數秒數：0／3／5／10
     @Published var countdown: Int { didSet { defaults.set(countdown, forKey: "countdown") } }
@@ -338,15 +335,8 @@ final class SettingsStore: ObservableObject {
     @Published var companionPerson: CompanionPerson { didSet { defaults.set(companionPerson.rawValue, forKey: "companionPerson") } }
     /// 聆聽者跟著講話的停頓和音量反應。關掉就是隨機點頭
     @Published var instantReaction: Bool { didSet { defaults.set(instantReaction, forKey: "instantReaction") } }
-    /// 開錄後看不到自己，跑出框才淡回來。
-    /// 畫面上的開關叫「顯示我的畫面」，意思跟這個值相反（40-decisions #12），用 showSelf 綁。
-    /// 存的值和鍵名照舊，舊使用者的設定不用轉換，也不會顛倒。
+    /// 開錄後看不到自己，跑出框才淡回來。畫面上的開關叫「自己黑屏」。
     @Published var hideSelf: Bool { didSet { defaults.set(hideSelf, forKey: "hideSelf") } }
-    /// 「顯示我的畫面」開關：開＝錄影中看得到自己＝hideSelf 關。
-    var showSelf: Bool {
-        get { !hideSelf }
-        set { hideSelf = !newValue }
-    }
     /// 用 AirPods 高品質收音（iOS 26 以上才有作用）
     @Published var airPodsMic: Bool { didSet { defaults.set(airPodsMic, forKey: "airPodsMic") } }
     /// 用哪支麥克風：auto（有外接就用外接）、builtin，或指定某一支。格式見 MicChoice。
@@ -369,7 +359,7 @@ final class SettingsStore: ObservableObject {
     @Published var autoLandscape: Bool { didSet { defaults.set(autoLandscape, forKey: "autoLandscape") } }
     /// 字幕照實際講的字（以語音為主），稿子只拿來對時間和校正錯字。關掉就照以前用稿子的字
     @Published var captionsFollowSpeech: Bool { didSet { defaults.set(captionsFollowSpeech, forKey: "captionsFollowSpeech") } }
-    /// 頭沒在頭像框裡時，頭像框和畫面四周變紅
+    /// 準備錄的時候，頭沒在頭像框裡，頭像框變紅
     @Published var redFrameAlert: Bool { didSet { defaults.set(redFrameAlert, forKey: "redFrameAlert") } }
     /// 匯出的成品另外存一份到 iCloud 雲碟的「河馬相機」資料夾。預設關（MaterialsFolder.isOnByDefault）
     @Published var iCloudMaterials: Bool { didSet { defaults.set(iCloudMaterials, forKey: "iCloudMaterials") } }
@@ -453,12 +443,11 @@ final class SettingsStore: ObservableObject {
         if let raw = d.string(forKey: "guideStyle"), let style = GuideStyle(rawValue: raw) {
             guideStyle = style
         } else {
-            // 舊版只有「顯示頭像框」一個開關。
-            guideStyle = ((d.object(forKey: "showGuide") as? Bool) ?? true) ? .head : .off
+            // 沒選過就不用。舊版只有「顯示頭像框」一個開關，自己打開過的照舊。
+            guideStyle = ((d.object(forKey: "showGuide") as? Bool) ?? false) ? .head : .off
         }
         guideOpacity = (d.object(forKey: "guideOpacity") as? Double) ?? 0.85
         guideScale = (d.object(forKey: "guideScale") as? Double) ?? 1.0
-        guideWhileRolling = (d.object(forKey: "guideWhileRolling") as? Bool) ?? true
         countdown = (d.object(forKey: "countdown") as? Int) ?? 3
         speechRate = (d.object(forKey: "speechRate") as? Double) ?? 220
         waitOnPause = (d.object(forKey: "waitOnPause") as? Bool) ?? true

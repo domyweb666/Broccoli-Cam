@@ -590,9 +590,10 @@ struct TileRow<Content: View>: View {
 
 extension View {
     /// 從下面滑上來的半頁。高度跟著內容，太高就能捲。按關閉鍵、點後面變暗的地方、旁白的返回手勢都會關。
-    func halfSheet<Content: View>(isPresented: Binding<Bool>, title: String,
+    /// isPeeking：暫時收掉標題、後面不變暗，給邊拉滑桿邊看畫面用。
+    func halfSheet<Content: View>(isPresented: Binding<Bool>, title: String, isPeeking: Bool = false,
                                   @ViewBuilder content: @escaping () -> Content) -> some View {
-        modifier(HalfSheetModifier(isPresented: isPresented, title: title, sheet: content))
+        modifier(HalfSheetModifier(isPresented: isPresented, title: title, isPeeking: isPeeking, sheet: content))
     }
 }
 
@@ -601,6 +602,7 @@ extension View {
 private struct HalfSheetModifier<Sheet: View>: ViewModifier {
     @Binding var isPresented: Bool
     let title: String
+    let isPeeking: Bool
     let sheet: () -> Sheet
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -611,7 +613,7 @@ private struct HalfSheetModifier<Sheet: View>: ViewModifier {
                 .accessibilityHidden(isPresented)
             ZStack {
                 if isPresented {
-                    Color.black.opacity(0.58)
+                    Color.black.opacity(isPeeking ? 0.001 : 0.58)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture(perform: close)
@@ -621,13 +623,14 @@ private struct HalfSheetModifier<Sheet: View>: ViewModifier {
                     VStack(spacing: 0) {
                         Spacer(minLength: 40)
                         // 先讓半頁拿高度；不寫的話它跟上面的空白對半分，高的內容只剩半個螢幕。
-                        HalfSheetPanel(title: title, onClose: close, content: sheet)
+                        HalfSheetPanel(title: title, isPeeking: isPeeking, onClose: close, content: sheet)
                             .layoutPriority(1)
                     }
                     .transition(.move(edge: .bottom))
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: isPresented)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isPeeking)
         }
     }
 
@@ -638,6 +641,7 @@ private struct HalfSheetModifier<Sheet: View>: ViewModifier {
 
 private struct HalfSheetPanel<Content: View>: View {
     let title: String
+    let isPeeking: Bool
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -645,7 +649,9 @@ private struct HalfSheetPanel<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            header
+            if !isPeeking {
+                header
+            }
             HugOrScroll() {
                 ScrollView {
                     content()

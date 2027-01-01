@@ -757,6 +757,81 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(last.isHittable, "最下面那顆捲不到")
     }
 
+    // MARK: - 主畫面、拍攝模式（少字、全螢幕）
+
+    /// 示範稿、假的相機畫面，會記住的選擇都指定成剛裝好的樣子。
+    private func launchCamera(_ extra: [String] = []) -> XCUIApplication {
+        let app = launch("home", ["-debugDemoScript", "time", "-debugFakePreview", "YES", "-promptAmount", "full",
+                                  "-hasListener", "<false/>", "-hideSelf", "<false/>", "-guideStyle", "off",
+                                  "-previewFills", "<true/>"] + extra)
+        dismissPermissionAlerts()
+        return app
+    }
+
+    private func modeKey(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "拍攝模式，")).firstMatch
+    }
+
+    private func openModes(_ app: XCUIApplication) {
+        let key = modeKey(app)
+        let ready = NSPredicate(format: "exists == true AND isHittable == true")
+        _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: key)], timeout: slow(30))
+        key.tap()
+        XCTAssertTrue(app.buttons["關閉"].firstMatch.waitForExistence(timeout: slow(5)), "拍攝模式沒打開")
+        sleep(1)
+    }
+
+    /// 「自己／有人聽」加「自己黑屏」四種結果，和構圖線底下的滑桿。最後全部換回預設，才不會留給別的測試。
+    func testModes() throws {
+        let app = launchCamera()
+        openModes(app)
+        let bright = app.buttons["自己黑屏，關著，錄的時候看得到自己"].firstMatch
+        let dark = app.buttons["自己黑屏，開著，錄的時候看不到自己"].firstMatch
+        XCTAssertTrue(app.buttons["自己，錄的時候只看到自己"].firstMatch.isSelected, "預設不是只看自己")
+        XCTAssertTrue(app.buttons["不用"].firstMatch.isSelected, "構圖線預設不是不用")
+        XCTAssertFalse(app.sliders["濃淡"].exists, "不用構圖線還有濃淡")
+        XCTAssertFalse(app.buttons["擺法"].exists, "沒有人聽還有擺法")
+        shot(app, "screen-132-mode")
+
+        bright.tap()
+        XCTAssertTrue(app.buttons["自己，錄的時候全黑，提詞照樣看得到"].firstMatch.waitForExistence(timeout: slow(5)),
+                      "黑屏打開，自己那顆沒有跟著變")
+        sleep(1)
+        shot(app, "screen-133-mode-dark")
+
+        app.buttons["有人聽，錄的時候只看到聆聽者"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["擺法"].firstMatch.waitForExistence(timeout: slow(5)), "有人聽沒有擺法")
+        XCTAssertTrue(dark.exists, "換成有人聽，黑屏被關掉了")
+        sleep(1)
+        shot(app, "screen-135-mode-listener-dark")
+
+        dark.tap()
+        XCTAssertTrue(app.buttons["有人聽，錄的時候看到聆聽者和自己"].firstMatch.waitForExistence(timeout: slow(5)),
+                      "黑屏關掉，有人聽那顆沒有跟著變")
+        sleep(1)
+        shot(app, "screen-134-mode-listener")
+
+        app.buttons["反應"].firstMatch.tap()
+        XCTAssertTrue(contains(app, "即時反應，").waitForExistence(timeout: slow(5)), "反應沒有打開")
+        app.buttons["擺法"].firstMatch.tap()
+        let call = app.buttons["視訊通話"].firstMatch
+        XCTAssertTrue(call.waitForExistence(timeout: slow(5)), "擺法沒有打開")
+        shot(app, "screen-136-mode-layouts")
+        app.buttons["擺法"].firstMatch.tap()
+        app.buttons["自己，錄的時候只看到自己"].firstMatch.tap()
+
+        app.buttons["頭像框"].firstMatch.tap()
+        XCTAssertTrue(app.sliders["頭像框大小"].waitForExistence(timeout: slow(5)), "頭像框沒有大小")
+        app.buttons["九宮格"].firstMatch.tap()
+        XCTAssertTrue(app.sliders["濃淡"].waitForExistence(timeout: slow(5)), "九宮格沒有濃淡")
+        XCTAssertFalse(app.sliders["頭像框大小"].exists, "九宮格不該有頭像框大小")
+        sleep(1)
+        shot(app, "screen-137-mode-grid")
+        app.buttons["不用"].firstMatch.tap()
+        app.buttons["關閉"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["開始錄影"].firstMatch.waitForExistence(timeout: slow(5)), "關掉之後沒回到主畫面")
+    }
+
     func testMaterialsLargeText() throws {
         let app = launch("materials", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
         XCTAssertTrue(app.buttons["成就"].firstMatch.waitForExistence(timeout: slow(180)), "素材頁沒打開")

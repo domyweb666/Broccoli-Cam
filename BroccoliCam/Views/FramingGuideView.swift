@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 頭像／肩膀構圖輪廓。只是預覽上的 Overlay，不會進入影片。
 /// 大小跟著人的遠近縮放，位置固定在「頭該放的地方」，所以坐近坐遠都對得準。
-/// 位置大致正確時輪廓變色；偵測不到臉時保持中性，不跳警告。
+/// 只在準備錄的時候畫。位置大致正確時輪廓變色；偵測不到臉時保持中性，不跳警告。
 struct FramingGuideView: View {
     @ObservedObject var faces: FaceDetectionService
     /// 使用者自己調的倍率，乘在推估的頭部大小上。
@@ -13,11 +13,9 @@ struct FramingGuideView: View {
     var topReserve: CGFloat = 0.06
     /// 線的濃淡 0.2–1。
     var strength: Double = 0.85
-    /// 自己的畫面被藏起來了（不看自己）。這時在框裡另外標出臉在哪，黑畫面上才看得出偏哪邊。
-    var marksFace: Bool = false
     /// 品牌開關：虛線橢圓改成 App 圖示取景框那種四角括號（奶油色）。肩線照畫，對準時一樣變綠。
     var corners: Bool = false
-    /// 偵測到臉、但頭不在框裡：框變紅，畫面四周也描一圈紅邊提醒。沒偵測到臉照舊不警告。
+    /// 偵測到臉、但頭不在框裡：框變紅。沒偵測到臉照舊不警告。
     var alertsRed: Bool = false
     /// 除錯層開著時給：橫放時把臉框和頭像框的座標記進除錯 log，真機上查正負號和大小對不對。
     var onLog: ((String) -> Void)?
@@ -87,20 +85,8 @@ struct FramingGuideView: View {
         // 視訊通話的小窗也會畫頭像框，線要跟著變細。
         let line: CGFloat = max(0.5, min(1, min(size.width, size.height) / 300))
         let stroke = StrokeStyle(lineWidth: max(1, 2 * line), dash: [8 * line, 7 * line])
-        // 看得到自己就不用標，臉就在畫面上。
-        let marked: CGRect? = marksFace ? turnedFace(in: size) : nil
 
         return ZStack {
-            // 四周的紅邊：頭跑出框才出現，貼著預覽邊緣。
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Self.alertRed.opacity(isOff ? 0.9 : 0), lineWidth: 5)
-                .frame(width: size.width, height: size.height)
-                .position(x: size.width / 2, y: size.height / 2)
-
-            if let marked {
-                faceMark(marked, isGood: isGood, line: line)
-            }
-
             if corners {
                 CornerShape(arm: head.width * 0.16)
                     .stroke(color, style: StrokeStyle(lineWidth: max(1.5, 3 * line), lineCap: .round, lineJoin: .round))
@@ -116,25 +102,9 @@ struct FramingGuideView: View {
             ShoulderShape(headMidX: head.midX, headMaxY: head.maxY, headWidth: head.width)
                 .stroke((corners && !isGood ? Color.white.opacity(strength) : color).opacity(0.7), style: stroke)
         }
-        // 自己藏起來時，框底下可能是聆聽者的畫面（視訊通話的小窗），淺色衣服上綠線看不清楚，墊一圈淡黑邊。
-        .shadow(color: Color.black.opacity(marksFace ? 0.6 : 0), radius: 1.5)
         .animation(.easeInOut(duration: 0.25), value: isGood)
         .animation(.easeInOut(duration: 0.25), value: isOff)
         .animation(.easeOut(duration: 0.35), value: fraction)
-        .animation(.easeInOut(duration: 0.3), value: marked == nil)
-    }
-
-    /// 臉的位置：淡淡一個實心橢圓加細邊，比虛線框小、在框裡面，不會跟框搶。
-    /// 對準時跟著框一起變綠。臉的回報一秒約三次，中間用動畫滑過去，不會一跳一跳的。
-    private func faceMark(_ face: CGRect, isGood: Bool, line: CGFloat) -> some View {
-        let tint: Color = isGood ? Theme.good : Color.white
-        return Ellipse()
-            .fill(tint.opacity(0.18))
-            .overlay(Ellipse().stroke(tint.opacity(0.55), lineWidth: max(0.5, line)))
-            .frame(width: face.width, height: face.height)
-            .position(x: face.midX, y: face.midY)
-            .animation(.easeOut(duration: 0.3), value: face)
-            .transition(.opacity)
     }
 
     /// 把頭像框縮放到現在這顆頭的大小。差不到 6% 就不動，免得一直抖。

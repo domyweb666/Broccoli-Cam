@@ -20,6 +20,8 @@ struct RecordingView: View {
     /// 主畫面直放時的「素材」「成就」。
     @State private var libraryPage: LibraryPage?
     @State private var showModes = false
+    /// 拍攝模式裡正在拉的構圖滑桿。拉的時候半頁只剩那一條。
+    @State private var guideDragging: GuideSliderDrag?
     /// 點了比例小標跳出來的說明。放在這裡不放 StatusRow，更新提示才知道它開著。
     @State private var showRatioInfo = false
     @State private var showLook = false
@@ -828,7 +830,13 @@ struct RecordingView: View {
             .onChange(of: showScript) { _, _ in updateHardwareEnabled() }
             .onChange(of: showSettings) { _, _ in updateHardwareEnabled() }
             .onChange(of: libraryPage) { _, _ in updateHardwareEnabled() }
-            .onChange(of: showModes) { _, _ in updateHardwareEnabled() }
+            .onChange(of: showModes) { _, open in
+                updateHardwareEnabled()
+                if !open {
+                    guideDragging = nil
+                    viewModel.reconsiderScript()
+                }
+            }
             .onChange(of: showUnsaved) { _, _ in updateHardwareEnabled() }
             .onChange(of: viewModel.watchingPending) { _, watching in watchingChanged(watching) }
             .onChange(of: adjusting) { _, _ in updateHardwareEnabled() }
@@ -919,6 +927,9 @@ struct RecordingView: View {
     /// 出現、消失、前後景。
     private var lifecycleObserved: some View {
         layout
+            .halfSheet(isPresented: $showModes, title: "拍攝模式", isPeeking: guideDragging != nil) {
+                ModePicker(dragging: $guideDragging)
+            }
             .onAppear(perform: appeared)
             .onDisappear {
                 UIApplication.shared.isIdleTimerDisabled = false
@@ -1092,9 +1103,6 @@ struct RecordingView: View {
                     }
                 }
             }
-        }
-        .sheet(isPresented: $showModes, onDismiss: { viewModel.reconsiderScript() }) {
-            ModeSheet()
         }
         .fullScreenCover(item: $viewModel.review, onDismiss: {
             startCamera()
@@ -1463,39 +1471,13 @@ private struct PreviewStack: View {
     /// 眼神條的高度（佔畫面高度的比例）。
     private static let eyeStripHeight: CGFloat = 0.12
 
-    /// 提詞已經開始了。
-    private var prompting: Bool {
-        // 重點不會捲，開錄就算開始了。
-        if settings.usesPrompter && isPoint { return isRolling }
-        // 不讀 offset：它每一格都在變、沒有發布，讀了也不會跟著重畫。hasStarted 只在 0 和大於 0 之間切換時發布。
-        return settings.usesPrompter && (prompter.isPlaying || prompter.hasStarted)
-    }
-
-    /// 有稿件時，頭像框預設在提詞開始後留著、濃淡降一半，錄到一半也能看臉有沒有跑掉。
-    /// 關掉「錄影中保留構圖線」就回到舊的樣子：只在開始提詞前顯示供對位，提詞開始後淡出。
+    /// 構圖線只給準備錄的時候對位，真的開錄就收掉，讓人放心走動。
     private var showHeadGuide: Bool {
-        settings.guideStyle == .head && (settings.guideWhileRolling || !prompting)
+        settings.guideStyle == .head && !isRolling
     }
 
     private var showGridGuide: Bool {
-        settings.guideStyle == .grid
-    }
-
-    /// 構圖線在提詞開始後濃淡降一半，免得擋到臉和字。
-    /// 看不到自己的時候沒有臉可擋，回到原本的濃淡，暗掉的畫面上綠框才看得清楚。
-    private var guideStrength: Double {
-        prompting && !selfHidden ? settings.guideOpacity / 2 : settings.guideOpacity
-    }
-
-    /// 不看自己、畫面淡掉時，構圖線要不要跟著淡掉。
-    /// 預設留著：暗掉只是不想看到自己的臉，構圖線還是要能確認臉有沒有對準。
-    private var guideHidden: Bool {
-        selfHidden && !settings.guideWhileRolling
-    }
-
-    /// 自己藏起來時，頭像框裡另外標出臉在哪。構圖線跟著淡掉的舊樣子就不標。
-    private var marksFace: Bool {
-        selfHidden && settings.guideWhileRolling
+        settings.guideStyle == .grid && !isRolling
     }
 
     /// 頭像框上方要讓開多少（佔畫面高度的比例）。
@@ -1572,7 +1554,6 @@ private struct PreviewStack: View {
         }
         .animation(.easeInOut(duration: 0.3), value: showHeadGuide)
         .animation(.easeInOut(duration: 0.3), value: showGridGuide)
-        .animation(.easeInOut(duration: 0.3), value: guideStrength)
         .animation(.easeOut(duration: 0.2), value: warmingUp)
     }
 
@@ -1583,22 +1564,18 @@ private struct PreviewStack: View {
         if showHeadGuide {
             // 視訊通話時 cam 是右下角的小窗，頭像框和臉的位置都是小窗自己的座標，跟著小窗畫。
             FramingGuideView(faces: camera.faces, scale: CGFloat(settings.guideScale), angle: angle,
-                             topReserve: guideTopReserve, strength: guideStrength, marksFace: marksFace,
+                             topReserve: guideTopReserve, strength: settings.guideOpacity,
                              corners: settings.brandCorners, alertsRed: settings.redFrameAlert,
                              onLog: onLog)
                 .turned(angle, width: cam.width, height: cam.height)
                 .position(x: cam.midX, y: cam.midY)
-                .opacity(guideHidden ? 0 : 1)
-                .animation(selfFade, value: guideHidden)
                 .transition(.opacity)
                 .zIndex(2)
         }
         if showGridGuide {
-            GridGuideView(strength: guideStrength)
+            GridGuideView(strength: settings.guideOpacity)
                 .frame(width: cam.width, height: cam.height)
                 .position(x: cam.midX, y: cam.midY)
-                .opacity(guideHidden ? 0 : 1)
-                .animation(selfFade, value: guideHidden)
                 .transition(.opacity)
                 .zIndex(2)
         }
@@ -1991,7 +1968,7 @@ private struct StatusRow: View {
     }
 
     /// 模式膠囊：能按，不透明深灰實心底加 ⌄（研究 21 改善 10、30-prototype-spec A1 第 13 項）。只在橫放出現。
-    /// A 版字寫兩三個狀態「全稿・有人聽」，我的畫面關掉時加眼睛劃線；B 版只寫看稿方式，其他狀態放在旁邊的小圖示。
+    /// A 版字寫兩三個狀態「全稿・有人聽」，自己黑屏時加眼睛劃線；B 版只寫看稿方式，其他狀態放在旁邊的小圖示。
     private var modeLabel: some View {
         let states: Bool = settings.modeChipStyle == .states
         let text: String = ModeWords.text(settings)
@@ -2012,7 +1989,7 @@ private struct StatusRow: View {
         .fixedSize()
     }
 
-    /// B 版膠囊旁邊的一排小圖示：有人聽、我的畫面關掉、構圖線開著。只是狀態，不是按鈕，旁白已經寫在膠囊上。
+    /// B 版膠囊旁邊的一排小圖示：有人聽、自己黑屏、構圖線開著。只是狀態，不是按鈕，旁白已經寫在膠囊上。
     @ViewBuilder
     private var modeIcons: some View {
         if settings.modeChipStyle == .icons {
@@ -2054,11 +2031,11 @@ private enum ModeWords {
         settings.hasListener ? text(settings) + "・有人聽" : text(settings)
     }
 
-    /// 旁白：「拍攝模式，全稿，有人聽」（30-prototype-spec A1 第 13 項）。我的畫面關掉也念出來，看得到的狀態都要念到。
+    /// 旁白：「拍攝模式，全稿，有人聽」（30-prototype-spec A1 第 13 項）。自己黑屏也念出來，看得到的狀態都要念到。
     static func name(_ settings: SettingsStore) -> String {
         var parts: [String] = ["拍攝模式", text(settings)]
         if settings.hasListener { parts.append("有人聽") }
-        if settings.hideSelf { parts.append("我的畫面關掉") }
+        if settings.hideSelf { parts.append("自己黑屏") }
         return parts.joined(separator: "，")
     }
 }

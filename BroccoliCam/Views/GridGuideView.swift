@@ -3,7 +3,7 @@ import SwiftUI
 /// 九宮格構圖線：三等分，兩橫兩直。只是預覽上的 Overlay，不會進入影片。
 /// 三等分轉 90 度還是三等分，橫放時不用另外處理。
 struct GridGuideView: View {
-    /// 濃淡 0.2–1；提詞開始後外面會傳一半進來。
+    /// 濃淡 0.2–1。
     let strength: Double
 
     var body: some View {
