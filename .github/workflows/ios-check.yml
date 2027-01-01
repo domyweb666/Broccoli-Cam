@@ -6,14 +6,22 @@ on:
   push:
     branches: [round14-edit-audio, uiux-revamp, round14-combined, redesign-1212, redesign-1213, game-ux-1220, features-1222, support-ai-notice, ux-1222, fixes-1223, look-1229, less-text-0101]
   workflow_dispatch:
+    inputs:
+      only:
+        description: 要跑哪些（store-shots 只截商店截圖的原圖，其他都不跑）
+        type: choice
+        options: [all, store-shots]
+        default: all
 
+# 只截商店截圖的那種自己一組，不會取消同一條分支正在跑的測試。
 concurrency:
-  group: ios-check-${{ github.ref }}
+  group: ios-check-${{ github.ref }}-${{ inputs.only || 'all' }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: 模擬器版與真機版 Release、單元測試與截圖
+    if: inputs.only != 'store-shots'
     # 要用 Apple 晶片的機器：Intel（macos-26-intel）排得快，但模擬器太慢，
     # 2026-12-25 跑到 150 分鐘被切掉，匯出和聲音的畫面測試等不到結果。
     runs-on: macos-latest
@@ -132,6 +140,7 @@ jobs:
   # Intel 排得快，先拿來看編不編得過、單元測試過不過；畫面測試只跑這條分支新加的。
   quick:
     name: 快速檢查（Intel，${{ matrix.name }}）
+    if: inputs.only != 'store-shots'
     runs-on: macos-26-intel
     timeout-minutes: 120
     strategy:
@@ -219,4 +228,87 @@ jobs:
             build.log
             test.log
             raw
+          if-no-files-found: ignore
+
+  # 商店截圖缺的原圖（StoreShotsUITests）。手動執行、only 選 store-shots 才跑：
+  #   gh workflow run ios-check.yml --ref <分支> -f only=store-shots
+  # artifact「store-shots」裡 raw/ 的檔名就是格號，直接放進 .aso/hippo/截圖/raw/。
+  # 只開主畫面，用不到示範影片，所以不像上面那樣先等影片做好。
+  store-shots:
+    name: 商店截圖原圖（Intel）
+    if: inputs.only == 'store-shots'
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 選用最新的正式版 Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: 產生 Xcode 專案
+        run: bash .github/scripts/generate-project.sh
+
+      - name: 截圖
+        run: |
+          set -o pipefail
+          # 要 1206×2622 的機型，跟其他格的原圖一樣大。
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          wanted = ['iPhone 17', 'iPhone 17 Pro', 'iPhone 16 Pro']
+          best, rank = '', len(wanted)
+          for runtime in sorted(data, reverse=True):
+              if 'iOS' not in runtime:
+                  continue
+              for device in data[runtime]:
+                  if device['name'] in wanted and wanted.index(device['name']) < rank:
+                      best, rank = device['udid'], wanted.index(device['name'])
+          print(best)
+          ")
+          if [ -z "$UDID" ]; then echo "::error::沒有 1206×2622 的模擬器"; exit 1; fi
+          echo "模擬器：$UDID"
+          xcrun simctl bootstatus "$UDID" -b || true
+          DEST="platform=iOS Simulator,id=$UDID"
+          xcodebuild build-for-testing -project BroccoliCam.xcodeproj -scheme BroccoliCam \
+            -destination "$DEST" -derivedDataPath dd 2>&1 | tee build.log | xcbeautify --renderer github-actions
+          TEST_RUNNER_UITEST_SLOW=4 xcodebuild test-without-building -project BroccoliCam.xcodeproj -scheme BroccoliCam \
+            -only-testing:BroccoliCamUITests/StoreShotsUITests \
+            -derivedDataPath dd -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -maximum-test-execution-time-allowance 900 -retry-tests-on-failure -test-iterations 2 \
+            -destination "$DEST" -resultBundlePath TestResults.xcresult 2>&1 \
+            | tee test.log | xcbeautify --renderer github-actions
+
+      - name: 照格號取出原圖
+        if: success() || failure()
+        run: |
+          mkdir -p attachments raw
+          if [ ! -d TestResults.xcresult ]; then echo "沒有 xcresult"; exit 0; fi
+          xcrun xcresulttool export attachments --path TestResults.xcresult --output-path attachments
+          python3 - <<'EOF'
+          import json, re, shutil, struct
+          for test in json.load(open('attachments/manifest.json')):
+              for item in test.get('attachments', []):
+                  slot = re.match(r'screen-store-(\d+)', item.get('suggestedHumanReadableName') or '')
+                  if not slot:
+                      continue
+                  target = f'raw/{slot.group(1)}.png'
+                  shutil.copy('attachments/' + item['exportedFileName'], target)
+                  size = struct.unpack('>II', open(target, 'rb').read(24)[16:24])
+                  print(target, size)
+                  if size != (1206, 2622):
+                      print(f'::warning::{target} 是 {size}，不是 1206×2622')
+          EOF
+
+      - name: 上傳原圖和紀錄
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-shots
+          path: |
+            raw
+            build.log
+            test.log
           if-no-files-found: ignore

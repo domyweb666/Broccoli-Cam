@@ -1,3 +1,4 @@
+import CoreImage
 import SwiftUI
 import UIKit
 
@@ -86,40 +87,81 @@ final class CaptionProbeLog: ObservableObject {
 }
 
 #if targetEnvironment(simulator)
-/// 測試用（只在模擬器版）：模擬器沒有鏡頭、預覽是黑的。-debugFakePreview YES 就在預覽上畫一個假的人，
-/// 看字和鍵疊在畫面上清不清楚。跟相機畫面同一個 9:16 的框，鋪滿時一樣會被切掉左右。
+/// 測試用（只在模擬器版）：模擬器沒有鏡頭、預覽是黑的。-debugFakePreview YES 就在預覽上放示範影片裡的那個人
+/// （DemoProject.creator 的定格圖），看字和鍵疊在畫面上清不清楚，商店截圖也用它。
+/// 跟相機畫面同一個 9:16 的框，鋪滿時一樣會被切掉左右。
 struct FakePreview: View {
     static let isOn: Bool = UserDefaults.standard.bool(forKey: "debugFakePreview")
 
+    @EnvironmentObject private var camera: CameraService
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var shown: UIImage?
+
     var body: some View {
-        GeometryReader { geo in
-            person(geo.size.width, geo.size.height)
+        ZStack {
+            Color(uiColor: Self.wall)
+            if let shown {
+                Image(uiImage: shown)
+                    .resizable()
+            }
         }
-        .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onChange(of: wantedLook, initial: true) { _, look in
+            shown = Self.picture(look)
+        }
+        .onAppear {
+            // 沒有鏡頭就不會開始量音量。有給假的音量（debugFakeLevel）才自己開，收音那條才有綠色。
+            if UserDefaults.standard.string(forKey: "debugFakeLevel") != nil { camera.meter.start() }
+        }
     }
 
-    private func person(_ w: CGFloat, _ h: CGFloat) -> some View {
-        ZStack {
-            Color(red: 0.67, green: 0.58, blue: 0.60)
-            RoundedRectangle(cornerRadius: w * 0.3, style: .continuous)
-                .fill(Color(red: 0.13, green: 0.17, blue: 0.25))
-                .frame(width: w * 0.96, height: h * 0.5)
-                .position(x: w / 2, y: h * 0.92)
-            Rectangle()
-                .fill(Color(red: 0.72, green: 0.50, blue: 0.38))
-                .frame(width: w * 0.28, height: h * 0.16)
-                .position(x: w / 2, y: h * 0.65)
-            Ellipse()
-                .fill(Color(red: 0.13, green: 0.11, blue: 0.11))
-                .frame(width: w * 0.53, height: h * 0.34)
-                .position(x: w / 2, y: h * 0.44)
-            Ellipse()
-                .fill(Color(red: 0.83, green: 0.62, blue: 0.49))
-                .frame(width: w * 0.45, height: h * 0.34)
-                .position(x: w / 2, y: h * 0.49)
+    /// 畫面優化關著是 nil。
+    private var wantedLook: LookParams? {
+        settings.lookEnabled ? settings.look : nil
+    }
+
+    private static let size = CGSize(width: 720, height: 1280)
+    /// 定格圖後面那面牆的顏色。
+    private static let wall = UIColor(red: 169 / 255, green: 147 / 255, blue: 150 / 255, alpha: 1)
+    /// 定格圖的頭頂貼著上緣，往下移這麼多（佔高度的比例），頭才會落在頭像框裡、眼睛不被提詞蓋住。
+    private static let drop: CGFloat = 0.21
+    /// 補上去的牆和定格圖的接縫淡出幾點。再多會吃到頭髮。
+    private static let seam: CGFloat = 12
+
+    private static let person: UIImage? = {
+        guard let url = Bundle.main.url(forResource: "companion_\(DemoProject.creator)_still", withExtension: "jpg"),
+              let still = UIImage(contentsOfFile: url.path) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        let size: CGSize = Self.size
+        let wall: UIColor = Self.wall
+        let top: CGFloat = (size.height * Self.drop).rounded()
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            wall.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            still.draw(in: CGRect(x: 0, y: top, width: size.width, height: size.height))
+            let colors: [CGColor] = [wall.cgColor, wall.withAlphaComponent(0).cgColor]
+            if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray,
+                                     locations: [0, 1]) {
+                context.cgContext.drawLinearGradient(fade, start: CGPoint(x: 0, y: top),
+                                                     end: CGPoint(x: 0, y: top + Self.seam), options: [])
+            }
         }
+    }()
+
+    /// 開著畫面優化時，用跟相機畫面同一個 LookFilter 處理過再放。曝光是相機調的，這張圖當成已經調好的樣子。
+    private static func picture(_ look: LookParams?) -> UIImage? {
+        guard let look, let original = person?.cgImage else { return person }
+        let source = CIImage(cgImage: original)
+        let made: CIImage = LookFilter().apply(look, to: source, face: nil, scale: size.width / 1080,
+                                               skipHeavy: false, forPreview: true)
+        // 跟相機那條一樣直接算數值，不轉色彩空間。
+        let context = CIContext(options: [.workingColorSpace: NSNull()])
+        guard let result = context.createCGImage(made, from: source.extent) else { return person }
+        return UIImage(cgImage: result)
     }
 }
 #endif
