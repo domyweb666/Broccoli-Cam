@@ -35,7 +35,8 @@ final class CaptionInlineUITests: XCTestCase {
     }
 
     /// 打開全部句子那頁，點開「我以前總覺得時間不夠用」，停住不播。
-    private func openList(_ extra: [String] = []) -> XCUIApplication {
+    /// picks：false 就用一打開就點開的那句（大字時別句在畫面外，點不到）。
+    private func openList(_ extra: [String] = [], picks: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-debugDemoProject", "finish", "-debugPhotoResult", "ok", "-debugCaptionDoubts", "YES"] + extra
         app.launch()
@@ -48,9 +49,11 @@ final class CaptionInlineUITests: XCTestCase {
         }
         expect(all, "看全部句子")
         all.tap()
-        let line = text(app, "我以前總覺得時間不夠用")
-        expect(line, "要點的那句")
-        line.tap()
+        if picks {
+            let line = button(app, "我以前總覺得時間不夠用")
+            expect(line, "要點的那句")
+            line.tap()
+        }
         expect(button(app, "拆開"), "點開之後的工具")
         let pause = button(app, "暫停")
         if pause.waitForExistence(timeout: slow(3)) { pause.tap() }
@@ -83,12 +86,14 @@ final class CaptionInlineUITests: XCTestCase {
 
     func testTypeInPlaceThenNextLine() throws {
         let app = openList()
-        let before = text(app, "我以前總覺得時間不夠用").frame
+        // 用 button 找：用文字找會先找到整張卡片，中間是「拆開」。
+        let before = button(app, "我以前總覺得時間不夠用").frame
         // 點在第四個字附近，游標要在那裡，不是最後面。
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: before.minX + 20 * 4, dy: before.midY)).tap()
         let box = app.textViews["這句字幕"].firstMatch
         expect(box, "原地的輸入框")
+        expect(button(app, "改好了"), "改好了的勾")
         expect(button(app, "樣式"), "還在同一頁")
         XCTAssertEqual(box.frame.minX, before.minX, accuracy: 2, "換成輸入框時字左右跳了")
         let keyboard = app.keyboards.firstMatch
@@ -97,6 +102,7 @@ final class CaptionInlineUITests: XCTestCase {
         box.typeText("了")
         waitFor("value CONTAINS %@", "了", on: box, "字沒有打進去")
         let typed: String = (box.value as? String) ?? ""
+        XCTAssertFalse(typed.hasSuffix("了"), "游標沒有放在點的地方，跑到最後面：\(typed)")
         XCTAssertEqual(typed.count, "我以前總覺得時間不夠用".count + 1, "打完的字不對：\(typed)")
         if keyboard.exists {
             XCTAssertLessThanOrEqual(box.frame.maxY, keyboard.frame.minY, "正在改的那句被鍵盤蓋住")
@@ -106,7 +112,7 @@ final class CaptionInlineUITests: XCTestCase {
         shot(app, "inline-05-typing")
 
         // 直接點下一句接著改，鍵盤不收。
-        let next = text(app, "後來發現是我把時間切得太碎")
+        let next = button(app, "後來發現是我把時間切得太碎")
         expect(next, "下一句")
         next.tap()
         waitFor("value == %@", "後來發現是我把時間切得太碎", on: box, "沒有換到下一句")
@@ -124,7 +130,7 @@ final class CaptionInlineUITests: XCTestCase {
     }
 
     func testTypingWithPencilAndLargeText() throws {
-        let app = openList(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        let app = openList(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"], picks: false)
         shot(app, "inline-08-tools-large")
         button(app, "改字").tap()
         let box = app.textViews["這句字幕"].firstMatch
