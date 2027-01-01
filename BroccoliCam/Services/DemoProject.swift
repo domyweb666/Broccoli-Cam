@@ -249,7 +249,7 @@ enum DemoProject {
 
     等一下唸完，再按一次紅色的鍵。河馬相機會把你剛剛講的聽過一遍，漏講的句子和講錯的數字都會列給你看，漏掉的可以當場補錄。
 
-    然後按「一鍵整理」，停頓和重講的地方會剪掉，聲音也會順便修好。想上字幕就按「字幕」。都弄好了，按「匯出到照片」。
+    然後按「一鍵整理」，停頓和重講的地方會剪掉，聲音也會順便修好。想上字幕就按「字幕」。都弄好了，按「匯出」。
 
     之後要錄自己的內容，按左下角的「腳本」，把稿子貼進去。不想照稿唸，「模式」裡可以改成只看提綱，還可以請一位聆聽者在鏡頭旁邊聽你講。做到一半的影片在「素材」，匯出的在照片裡。
 
@@ -311,6 +311,18 @@ enum DemoProject {
     static var missesEntry: TakeCheckEntry {
         TakeCheckEntry(title: nil, url: URL(fileURLWithPath: "/demo.mov"),
                        check: TakeCheck(script: "", maxChars: 16, state: .done(report(fiveMisses))))
+    }
+
+    /// 完成頁漏講兩句（-debugDemoProject finish 加 -debugFinishMisses YES）：進度條上兩個黃點、右邊的提醒鍵。
+    /// 時間放在示範影片兩句中間的空檔。
+    static var twoMisses: TakeCheck {
+        var made: TakeReport = report([("大家好，今天想跟你聊一本書", true)])
+        made.issues = [TakeIssue(kind: .missing, script: "先去喝一杯水，再看今天的行程", heard: nil, time: 32.2),
+                       TakeIssue(kind: .missing, script: "晚上也比較早睡得著", heard: nil, time: 71)]
+        made.isIncomplete = false
+        made.unclear = 0
+        made.unclearTimes = []
+        return TakeCheck(script: "", maxChars: 16, state: .done(made))
     }
 
     /// 商店截圖擺在提詞框的稿子（-debugDemoScript）：time 是示範影片講的那篇，outline 是同一篇的提綱。
@@ -722,7 +734,8 @@ private final class CreatorFrames {
 
 /// 示範專案的入口畫面：做好就直接顯示剪一剪頁。
 /// look 直接開「畫面」頁（剪過、有配圖、大標題、人名條），lookFinish 是同一份專案的完成頁。
-/// finish 顯示完成頁（剛錄完那支），從那裡一鍵整理、匯出；匯出的截圖另外加 -debugPhotoResult ok／denied。
+/// finish 顯示完成頁（剛錄完那支），從那裡一鍵整理、匯出；匯出的截圖另外加 -debugPhotoResult ok／denied，
+/// 加 -debugFinishMisses YES 是漏講兩句。
 /// 畫面截圖用的另外四種：home 直接開相機主畫面（不等相機權限，模擬器沒有鏡頭、預覽是黑的），
 /// materials 先做一支示範專案、另存整支和剪出來的 4 段（收藏一段）再開素材頁，一共 6 格，
 /// achievements 開成就頁（拿到 6 個），achievementsEmpty、achievementsLast、achievementsFull 是一個都沒有、差一個、全部拿到，
@@ -828,7 +841,11 @@ struct DemoProjectView: View {
                     try await DemoProject.makeInterrupted()
                     screenReady = true
                 } else if mode == "finish" {
-                    recorded = try await DemoProject.makeFinish()
+                    let made = try await DemoProject.makeFinish()
+                    if UserDefaults.standard.bool(forKey: "debugFinishMisses") {
+                        checker.seed(DemoProject.twoMisses, file: made.url.lastPathComponent)
+                    }
+                    recorded = made
                 } else if mode == "look" {
                     projectID = try await DemoProject.makeLook().id
                 } else if mode == "lookFinish" {

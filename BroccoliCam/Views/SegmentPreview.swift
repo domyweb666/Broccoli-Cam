@@ -8,7 +8,7 @@ import Combine
 // 樣子兩版（設定「看這段的樣子」）：A 原地播（決定區上面一張小卡，這個檔），B 拉起半頁播（共用 TakePlaybackView）。
 // 開始播之前先停相機、音訊切到播放，聲音才會從喇叭出來；收起來由主畫面把相機叫回來。
 
-/// 原地播剛錄那一段用的播放器。主畫面持有，決定列的中鍵和小卡一起看它的狀態。
+/// 原地播一支影片用的播放器，匯出頁看成品也用。看剛錄那段時主畫面持有，決定列的中鍵和小卡一起看它的狀態。
 @MainActor
 final class SegmentPreviewPlayer: ObservableObject {
     let player = AVPlayer()

@@ -59,7 +59,7 @@ final class CaptionStore: @unchecked Sendable {
     static let burnedPrefix = "burned-"
     /// 還沒燒完的檔名開頭，和 CaptionExporter 的一樣。
     private static let burningPrefix = ".burning-"
-    /// 完成頁「匯出到照片」做出來的成品。一個專案只留最新的一支，下次匯出成功才換掉。
+    /// 匯出半頁「存到照片」做出來的成品。一個專案只留最新的一支，下次匯出成功才換掉。
     static let exportedName = "exported.mov"
 
     /// 寫檔失敗之類的訊息。在這裡的佇列上呼叫，start 之前設好。

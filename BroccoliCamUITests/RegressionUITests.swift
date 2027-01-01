@@ -176,8 +176,7 @@ final class RegressionUITests: XCTestCase {
         button(app, "匯出").tap()
         button(app, "存到照片").tap()
         XCTAssertFalse(text(app, "不加字幕匯出").waitForExistence(timeout: 3), "都確認了，不該問")
-        expect(text(app, "匯出好了"), "匯出好了", timeout: 300)
-        expect(text(app, "1:44・已存到照片"), "1:44・已存到照片")
+        expect(text(app, "1:44・已存到照片"), "1:44・已存到照片", timeout: 300)
         sleep(1)
         shot(app, "regress-07-exported")
 

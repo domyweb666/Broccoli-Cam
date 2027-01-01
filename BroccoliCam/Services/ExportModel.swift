@@ -2,7 +2,7 @@ import AVFoundation
 import Combine
 import UIKit
 
-/// 匯出頁（F4）背後的事：叫匯出管線（CaptionExporter，purpose .export）、存成品到照片、存原片。
+/// 匯出頁背後的事：叫匯出管線（CaptionExporter，purpose .export）、存成品到照片、存原片。
 @MainActor
 final class ExportModel: ObservableObject {
     enum Phase: Equatable {
@@ -46,6 +46,8 @@ final class ExportModel: ObservableObject {
         var isFromMaterials = false
         /// 剛在付費頁買好、直接接著匯出的：匯出中那一頁先說買好了。
         var justBought = false
+        /// 影片是橫的，匯出頁的底圖要照著擺。
+        var isLandscape = false
     }
 
     let ticket: Ticket

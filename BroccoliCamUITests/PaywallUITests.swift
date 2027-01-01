@@ -40,6 +40,11 @@ final class PaywallUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
     }
 
+    /// 存好頁的標題，旁白念「1:26・已存到照片」。
+    private func savedTitle(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", "・已存到照片")).firstMatch
+    }
+
     private func button(_ app: XCUIApplication, _ label: String) -> XCUIElement {
         app.buttons[label].firstMatch
     }
@@ -53,8 +58,8 @@ final class PaywallUITests: XCTestCase {
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<12 {
             if element.exists, element.isHittable { return }
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.8))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.45))
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.8))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.45))
             from.press(forDuration: 0.05, thenDragTo: to)
         }
     }
@@ -91,15 +96,19 @@ final class PaywallUITests: XCTestCase {
 
         // 沒加工：直接存原片，不跳付費頁。
         exportAs(app, "存到照片")
-        expect(text(app, "匯出好了"), "沒加工的原片照樣存", timeout: 60)
+        expect(savedTitle(app), "沒加工的原片照樣存", timeout: 60)
         button(app, "回去再改").tap()
         expect(export, "回到完成頁")
 
         // 字幕檔：先跳付費頁。往下拖關掉，什麼都沒少。
         exportAs(app, "產生字幕檔（SRT）")
-        expect(text(app, "3 支免費的用完了"), "字幕檔要跳付費頁", timeout: 20)
-        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
-        top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        let title = text(app, "3 支免費的用完了")
+        expect(title, "字幕檔要跳付費頁", timeout: 20)
+        sleep(1)
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: slow(10)), .completed, "往下拖關不掉付費頁")
         expect(export, "關掉付費頁回到完成頁")
         sleep(1)
         tidy(app)
@@ -112,7 +121,7 @@ final class PaywallUITests: XCTestCase {
         expect(text(app, "買好了，以後都不用再付錢"), "買好了接著匯出", timeout: 20)
         expect(text(app, "這支影片正在存，你不用再按一次。"), "買好了的說明")
         shot(app, "screen-72-bought-exporting")
-        expect(text(app, "匯出好了"), "匯出好了", timeout: 240)
+        expect(savedTitle(app), "已存到照片", timeout: 240)
     }
 
     /// 剩最後一支：匯出成功才扣，同一支再匯出不會被擋。
@@ -127,7 +136,7 @@ final class PaywallUITests: XCTestCase {
         sleep(1)
         shot(app, "screen-70-finish-note")
         button(app, "存到照片").tap()
-        expect(text(app, "匯出好了"), "匯出好了", timeout: 240)
+        expect(savedTitle(app), "已存到照片", timeout: 240)
         button(app, "回去再改").tap()
         expect(export, "回到完成頁")
         exportAs(app, "存到照片")
@@ -154,7 +163,7 @@ final class PaywallUITests: XCTestCase {
         export.tap()
         expect(note, "練習不算的小字")
         button(app, "存到照片").tap()
-        expect(text(app, "匯出好了"), "匯出好了", timeout: 240)
+        expect(savedTitle(app), "已存到照片", timeout: 240)
         button(app, "回去再改").tap()
         expect(export, "回到完成頁")
         XCTAssertFalse(second.exists, "匯出過了提示還在")
@@ -197,16 +206,20 @@ final class PaywallUITests: XCTestCase {
     func testPaywallScreens() throws {
         let app = launch("paywall", pass: "usedUp")
         expect(text(app, "3 支免費的用完了"), "標題", timeout: 30)
-        expect(text(app, "這 3 支影片幫你"), "小卡上面那行")
         expect(text(app, "剪掉停住和重講的地方，27 處"), "剪掉幾處")
         expect(text(app, "影片變短了這麼多，2 分 14 秒"), "少了多久")
-        for name in [price, original, "恢復購買", "輸入優惠代碼"] {
+        for name in ["關閉", price, original, "恢復購買", "輸入優惠代碼"] {
             let one = button(app, name)
             expect(one, name)
             XCTAssertTrue(one.isHittable, "\(name) 按不到")
         }
+        expect(text(app, "付錢是透過 Apple。想退錢的話，要找 Apple。"), "退款說明")
         sleep(1)
         shot(app, "screen-71-paywall")
+        button(app, "關閉").tap()
+        expect(text(app, "接著做：直接關掉"), "按關閉什麼都不做")
+        button(app, "打開付費頁").tap()
+        expect(button(app, original), original)
         button(app, original).tap()
         expect(text(app, "接著做：存原片"), "按了存原片")
     }
@@ -214,7 +227,7 @@ final class PaywallUITests: XCTestCase {
     func testPaywallWithoutCutsHidesCard() throws {
         let app = launch("paywall", pass: "usedUpNoCuts")
         expect(text(app, "3 支免費的用完了"), "標題", timeout: 30)
-        XCTAssertFalse(text(app, "這 3 支影片幫你").exists, "都沒剪過還放小卡")
+        XCTAssertFalse(textStarting(app, "剪掉停住和重講的地方").exists, "都沒剪過還放數字卡")
         sleep(1)
         shot(app, "screen-71b-paywall-no-cuts")
     }

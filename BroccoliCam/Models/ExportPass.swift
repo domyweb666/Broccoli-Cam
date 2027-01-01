@@ -195,6 +195,7 @@ enum PassText {
     static let again = "再試一次"
     static let boughtTitle = "買好了，以後都不用再付錢"
     static let boughtBody = "這支影片正在存，你不用再按一次。"
+    static let refund = "付錢是透過 Apple。想退錢的話，要找 Apple。"
     static let noPrice = "現在連不到 App Store，看不到價格。"
 
     /// 按鍵上的字。price 是 StoreKit 給的 displayPrice，不自己寫價格。

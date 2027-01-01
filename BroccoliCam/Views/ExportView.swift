@@ -2,8 +2,8 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
-/// 匯出頁（F4）：匯出中、匯出好了、存不進照片。全畫面黑底、置中。文案照 31 規格 F4。
-/// 過熱停下來問、沒有匯出成功這兩種規格沒有畫，照燒錄頁的樣子補。
+/// 匯出頁：匯出中、已存到照片、存不進照片、太燙停下來問、沒有匯出成功。
+/// 影片鋪滿整頁，字和按鍵都在下面；存好了點影片或右上角就播成品。
 struct ExportView: View {
     @EnvironmentObject private var camera: CameraService
     @Environment(\.dismiss) private var dismiss
@@ -25,6 +25,10 @@ struct ExportView: View {
     @State private var wentToSettings = false
     /// 做封面那一頁開著。
     @State private var makingCover = false
+    @StateObject private var playback = SegmentPreviewPlayer()
+    /// 按過播放。還沒按之前放第一格，不先開播放器。
+    @State private var hasPlayed = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(ticket: ExportModel.Ticket, onSaved: @escaping () -> Void, onOriginalSaved: @escaping () -> Void,
          onAgain: @escaping () -> Void) {
@@ -36,13 +40,21 @@ struct ExportView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-            ScrollView {
-                content
-                    .padding(.horizontal, 16)
-                    .padding(.top, 24)
-                    .padding(.bottom, 24)
-                    .frame(maxWidth: .infinity)
+            backdrop
+            VStack(spacing: 0) {
+                if canPlay { topRow }
+                Spacer(minLength: 24)
+                // 先讓字和按鍵拿高度，放不下才捲。
+                HugOrScroll() {
+                    ScrollView {
+                        content
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 8)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+                .layoutPriority(1)
             }
         }
         .sheet(item: $shared) { file in
@@ -62,6 +74,7 @@ struct ExportView: View {
             .ignoresSafeArea()
         }
         .onAppear(perform: appeared)
+        .onDisappear { playback.close() }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, wentToSettings else { return }
             wentToSettings = false
@@ -80,6 +93,63 @@ struct ExportView: View {
         model.start()
     }
 
+    // MARK: - 影片
+
+    /// 成品有了、也算完了，才有得播。
+    private var canPlay: Bool {
+        guard model.output != nil else { return false }
+        switch model.phase {
+        case .done, .photoFailed: return true
+        case .working, .hot, .failed: return false
+        }
+    }
+
+    private var backdrop: some View {
+        ZStack {
+            FullVideo(isLandscape: model.ticket.isLandscape) {
+                ZStack {
+                    ExportPoster(url: (canPlay ? model.output : nil) ?? model.ticket.original)
+                    if hasPlayed {
+                        CutPlayerSurface(player: playback.player)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: togglePlay)
+            // 大字會疊到影片上半，整片壓暗一點才看得清楚。
+            Color.black.opacity(canPlay && !dynamicTypeSize.isAccessibilitySize ? 0.18 : 0.5)
+                .allowsHitTesting(false)
+            VideoShade(bottom: 444)
+        }
+        .ignoresSafeArea()
+        // 旁白用右上角那顆。
+        .accessibilityHidden(true)
+    }
+
+    private var topRow: some View {
+        VideoTopRow(backLabel: "回去再改", onBack: { dismiss() }) {
+            IconKey(icon: playback.isPlaying ? "pause.fill" : "play.fill",
+                    label: playback.isPlaying ? "暫停" : "播放", action: togglePlay)
+        }
+    }
+
+    private func togglePlay() {
+        guard canPlay, let output = model.output else { return }
+        if hasPlayed {
+            playback.toggle()
+        } else {
+            hasPlayed = true
+            playback.open(output)
+        }
+    }
+
+    /// 要開別的視窗了，影片先停。
+    private func pausePlayback() {
+        if playback.isPlaying { playback.toggle() }
+    }
+
+    // MARK: - 字和按鍵
+
     @ViewBuilder
     private var content: some View {
         switch model.phase {
@@ -88,9 +158,9 @@ struct ExportView: View {
         case .hot(let canLower):
             hot(canLower)
         case .done:
-            finished(ok: true, message: nil)
+            saved
         case .photoFailed(let denied, let message):
-            finished(ok: false, message: denied ? nil : message)
+            notSaved(denied ? nil : message)
         case .failed(let message):
             failed(message)
         }
@@ -101,14 +171,11 @@ struct ExportView: View {
     private func working(_ fraction: Double) -> some View {
         let percent = Int((min(1, max(0, fraction)) * 100).rounded())
         return VStack(spacing: 0) {
-            ExportPoster(url: model.ticket.original, width: 180, height: 320, dimmed: true)
-                .padding(.top, 72)
             // 剛買好的不用再按一次，直接在這裡接著存。
             Text(model.ticket.justBought ? PassText.boughtTitle : "正在匯出")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-                .padding(.top, 28)
             Text(model.ticket.justBought ? PassText.boughtBody : "剪輯、聲音、字幕一次做進去")
                 .font(.subheadline)
                 .foregroundStyle(CutLook.text72)
@@ -128,199 +195,115 @@ struct ExportView: View {
                 .multilineTextAlignment(.center)
                 .padding(.top, 20)
             CaptionTextButton(title: "取消") { model.cancel() }
-                .padding(.top, 40)
+                .padding(.top, 20)
                 .disabled(model.ticket.isPlain || fraction >= 1)
         }
     }
 
     /// 太燙：照燒錄頁的停下來問。
     private func hot(_ canLower: Bool) -> some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 12) {
             Image(systemName: "thermometer.high")
                 .font(.largeTitle)
                 .foregroundStyle(.yellow)
                 .accessibilityHidden(true)
-                .padding(.top, 120)
             Text("手機太燙，先停下來了")
                 .font(.headline)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
+                .padding(.bottom, 10)
             if canLower {
-                CaptionWideButton(title: "改 1080p 繼續", prominent: true) { model.continueAt1080() }
+                WideKey("改 1080p 繼續") { model.continueAt1080() }
             }
-            CaptionWideButton(title: "照樣匯出", prominent: !canLower) { model.keepGoing() }
-            CaptionWideButton(title: "取消", prominent: false) { model.cancel() }
+            WideKey("照樣匯出", isPrimary: !canLower) { model.keepGoing() }
+            WideKey("取消", isPrimary: false) { model.cancel() }
         }
     }
 
-    // MARK: - 好了 / 存不進照片
+    // MARK: - 已存到照片
 
-    /// ok：匯出好了。不是 ok：存不進照片（message 是 nil 表示沒有權限）。
-    private func finished(ok: Bool, message: String?) -> some View {
-        VStack(spacing: 0) {
-            Image(systemName: ok ? "checkmark.circle" : "exclamationmark.triangle")
-                .font(.system(size: 52, weight: .light))
-                .foregroundStyle(ok ? Theme.good : Color.yellow)
-                .accessibilityHidden(true)
-                .padding(.top, 40)
-            Text(ok ? "匯出好了" : "存不進照片，成品還在")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .padding(.top, 16)
-            Text(ok ? "\(CutTime.length(model.length))・已存到照片" : (message ?? "沒有照片權限"))
-                .font(.subheadline)
-                .foregroundStyle(CutLook.text72)
-                .multilineTextAlignment(.center)
-                .padding(.top, 8)
-            statusCard(ok: ok)
-                .padding(.top, 22)
-            if case .failed(let problem) = model.original {
-                Text("原片沒存成功：\(problem)")
-                    .font(.footnote)
-                    .foregroundStyle(.yellow)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 6)
+    private var saved: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 14) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 24, weight: .heavy))
+                    .foregroundStyle(CutLook.goodInk)
+                    .frame(width: 52, height: 52)
+                    .background(Theme.good, in: Circle())
+                Text("已存到照片")
+                    .font(.title.weight(.bold))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if let fileProblem {
-                Text(fileProblem)
-                    .font(.footnote)
-                    .foregroundStyle(.yellow)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 6)
-            }
-            if let output = model.output {
-                ExportPlayerThumb(url: output)
-                    .padding(.top, 20)
-            }
-            if ok {
-                okButtons
-                    .padding(.top, 28)
-            } else {
-                failButtons(denied: message == nil)
-                    .padding(.top, 28)
-            }
-        }
-    }
-
-    private func statusCard(ok: Bool) -> some View {
-        VStack(spacing: 0) {
-            statusRow(label: "成品") {
-                if ok {
-                    savedMark
-                } else {
-                    Text("留在 App 裡").foregroundStyle(.white)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(CutTime.length(model.length))・已存到照片")
+            .accessibilityAddTraits([.isHeader, .isStaticText])
+            .padding(.bottom, 24)
+            problems
+            WideKey("分享", icon: "square.and.arrow.up", action: share)
+            TileRow {
+                // 做封面：從成品挑三格、加標題，存一張圖到照片。
+                TileKey("做封面", icon: "photo.on.rectangle") {
+                    pausePlayback()
+                    makingCover = true
+                }
+                TileKey(model.ticket.isFromMaterials ? "回素材頁" : "再錄一支",
+                        icon: model.ticket.isFromMaterials ? "square.stack.3d.up" : "video") {
+                    onAgain()
+                    dismiss()
                 }
             }
-            Divider().overlay(CutLook.fill12)
-            statusRow(label: "原片") {
-                originalValue(ok: ok)
+            TileRow {
+                originalKey
+                smallKey("存到「檔案」", action: saveToFiles)
             }
         }
-        .background(CutLook.sheet, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    private var savedMark: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "checkmark")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(Theme.good)
-                .accessibilityHidden(true)
-            Text("已存到照片").foregroundStyle(.white)
+    /// 原片、存到「檔案」沒成功的說明。
+    @ViewBuilder
+    private var problems: some View {
+        if case .failed(let problem) = model.original {
+            problemText("原片沒存成功：\(problem)")
         }
+        if let fileProblem {
+            problemText(fileProblem)
+        }
+    }
+
+    private func problemText(_ words: String) -> some View {
+        Text(words)
+            .font(.footnote)
+            .foregroundStyle(.yellow)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
-    private func originalValue(ok: Bool) -> some View {
+    private var originalKey: some View {
         switch model.original {
-        case .saved:
-            savedMark
         case .saving:
-            HStack(spacing: 8) {
-                Text("留在 App 裡").foregroundStyle(.white)
-                Spacer(minLength: 4)
-                ProgressView().tint(.white)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
+            ProgressView()
+                .tint(.white)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityLabel("正在存原片")
+        case .saved:
+            Label(PassText.originalSaved, systemImage: "checkmark")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.good)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(PassText.originalSaved)
+                .accessibilityAddTraits(.isStaticText)
         case .idle, .failed:
-            HStack(spacing: 8) {
-                Text("留在 App 裡").foregroundStyle(.white)
-                Spacer(minLength: 4)
-                // 存不進照片時（沒權限）存原片一樣會失敗，規格上這時候不放這顆。
-                if ok {
-                    Button {
-                        model.saveOriginal()
-                    } label: {
-                        Text("存原片")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 36)
-                            .background(CutLook.fill16, in: Capsule())
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("存原片到照片")
-                }
-            }
+            smallKey("存原片") { model.saveOriginal() }
+                .accessibilityLabel("存原片到照片")
         }
     }
 
-    private func statusRow<Value: View>(label: String, @ViewBuilder value: () -> Value) -> some View {
-        HStack(spacing: 10) {
-            Text(label)
-                .foregroundStyle(CutLook.text72)
-                .frame(minWidth: 56, alignment: .leading)
-                .fixedSize()
-            value()
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.subheadline)
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .frame(minHeight: 44)
-    }
-
-    private var okButtons: some View {
-        VStack(spacing: 10) {
-            CaptionWideButton(title: "分享", icon: "square.and.arrow.up", prominent: true, action: share)
-            // 做封面：從成品挑三格、加標題，存一張圖到照片。
-            CaptionWideButton(title: "做封面", icon: "photo.on.rectangle", prominent: false) {
-                makingCover = true
-            }
-            CaptionWideButton(title: model.ticket.isFromMaterials ? "回素材頁" : "再錄一支", prominent: false) {
-                onAgain()
-                dismiss()
-            }
-            HStack(spacing: 0) {
-                smallButton("存到「檔案」", action: saveToFiles)
-                smallButton("回去再改") { dismiss() }
-            }
-        }
-    }
-
-    private func failButtons(denied: Bool) -> some View {
-        VStack(spacing: 10) {
-            if denied {
-                CaptionWideButton(title: "前往設定", prominent: true, action: openSettings)
-            } else {
-                CaptionWideButton(title: "再存一次", prominent: true) { model.retrySave() }
-            }
-            CaptionWideButton(title: "存到「檔案」", icon: "folder", prominent: false, action: saveToFiles)
-            Button(action: share) {
-                Label("分享", systemImage: "square.and.arrow.up")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CutLook.text85)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            CaptionTextButton(title: "回去再改") { dismiss() }
-        }
-    }
-
-    private func smallButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func smallKey(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.footnote.weight(.semibold))
@@ -332,15 +315,69 @@ struct ExportView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - 存不進照片
+
+    /// message 是 nil 表示沒有權限。這時候存原片一樣會失敗，不放「存原片」。
+    private func notSaved(_ message: String?) -> some View {
+        VStack(spacing: 12) {
+            warningSign
+            Text("存不進照片，成品還在")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            Text(message ?? "沒有照片權限")
+                .font(.subheadline)
+                .foregroundStyle(CutLook.text72)
+                .multilineTextAlignment(.center)
+            statusCard
+                .padding(.vertical, 10)
+            problems
+            if message == nil {
+                WideKey("前往設定", action: openSettings)
+            } else {
+                WideKey("再存一次") { model.retrySave() }
+            }
+            WideKey("存到「檔案」", icon: "folder", isPrimary: false, action: saveToFiles)
+            WideKey("分享", icon: "square.and.arrow.up", isPrimary: false, action: share)
+        }
+    }
+
+    private var warningSign: some View {
+        Image(systemName: "exclamationmark.triangle")
+            .font(.system(size: 44, weight: .light))
+            .foregroundStyle(.yellow)
+            .accessibilityHidden(true)
+    }
+
+    private var statusCard: some View {
+        VStack(spacing: 0) {
+            statusRow("成品", "留在 App 裡")
+            Divider().overlay(CutLook.fill12)
+            statusRow("原片", model.original == .saved ? "已存到照片" : "留在 App 裡")
+        }
+        .background(CutLook.sheet, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func statusRow(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .foregroundStyle(CutLook.text72)
+                .frame(minWidth: 56, alignment: .leading)
+                .fixedSize()
+            Text(value)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+    }
+
     // MARK: - 沒有匯出成功
 
     private func failed(_ message: String) -> some View {
-        VStack(spacing: 18) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 52, weight: .light))
-                .foregroundStyle(.yellow)
-                .accessibilityHidden(true)
-                .padding(.top, 100)
+        VStack(spacing: 12) {
+            warningSign
             Text("沒有匯出成功")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
@@ -348,8 +385,9 @@ struct ExportView: View {
                 .font(.subheadline)
                 .foregroundStyle(CutLook.text72)
                 .multilineTextAlignment(.center)
-            CaptionWideButton(title: "再匯出一次", prominent: true) { model.retry() }
-            CaptionWideButton(title: "回去再改", prominent: false) { dismiss() }
+                .padding(.bottom, 10)
+            WideKey("再匯出一次") { model.retry() }
+            WideKey("回去再改", isPrimary: false) { dismiss() }
         }
     }
 
@@ -363,12 +401,14 @@ struct ExportView: View {
 
     private func share() {
         guard let output = model.output else { return }
+        pausePlayback()
         model.countPass()
         shared = ExportFile(url: output)
     }
 
     private func saveToFiles() {
         guard let output = model.output, fileTarget == nil else { return }
+        pausePlayback()
         fileProblem = nil
         let label: String? = model.ticket.isPlain ? nil : "成品"
         Task { @MainActor in
@@ -418,87 +458,31 @@ private struct ExportProgressBar: View {
     }
 }
 
-/// 影片的第一格當封面。
-struct ExportPoster: View {
+/// 影片的第一格，鋪滿給它的框。
+private struct ExportPoster: View {
     let url: URL
-    let width: CGFloat
-    let height: CGFloat
-    var dimmed = false
     @State private var image: UIImage?
 
     var body: some View {
         ZStack {
-            Color(white: 0.07)
+            Color.black
             if let image {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFill()
+                    .scaledToFit()
             }
-            if dimmed { Color.black.opacity(0.45) }
         }
-        .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityHidden(true)
         .task(id: url) {
-            image = await Self.poster(url)
+            // 換成成品那格之前先留著原本的，中間才不會黑一下。
+            if let next = await Self.poster(url) { image = next }
         }
     }
 
-    static func poster(_ url: URL) async -> UIImage? {
+    private static func poster(_ url: URL) async -> UIImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 540, height: 540)
+        generator.maximumSize = CGSize(width: 1920, height: 1920)
         guard let made = try? await generator.image(at: CMTime(value: 1, timescale: 10)) else { return nil }
         return UIImage(cgImage: made.image)
-    }
-}
-
-/// 成品的小預覽：135×240，中間一顆播放鈕，點了就地播。
-private struct ExportPlayerThumb: View {
-    let url: URL
-    @State private var player: AVPlayer?
-    @State private var isPlaying = false
-
-    var body: some View {
-        ZStack {
-            if let player {
-                CutPlayerSurface(player: player)
-            } else {
-                ExportPoster(url: url, width: 135, height: 240)
-            }
-            if !isPlaying {
-                Image(systemName: "play.fill")
-                    .font(.title3)
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(.black.opacity(0.45), in: Circle())
-                    .accessibilityHidden(true)
-            }
-        }
-        .frame(width: 135, height: 240)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .contentShape(Rectangle())
-        .onTapGesture(perform: toggle)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isPlaying ? "暫停" : "播放")
-        .accessibilityAddTraits(.isButton)
-        .onDisappear { player?.pause() }
-    }
-
-    private func toggle() {
-        if player == nil {
-            let made = AVPlayer(url: url)
-            made.actionAtItemEnd = .pause
-            player = made
-        }
-        guard let player else { return }
-        if isPlaying {
-            player.pause()
-            isPlaying = false
-        } else {
-            if let item = player.currentItem, item.currentTime() >= item.duration { player.seek(to: .zero) }
-            player.play()
-            isPlaying = true
-        }
     }
 }

@@ -3,7 +3,7 @@ import XCTest
 /// 完成頁、匯出半頁和匯出頁的畫面截圖。用模擬器版才有的示範專案（-debugDemoProject finish）打開完成頁，
 /// 存照片用假的結果（-debugPhotoResult ok／denied），不碰照片圖庫、不跳權限視窗。
 /// 示範影片 1:44，一鍵整理剛好剪 6 處共 0:18（見 DemoProject）。截圖檔名 finish-、export- 開頭。
-/// 匯出好了之後順便走一次做封面（export-06、07）。
+/// 存好了之後順便走一次做封面（export-06、07）。
 final class FinishExportUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -145,18 +145,25 @@ final class FinishExportUITests: XCTestCase {
         expect(button(app, "取消"), "取消")
         shot(app, "export-01-working")
 
-        // 5. 匯出好了
-        expect(text(app, "匯出好了"), "匯出好了", timeout: 240)
-        expect(text(app, "1:26・已存到照片"), "1:26・已存到照片")
-        expect(text(app, "成品"), "成品")
-        expect(text(app, "原片"), "原片")
+        // 5. 已存到照片：影片鋪滿，下面分享、做封面、再錄一支，最下面兩顆小字
+        expect(text(app, "1:26・已存到照片"), "1:26・已存到照片", timeout: 240)
         expect(text(app, "原片已存到照片"), "原片前面存過了")
-        expect(button(app, "分享"), "分享")
-        expect(button(app, "再錄一支"), "再錄一支")
-        expect(button(app, "存到「檔案」"), "存到「檔案」")
-        expect(button(app, "回去再改"), "回去再改")
+        for name in ["回去再改", "播放", "分享", "做封面", "再錄一支", "存到「檔案」"] {
+            let key = button(app, name)
+            expect(key, name)
+            XCTAssertTrue(key.isHittable, "按不到：\(name)")
+        }
+        XCTAssertFalse(textContaining(app, "免費").exists, "存好頁不該提免費幾支")
         sleep(1)
         shot(app, "export-02-done")
+
+        // 5a. 右上角播放，再點影片停下來
+        button(app, "播放").tap()
+        expect(button(app, "暫停"), "按了播放要播成品")
+        sleep(1)
+        shot(app, "export-02b-playing")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        expect(button(app, "播放"), "點影片要停下來")
 
         // 5b. 做封面：從成品挑三格（示範影片有人臉），標題預設是稿子第一句。存到照片用假的結果。
         let cover = button(app, "做封面")
@@ -172,7 +179,7 @@ final class FinishExportUITests: XCTestCase {
             expect(button(app, "存好了"), "封面存好了", timeout: 60)
             shot(app, "export-07-cover-saved")
             button(app, "完成").tap()
-            expect(button(app, "回去再改"), "關掉封面回到匯出好了", timeout: 10)
+            expect(button(app, "回去再改"), "關掉封面回到存好頁", timeout: 10)
         }
 
         // 6. 回去再改：回到完成頁，已經存過了，重錄那顆變「再錄一支」
@@ -193,6 +200,8 @@ final class FinishExportUITests: XCTestCase {
         expect(button(app, "前往設定"), "前往設定")
         expect(button(app, "存到「檔案」"), "存到「檔案」")
         expect(button(app, "分享"), "分享")
+        expect(button(app, "回去再改"), "回去再改")
+        XCTAssertFalse(button(app, "存原片到照片").exists, "沒權限時存原片一樣會失敗，不該放")
         sleep(1)
         shot(app, "export-03-photo-denied")
     }
@@ -226,12 +235,43 @@ final class FinishExportUITests: XCTestCase {
         let save = button(app, "存到照片")
         for _ in 0..<4 where !save.isHittable { app.scrollViews.firstMatch.swipeDown() }
         save.tap()
-        expect(text(app, "匯出好了"), "大字的匯出好了", timeout: 60)
+        expect(text(app, "1:44・已存到照片"), "大字的已存到照片", timeout: 60)
         sleep(1)
         shot(app, "export-04-large-text-done")
-        app.scrollViews.firstMatch.swipeUp()
+        let files = button(app, "存到「檔案」")
+        for _ in 0..<4 where !files.isHittable { app.scrollViews.firstMatch.swipeUp() }
         sleep(1)
         shot(app, "export-05-large-text-bottom")
-        expect(button(app, "回去再改"), "大字捲到底有回去再改")
+        XCTAssertTrue(files.isHittable, "大字捲不到最後一顆")
+        XCTAssertTrue(button(app, "回去再改").isHittable, "大字按不到回去再改")
+    }
+
+    /// 漏講兩句：進度條上兩個黃點、右邊的黃色提醒鍵，按提醒鍵或黃點都打開檢查清單。
+    func testMissingLinesShowDotsAndList() throws {
+        let app = launch(["-debugFinishMisses", "YES"])
+        let notice = button(app, "有 2 句漏講，打開看")
+        expect(notice, "漏講的提醒鍵", timeout: 180)
+        expect(button(app, tidyLabel), "一鍵整理", timeout: 30)
+        if button(app, "暫停").exists { button(app, "暫停").tap() }
+        let track = text(app, "播放位置")
+        expect(track, "播放位置")
+        sleep(1)
+        shot(app, "finish-10-missing")
+
+        let first = textContaining(app, "先去喝一杯水，再看今天的行程")
+        tapWhenReady(notice, until: first, timeout: 10)
+        expect(first, "第一句漏講")
+        expect(textContaining(app, "晚上也比較早睡得著"), "第二句漏講")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "補錄")).count, 2, "兩句都要能補錄")
+        expect(button(app, "一次補錄 2 處"), "一次補錄 2 處")
+        sleep(1)
+        shot(app, "finish-11-check-list")
+        button(app, "關閉").tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: first)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: slow(5)), .completed, "關不掉檢查清單")
+
+        // 黃點在第 32.2 秒，影片 104 秒。
+        track.coordinate(withNormalizedOffset: CGVector(dx: 32.2 / 104, dy: 0.5)).tap()
+        expect(first, "點黃點要打開檢查清單")
     }
 }

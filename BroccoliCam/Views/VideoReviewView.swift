@@ -345,6 +345,8 @@ struct VideoReviewView: View {
                 player
                 panel
                     .padding(.top, 8)
+                    // 不寫的話跟上面的空白對半分，面板裡的說明還有位置就先捲起來了。
+                    .layoutPriority(1)
             }
         }
     }
@@ -957,7 +959,8 @@ struct VideoReviewView: View {
                                           resolution: resolution, isPlain: plain,
                                           originalSaved: saveState == .saved, script: video.script,
                                           makeOriginal: joiner,
-                                          isFromMaterials: isFromMaterials, justBought: justBought)
+                                          isFromMaterials: isFromMaterials, justBought: justBought,
+                                          isLandscape: video.isLandscape)
     }
 
     /// 付費頁關掉了：買好就接著做原本要做的，選了存原片就直接存。

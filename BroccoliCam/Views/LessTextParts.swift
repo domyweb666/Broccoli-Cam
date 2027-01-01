@@ -13,7 +13,7 @@ import UIKit
 /// - PillKey：上面那排有字的膠囊鍵（匯出、口頭禪）。`PillKey("匯出", icon: "square.and.arrow.up", isOn: tidied) { ... }`
 /// - ToolKey：完成頁那四顆。寬度自己會撐開，放進 `HStack(spacing: 10)` 就平分。mark 給 nil 就沒有記號。
 ///   `ToolKey(name: "字幕", icon: .word("字"), mark: .count(3)) { ... }`；旁白念「字幕，還有 3 句要確認」，要念別的給 label。
-/// - WideKey：橫排圖示＋字的大按鈕，奶油白；`isPrimary: false` 是深灰。
+/// - WideKey：橫排圖示＋字的大按鈕，奶油白；`isPrimary: false` 是深灰；`busy: true` 轉圈。
 /// - TileKey：上圖下字。isOn 是選中（奶油白底）。圖示不夠用就用有 art 的那個，自己畫圖。
 ///   幾顆並排用 TileRow 包起來，大字時會自己改成直排。
 /// - halfSheet：半頁。掛在整頁最外面那層（影片和按鈕都要在它裡面），不是掛在某一顆按鈕上。
@@ -473,16 +473,19 @@ struct WideKey: View {
     let title: String
     let icon: PartIcon?
     let isPrimary: Bool
+    /// 正在做：圖示換成轉圈。要不要停用由外面決定。
+    let busy: Bool
     let height: CGFloat
     let action: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, icon: PartIcon? = nil, isPrimary: Bool = true, height: CGFloat = 56,
-         action: @escaping () -> Void) {
+    init(_ title: String, icon: PartIcon? = nil, isPrimary: Bool = true, busy: Bool = false,
+         height: CGFloat = 56, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.isPrimary = isPrimary
+        self.busy = busy
         self.height = height
         self.action = action
     }
@@ -490,7 +493,11 @@ struct WideKey: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                if let icon {
+                if busy {
+                    ProgressView()
+                        .tint(isPrimary ? CutLook.ink : Color.white)
+                        .accessibilityHidden(true)
+                } else if let icon {
                     PartIconView(icon, size: 24)
                 }
                 Text(title)

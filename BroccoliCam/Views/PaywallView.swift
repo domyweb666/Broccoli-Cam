@@ -2,7 +2,7 @@ import StoreKit
 import SwiftUI
 import UIKit
 
-/// 付費頁：免費的用完了、要把下一支後製成品帶出去時才跳。當 sheet 的內容。
+/// 付費頁：免費的用完了、要把下一支後製成品帶出去時才跳。當 sheet 的內容，高度跟著內容。
 /// 買好了（或查到買過）就關掉、叫 onUnlocked，由打開它的那一頁接著做原本要做的事；
 /// 「這次先存原片」關掉、叫 onOriginal。直接關掉什麼都不做，剪好的東西都還在。
 struct PaywallView: View {
@@ -17,17 +17,29 @@ struct PaywallView: View {
     /// 已經要關了，不要叫兩次。
     @State private var isClosing = false
 
+    /// 內容量到多高。量好之前先用最常見的樣子。
+    @State private var height: CGFloat = 480
+    /// 使用者把半頁拉到最高了。
+    @State private var isLarge = false
+
     var body: some View {
-        GeometryReader { geo in
-            ScrollViewReader { proxy in
-                page(minHeight: geo.size.height)
-                    // 大字級按鍵在下面，結果寫在上面，捲回去才看得到。
-                    .onChange(of: outcome) { _, _ in
-                        proxy.scrollTo(Self.topID, anchor: .top)
+        ScrollViewReader { proxy in
+            ScrollView {
+                page
+                    .onGeometryChange(for: CGFloat.self) { geo in
+                        geo.size.height
+                    } action: { measured in
+                        height = measured
                     }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            // 大字級按鍵在下面，結果寫在上面，捲回去才看得到。
+            .onChange(of: outcome) { _, _ in
+                proxy.scrollTo(Self.topID, anchor: .top)
+            }
         }
-        .background(Color.black.ignoresSafeArea())
+        .presentationDetents(fits ? [.height(height), .large] : [.large], selection: detent)
+        .presentationBackground(CutLook.sheet)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(store.isBuying)
         .preferredColorScheme(.dark)
@@ -46,55 +58,69 @@ struct PaywallView: View {
 
     private static let topID = "payTop"
 
-    private func page(minHeight: CGFloat) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 18) {
-                    top
-                }
-                .id(Self.topID)
-                Spacer(minLength: 12)
-                buttons
-                if outcome != .pending {
-                    PassLinks(restored: $restored)
-                }
+    /// 大字時內容比螢幕還長，直接用最高的。
+    private var fits: Bool { height < UIScreen.main.bounds.height * 0.88 }
+
+    private var detent: Binding<PresentationDetent> {
+        Binding(get: { isLarge || !fits ? .large : .height(height) },
+                set: { picked in isLarge = picked == .large })
+    }
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 10) {
+                headline
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                closeKey
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 44)
-            .padding(.bottom, 18)
-            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .id(Self.topID)
+            if outcome == nil, let savings = store.ledger.savings {
+                PassSavingsCard(savings: savings)
+            }
+            if outcome == nil || outcome == .cancelled || outcome == .bought { pitch }
+            buttons
+            if outcome != .pending {
+                PassLinks(restored: $restored)
+                PassRefundLine()
+            }
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .padding(.horizontal, 20)
+        .padding(.top, 22)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 上半
 
     @ViewBuilder
-    private var top: some View {
+    private var headline: some View {
         if let outcome, outcome != .bought {
             PassResultBlock(outcome: outcome, inPaywall: true)
-            if outcome == .cancelled { pitch }
         } else {
             Text(PassText.usedUp)
-                .font(.title.weight(.bold))
+                .font(.title3.weight(.bold))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if let savings = store.ledger.savings {
-                Text("這 \(PassLedger.freeCount) 支影片幫你")
-                    .font(.body)
-                    .foregroundStyle(CutLook.text72)
-                PassSavingsCard(savings: savings)
-            }
-            pitch
         }
     }
 
+    private var closeKey: some View {
+        Button {
+            close {}
+        } label: {
+            IconKeyFace(icon: "xmark", size: 44, fill: CutLook.sheetKey)
+        }
+        .buttonStyle(.plain)
+        .disabled(store.isBuying)
+        .accessibilityLabel("關閉")
+    }
+
     private var pitch: some View {
-        Text("只要付一次錢，以後剪影片、加字幕、補錄、把聲音變好聽，做幾支都可以。不會每個月收錢。")
+        Text("付一次錢，以後做幾支都可以。\n不會每個月收錢。")
             .font(.body)
-            .lineSpacing(5)
-            .foregroundStyle(CutLook.text85)
+            .lineSpacing(6)
+            .foregroundStyle(.white)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -109,12 +135,12 @@ struct PaywallView: View {
                 PassBuyButton(title: PassText.again, action: buy)
             case .unclear:
                 // 不知道有沒有扣錢，不給買斷鍵，免得多付一次。
-                CaptionWideButton(title: PassText.restore, prominent: true, busy: store.isRestoring, action: restore)
+                WideKey(PassText.restore, busy: store.isRestoring, action: restore)
                     .disabled(store.isRestoring)
             default:
                 PassBuyButton(action: buy)
             }
-            CaptionWideButton(title: PassText.original, prominent: false) { close(onOriginal) }
+            WideKey(PassText.original, icon: "film", isPrimary: false) { close(onOriginal) }
                 .disabled(store.isBuying)
         }
     }
@@ -158,11 +184,7 @@ struct PassView: View {
                 includes
                 if !store.isOwned { purchase }
                 PassLinks(style: .list, showsRedeem: !store.isOwned, restored: $restored)
-                Text("付錢是透過 Apple。想退錢的話，要找 Apple。")
-                    .font(.footnote)
-                    .foregroundStyle(CutLook.text60)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                PassRefundLine()
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -301,10 +323,10 @@ private struct PassBuyButton: View {
     var body: some View {
         switch store.shelf {
         case .loading:
-            CaptionWideButton(title: "買斷", prominent: true, busy: true) {}
+            WideKey("買斷", busy: true) {}
                 .disabled(true)
         case .ready(let price):
-            CaptionWideButton(title: title ?? PassText.buy(price), prominent: true, busy: store.isBuying, action: action)
+            WideKey(title ?? PassText.buy(price), busy: store.isBuying, action: action)
                 .disabled(store.isBuying)
         case .missing:
             VStack(spacing: 10) {
@@ -313,11 +335,23 @@ private struct PassBuyButton: View {
                     .foregroundStyle(.yellow)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                CaptionWideButton(title: PassText.again, prominent: true) {
+                WideKey(PassText.again) {
                     Task { await store.refresh() }
                 }
             }
         }
+    }
+}
+
+/// 退錢要找誰。
+private struct PassRefundLine: View {
+    var body: some View {
+        Text(PassText.refund)
+            .font(.footnote)
+            .foregroundStyle(CutLook.text60)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -332,7 +366,6 @@ private struct PassLinks: View {
     @Binding var restored: PassRestore?
     @State private var isRedeeming = false
     @ObservedObject private var store = PurchaseStore.shared
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 8) {
@@ -355,25 +388,25 @@ private struct PassLinks: View {
         }
     }
 
-    @ViewBuilder
     private var inline: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 0) {
-                CaptionTextButton(title: PassText.restore, action: restore)
-                CaptionTextButton(title: PassText.redeem) { isRedeeming = true }
-            }
-            .disabled(isBusy)
-        } else {
-            HStack(spacing: 0) {
-                CaptionTextButton(title: PassText.restore, action: restore)
-                Rectangle()
-                    .fill(CutLook.text30)
-                    .frame(width: 1, height: 14)
-                    .accessibilityHidden(true)
-                CaptionTextButton(title: PassText.redeem) { isRedeeming = true }
-            }
-            .disabled(isBusy)
+        TileRow {
+            quietButton(PassText.restore, action: restore)
+            quietButton(PassText.redeem) { isRedeeming = true }
         }
+        .disabled(isBusy)
+    }
+
+    private func quietButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline)
+                .underline()
+                .foregroundStyle(CutLook.text72)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var list: some View {
@@ -415,65 +448,41 @@ private struct PassLinks: View {
     }
 }
 
-/// 剪掉幾處、少了多久：兩個大數字並排，大字級改成上下排。
+/// 剪掉幾處、少了多久：兩張數字卡並排，大字級改成上下排。
 private struct PassSavingsCard: View {
     let savings: PassSavings
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(spacing: 16) {
-                    cuts
-                    Rectangle().fill(CutLook.fill16).frame(height: 1)
-                    time
-                }
-            } else {
-                HStack(alignment: .top, spacing: 8) {
-                    cuts
-                    Rectangle().fill(CutLook.fill16).frame(width: 1)
-                    time
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
+        TileRow {
+            card("\(savings.cuts) 處", icon: "scissors", caption: "幫你剪掉",
+                 spoken: "剪掉停住和重講的地方，\(savings.cuts) 處")
+            card(CutTime.length(Double(savings.seconds)), icon: "film", caption: "影片變短",
+                 spoken: "影片變短了這麼多，\(savings.timeText)")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 20)
-        .frame(maxWidth: .infinity)
-        .background(AchievementPalette.summaryTop, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
-    private var cuts: some View {
-        stat([PassSavings.Part(number: savings.cuts, unit: "處")], caption: "剪掉停住和重講的地方")
-    }
-
-    private var time: some View {
-        stat(savings.time, caption: "影片變短了這麼多")
-    }
-
-    private func stat(_ parts: [PassSavings.Part], caption: String) -> some View {
-        VStack(spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                ForEach(parts, id: \.unit) { part in
-                    Text("\(part.number)")
-                        .font(.largeTitle.weight(.bold))
-                        .monospacedDigit()
-                    Text(part.unit)
-                        .font(.headline)
-                }
+    private func card(_ number: String, icon: PartIcon, caption: String, spoken: String) -> some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                PartIconView(icon, size: 24)
+                Text(number)
+                    .font(.title.weight(.bold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
             .foregroundStyle(Theme.accent)
             Text(caption)
                 .font(.subheadline)
-                .foregroundStyle(CutLook.text85)
+                .foregroundStyle(CutLook.text72)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 96)
+        .background(CutLook.sheetKey, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(caption + "，" + parts.map { "\($0.number) \($0.unit)" }.joined(separator: " "))
+        .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isStaticText)
     }
 }

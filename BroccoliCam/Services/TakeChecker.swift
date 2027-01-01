@@ -52,6 +52,13 @@ final class TakeChecker: ObservableObject {
         script.contains { SpokenKeys.key(for: $0) != nil }
     }
 
+    #if targetEnvironment(simulator)
+    /// 測試用：直接放一份檢查結果，不用真的聽（-debugFinishMisses）。
+    func seed(_ check: TakeCheck, file: String) {
+        checks[file] = check
+    }
+    #endif
+
     /// 現在該檢查的有哪些，排前面的先做。不在裡面的（重錄、刪段、換稿）馬上取消，結果也丟掉。
     func sync(_ wanted: [Job]) {
         guard wanted != jobs else { return }
