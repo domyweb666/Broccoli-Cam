@@ -166,11 +166,11 @@ final class LookEditorUITests: XCTestCase {
         shot(app, "screen-look-09-remembered")
     }
 
-    /// 完成頁的「畫面」列：寫做了什麼，點了打開「畫面」頁，完成回來。
+    /// 完成頁的「畫面」鍵：旁白念做了什麼，點了打開「畫面」頁，完成回來。
     func testFinishRow() throws {
         let app = launch("lookFinish")
         // 整輪第一條，模擬器剛開機；Intel 的機器做示範影片量到過八分多鐘。
-        expect(button(app, "匯出到照片"), "匯出到照片", timeout: 900)
+        expect(button(app, "匯出"), "匯出", timeout: 900)
         let row = buttonStarting(app, "畫面：推近 ")
         expect(row, "畫面：推近 N 處", timeout: 30)
         XCTAssertTrue(row.label.hasSuffix("・配圖 2 張・大標題・人名條"), "畫面列寫的不對：\(row.label)")
@@ -181,7 +181,7 @@ final class LookEditorUITests: XCTestCase {
         tapWhenReady(row, until: push, timeout: 60)
         expect(push, "從完成頁打開「畫面」")
         button(app, "完成").tap()
-        expect(button(app, "匯出到照片"), "回到完成頁", timeout: 20)
+        expect(button(app, "匯出"), "回到完成頁", timeout: 20)
         expect(row, "回來之後畫面列還在", timeout: 10)
     }
 

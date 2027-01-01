@@ -46,7 +46,7 @@ final class FinishModel: ObservableObject {
     /// 現在能復原的那一筆。
     var patchUndo: PatchSnapshot? { patchSteps.last?.snapshot }
     @Published private(set) var tidy: Tidy = .idle
-    /// 一鍵整理剛做完那一下：紙片飛走、結算卡的數字往上跳。播完就清掉；沒剪到東西不播。
+    /// 一鍵整理剛做完那一下：紙片飛走、長度往下跳。播完就清掉；沒剪到東西不播。
     @Published private(set) var tidyShow: TidyShow?
     /// 剛補好、檢查小卡上要亮一下的那幾筆。
     @Published private var litPatches: [CaptionPatch] = []
@@ -116,6 +116,9 @@ final class FinishModel: ObservableObject {
     private var previewVideo: CaptionVideo?
     private var previewTask: Task<Void, Never>?
     private var timeObserver: Any?
+    /// 拖進度條要跳到哪裡。
+    private var scrubTarget: Double?
+    private var isSeeking = false
     private var watches = Set<AnyCancellable>()
     /// 預覽多放了處理好的聲音時，兩組 audio mix（聽處理好的／聽原音）。
     private var soundMix: CaptionVideo.SoundMix?
@@ -164,7 +167,7 @@ final class FinishModel: ObservableObject {
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10),
                                                       queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
-                guard let self, time.seconds.isFinite else { return }
+                guard let self, time.seconds.isFinite, !self.isSeeking else { return }
                 self.clock.time = time.seconds
             }
         }
@@ -752,6 +755,43 @@ final class FinishModel: ObservableObject {
         }
     }
 
+    /// 預覽進度條上剪掉的接點（成品的秒數）。預覽播的是原片時是空的。
+    var previewCuts: [ClosedRange<Double>] {
+        guard previewKey != nil, let current = project, ExportPlan.hasCuts(current) else { return [] }
+        let timeline: EditTimeline = current.editTimeline
+        return timeline.removed.map { span in
+            let at: Double = timeline.outputTime(for: span.start)
+            return at...at
+        }
+    }
+
+    /// 檢查記的「哪一段影片檔的第幾秒」，換成預覽進度條的第幾秒。對不到回 nil。
+    func previewTime(file: String, fileTime: Double) -> Double? {
+        if previewKey != nil, let current = project {
+            let offsets: [Double] = Self.offsets(current.clips.map { ($0.start, $0.end) })
+            return current.wholeTime(file: file, fileTime: fileTime, offsets: offsets)
+                .map { current.editTimeline.outputTime(for: $0) }
+        }
+        guard !video.parts.isEmpty else { return fileTime }
+        let offsets: [Double] = Self.offsets(video.parts.map { ($0.start, $0.end) })
+        for (part, offset) in zip(video.parts, offsets) where part.url.lastPathComponent == file {
+            return offset + max(0, fileTime - (part.start ?? 0))
+        }
+        return nil
+    }
+
+    /// 每一段從整支的第幾秒開始。有一段不知道講到哪裡，後面的就算不出來。
+    private static func offsets(_ parts: [(start: Double?, end: Double?)]) -> [Double] {
+        var result: [Double] = []
+        var cursor: Double = 0
+        for part in parts {
+            result.append(cursor)
+            guard let end = part.end else { break }
+            cursor += max(0, end - (part.start ?? 0))
+        }
+        return result
+    }
+
     /// 檢查小卡上要補的一處。script 是小卡寫的那句；file、fileTime 是在哪一段影片檔的第幾秒（分辨同樣字的句子）。
     struct PatchWanted {
         let script: String
@@ -1036,6 +1076,26 @@ final class FinishModel: ObservableObject {
 
     func pause() {
         player.pause()
+    }
+
+    /// 拖進度條。前一次還沒跳到就先記著最新的，拖快了才不會卡。
+    func scrub(to time: Double) {
+        clock.time = time
+        scrubTarget = time
+        pumpSeek()
+    }
+
+    private func pumpSeek() {
+        guard !isSeeking, let target = scrubTarget, player.currentItem?.status == .readyToPlay else { return }
+        scrubTarget = nil
+        isSeeking = true
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                    toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.isSeeking = false
+                self?.pumpSeek()
+            }
+        }
     }
 
     /// 完成頁關掉了。

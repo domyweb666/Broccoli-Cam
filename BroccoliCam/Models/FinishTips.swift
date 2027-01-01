@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// 第一支影片在完成頁的兩個提示：先指「一鍵整理」，整理好了指「匯出到照片」。
+/// 第一支影片在完成頁的兩個提示：先指「一鍵整理」，整理好了指「匯出」。
 enum FinishTip: String, CaseIterable {
     case tidy
     case export

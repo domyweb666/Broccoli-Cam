@@ -202,13 +202,7 @@ enum PassText {
 
     static func left(_ count: Int) -> String { "還能免費匯出 \(count) 支" }
 
-    /// 完成頁匯出鍵下面那行。買過或用完了就沒有。
-    static func finishNote(_ ledger: PassLedger) -> String? {
-        guard !ledger.isOwned, ledger.left > 0 else { return nil }
-        return "做好的影片還可以免費匯出 \(ledger.left) 支"
-    }
-
-    /// 練習那支，完成頁匯出鍵下面寫這句。
+    /// 練習那支，匯出半頁寫這句。
     static let practiceNote = "這支是練習，不算在免費的 \(PassLedger.freeCount) 支裡"
 
     /// 只加了大標題、人名條的那支，說一聲為什麼要算一支。

@@ -688,7 +688,6 @@ struct DemoProjectView: View {
     /// 放成 State，重畫時才是同一份。
     @State private var longPatch = DemoProject.longPatch
     @State private var misses = DemoProject.missesEntry
-    @State private var missesClosed = false
     @State private var manyPatches = DemoProject.manyPatches
     /// 補錄畫面交出來的。
     @State private var handed: [PatchTake]?
@@ -722,14 +721,9 @@ struct DemoProjectView: View {
                     PatchRecorderView(targets: manyPatches) { takes in handed = takes }
                 }
             } else if mode == "misses" {
-                if missesClosed {
-                    TakeCheckFolded(entries: [misses]) { missesClosed = false }
-                        .padding(16)
-                } else {
-                    TakeCheckCard(entries: [misses], sendsAudioOut: false, onOpen: { _, _ in }, onPatch: { _ in },
-                                  onPatchAll: { _ in }, onClose: { missesClosed = true })
-                        .padding(16)
-                }
+                TakeCheckCard(entries: [misses], sendsAudioOut: false, onOpen: { _, _ in }, onPatch: { _ in },
+                              onPatchAll: { _ in })
+                    .padding(16)
             } else if screenReady, mode == "materials" {
                 NavigationStack { MaterialsView(checker: checker, onCaptionEditing: { _ in }) }
             } else if screenReady, mode.hasPrefix("achievements") {

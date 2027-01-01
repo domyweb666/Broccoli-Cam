@@ -170,13 +170,13 @@ final class ExportPassTests: XCTestCase {
             CaptionClip(file: "source.mov", start: nil, end: nil, script: "")
         ])
         project.cuts = [CaptionCut(start: 5, end: 8, reason: .manual), CaptionCut(start: 20, end: 24, reason: .manual)]
-        XCTAssertEqual(store.finishNote, "做好的影片還可以免費匯出 3 支")
+        XCTAssertEqual(store.ledger.left, 3)
         store.count(project)
         store.count(project)
         XCTAssertEqual(store.ledger.used, 1)
         XCTAssertEqual(store.ledger.entries.first?.cuts, 2)
         XCTAssertEqual(store.ledger.entries.first?.removed ?? 0, 7, accuracy: 0.1)
-        XCTAssertEqual(store.finishNote, "做好的影片還可以免費匯出 2 支")
+        XCTAssertEqual(store.ledger.left, 2)
     }
 
     // MARK: - 跟 Apple 查到的結果
@@ -244,10 +244,8 @@ final class ExportPassTests: XCTestCase {
         XCTAssertEqual(PassText.status(ledger), "還能免費匯出 2 支")
         XCTAssertEqual(PassText.statusDetail(ledger), "已經用掉 1 支。同一支影片重新下載、修改字幕再下載，都不會多算。")
         XCTAssertEqual(PassText.status(usedUp()), "3 支免費的用完了")
-        XCTAssertNil(PassText.finishNote(usedUp()))
         ledger.standing = .owned
         XCTAssertEqual(PassText.status(ledger), "已買斷")
-        XCTAssertNil(PassText.finishNote(ledger))
         for outcome in [PassOutcome.unclear, .pending, .bought] {
             let words = PassText.title(outcome) + (PassText.detail(outcome, inPaywall: true) ?? "")
             XCTAssertFalse(words.contains("沒有付錢") || words.contains("沒有扣到錢"), "沒有把握的時候不能這樣說")

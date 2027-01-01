@@ -1,7 +1,7 @@
 import XCTest
 
 /// 第十四輪的回歸：這輪之前就有的「加字幕 → 校對 → 全部確認 → 燒錄 → 存照片」那條路，在新完成頁上還走得完，
-/// 燒好之後回到完成頁，「匯出到照片」把字幕做進去、存進照片。
+/// 燒好之後回到完成頁，「存到照片」把字幕做進去、存進照片。
 /// 模擬器沒有相機、沒有中文辨識，用示範專案（-debugDemoProject finish，專案自帶句子、有一句重講沒確認）
 /// 和假的存照片結果（-debugPhotoResult ok）。截圖檔名 regress- 開頭。
 final class RegressionUITests: XCTestCase {
@@ -50,7 +50,7 @@ final class RegressionUITests: XCTestCase {
         app.launch()
 
         // 1. 完成頁：字幕還沒做。
-        expect(button(app, "匯出到照片"), "匯出到照片", timeout: 180)
+        expect(button(app, "匯出"), "匯出", timeout: 180)
         let captionRow = button(app, "字幕：還沒做")
         expect(captionRow, "字幕：還沒做", timeout: 30)
         shot(app, "regress-01-finish")
@@ -130,13 +130,13 @@ final class RegressionUITests: XCTestCase {
         back.tap()
         let captioned = buttonStarting(app, "字幕：已校對 ")
         expect(captioned, "字幕：已校對 N 句", timeout: 30)
-        expect(button(app, "匯出到照片"), "回到完成頁")
-        expect(text(app, "剪輯、聲音、字幕一次做進去；原片留在 App 裡"), "有加工時主鈕下面那行")
+        expect(button(app, "匯出"), "回到完成頁")
         sleep(1)
         shot(app, "regress-06-finish-captioned")
 
-        // 6. 匯出到照片：要了字幕、都確認了，不會跳「還有 N 句字幕沒確認」，直接匯出。沒剪，長度照舊 1:44。
-        button(app, "匯出到照片").tap()
+        // 6. 匯出 → 存到照片：要了字幕、都確認了，不會跳「還有 N 句字幕沒確認」，直接匯出。沒剪，長度照舊 1:44。
+        button(app, "匯出").tap()
+        button(app, "存到照片").tap()
         XCTAssertFalse(text(app, "不加字幕匯出").waitForExistence(timeout: 3), "都確認了，不該問")
         expect(text(app, "匯出好了"), "匯出好了", timeout: 300)
         expect(text(app, "1:44・已存到照片"), "1:44・已存到照片")
@@ -145,7 +145,7 @@ final class RegressionUITests: XCTestCase {
 
         // 7. 回去再改：存過了，重錄那顆是「再錄一支」。
         button(app, "回去再改").tap()
-        expect(button(app, "匯出到照片"), "回到完成頁", timeout: 10)
+        expect(button(app, "匯出"), "回到完成頁", timeout: 10)
         expect(button(app, "再錄一支"), "存過之後是再錄一支")
         shot(app, "regress-08-after-export")
     }

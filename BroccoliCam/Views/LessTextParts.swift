@@ -639,7 +639,7 @@ private struct HalfSheetPanel<Content: View>: View {
     var body: some View {
         VStack(spacing: 16) {
             header
-            HugOrScroll {
+            HugOrScroll() {
                 ScrollView {
                     content()
                         .frame(maxWidth: .infinity)
@@ -685,11 +685,14 @@ private struct HalfSheetPanel<Content: View>: View {
 }
 
 /// 裡面放一個 ScrollView：內容放得下就剛好那麼高，放不下才用完剩下的高度去捲。
-private struct HugOrScroll: Layout {
+struct HugOrScroll: Layout {
+    /// 最多多高。
+    var most: CGFloat = .infinity
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let scroll = subviews.first else { return .zero }
         let ideal: CGSize = scroll.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        return CGSize(width: proposal.width ?? ideal.width, height: min(ideal.height, proposal.height ?? ideal.height))
+        return CGSize(width: proposal.width ?? ideal.width, height: min(ideal.height, proposal.height ?? ideal.height, most))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -721,12 +724,14 @@ struct VideoShade: View {
 struct VideoTopRow<Trailing: View>: View {
     /// 返回鍵旁白念的字，例如「回上一頁，影片會自己存好」。
     let backLabel: String
+    var isBackDisabled = false
     let onBack: () -> Void
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
         HStack(spacing: 10) {
             IconKey(icon: "chevron.left", label: backLabel, name: "返回", action: onBack)
+                .disabled(isBackDisabled)
             Spacer(minLength: 0)
             trailing()
         }

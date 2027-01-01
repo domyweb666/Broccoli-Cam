@@ -2,14 +2,12 @@ import SwiftUI
 import AVKit
 import AVFoundation
 
-/// 錄影完成（F1 B 版）：預覽、事實數字、檢查小卡、加工清單（一鍵整理／剪輯／聲音／字幕／畫面）、匯出到照片，
-/// 次要的只存原片、存到「檔案」、重新錄影。重錄、確認框、存照片的判斷照第十四輪以前的完成頁，一條都沒改。
+/// 錄影完成：影片鋪滿整頁，上面返回、重新錄影、匯出，下面播放列、一鍵整理和四顆工具鍵（剪輯、聲音、字幕、畫面）。
+/// 匯出的幾種存法在「匯出」半頁，錄完檢查在右邊那顆提醒鍵。重錄、確認框、存照片的判斷照第十四輪以前的完成頁，一條都沒改。
 struct VideoReviewView: View {
     @EnvironmentObject private var camera: CameraService
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let video: RecordedVideo
     /// 錄完的檢查。
     @ObservedObject var checker: TakeChecker
@@ -67,7 +65,7 @@ struct VideoReviewView: View {
     @State private var didStart = false
     /// 正在建字幕專案（字幕、剪輯）。
     @State private var isMakingProject = false
-    /// 正在建的那份是要開剪一剪的（轉圈畫在「剪輯」那列）。
+    /// 正在建的那份是要開剪一剪的（轉圈畫在「剪輯」那顆）。
     @State private var isMakingCut = false
     @State private var captionProblem: String?
     @State private var captionTicket: CaptionTicket?
@@ -101,8 +99,14 @@ struct VideoReviewView: View {
     @State private var askBlockedCaptions = false
     /// 整理後又自己改過，按復原先問。
     @State private var askUndoTidy = false
-    /// 檢查小卡按了「先不處理」。這支影片這次先收著，留一列可以再打開。
-    @State private var isCheckClosed = false
+    /// 一鍵整理的說明半頁。
+    @State private var showsTidy = false
+    /// 收工結算卡的半頁。
+    @State private var showsSummary = false
+    /// 錄完檢查的半頁。
+    @State private var showsCheck = false
+    /// 匯出半頁：要存成哪一種。
+    @State private var showsExport = false
     /// 正在補錄的那一處或幾處（補錄畫面）。
     @State private var patchJob: PatchJob?
     /// 免費額度和買了沒。
@@ -111,7 +115,7 @@ struct VideoReviewView: View {
     @State private var paywall: PassRequest?
     /// 付費頁關掉之後要接著做的事。直接關掉是 nil。
     @State private var afterPaywall: AfterPaywall?
-    /// 從付費頁按了「這次先存原片」：結果用畫面中間那句話說，捲到哪裡都看得到。
+    /// 從付費頁按了「這次先存原片」：結果用畫面中間那句話說，匯出半頁這時候關著。
     @State private var tellsOriginal = false
 
     /// 第一支影片的操作提示。
@@ -236,7 +240,10 @@ struct VideoReviewView: View {
                 Text(video.notice ?? "")
             }
             .alert(blockedTitle, isPresented: $askBlockedCaptions) {
-                Button("去確認") { addCaptions() }
+                Button("去確認") {
+                    showsExport = false
+                    addCaptions()
+                }
                 Button("不加字幕匯出") { beginExport(captions: false) }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -296,85 +303,120 @@ struct VideoReviewView: View {
 
     // MARK: - 版面
 
-    private static let pageTop = "pageTop"
-
+    /// 半頁開著時，中間閃一下的那句話要在它上面。
     private var screen: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            ScrollViewReader { proxy in
-                ScrollView {
-                    content
-                        .id(Self.pageTop)
-                }
-                .onChange(of: finish.tidy) { _, step in
-                    // 整理完回到頁頂，紙片和結算卡才看得到。直接跳，不用動畫，按鈕才不會一邊按一邊跑。
-                    if step == .done { proxy.scrollTo(Self.pageTop, anchor: .top) }
+        stage
+            .halfSheet(isPresented: $showsTidy, title: "一鍵整理") {
+                FinishTidySheet(sendsAudioOut: showsNetworkLine) {
+                    showsTidy = false
+                    startTidy()
                 }
             }
+            .halfSheet(isPresented: $showsSummary, title: "這支收工了") {
+                WrapUpCard(takes: WrapUp.takeCount(video), project: finish.project, sound: finish.sound)
+            }
+            .halfSheet(isPresented: $showsCheck, title: "錄完檢查") { checkSheet }
+            .halfSheet(isPresented: $showsExport, title: "匯出") { exportSheet }
             .overlay(alignment: .center) {
                 noteBubble
             }
-        }
     }
 
-    private var content: some View {
-        VStack(spacing: 0) {
-            factsRow
-            FinishPreview(model: finish, clock: finish.clock, isLandscape: video.isLandscape)
-                .padding(.top, 10)
-            if case .failed(let message) = saveState {
-                problemText(message)
+    private var stage: some View {
+        ZStack {
+            FullVideo(isLandscape: video.isLandscape) {
+                CutPlayerSurface(player: finish.player)
             }
-            wrapUp
-            checkRow
-                .padding(.top, 12)
-            if tip == .tidy {
-                TipBubble(text: FinishTip.tidy.text, arrow: .leading) { tips.finish(.tidy) }
-                    .padding(.top, 12)
-            }
-            processList
-                .padding(.top, 12)
-            captionNotes
-            if !showsWrapUp {
-                exportArea
-                    .padding(.top, 12)
-            }
-            secondaryRow
-                .padding(.top, 4)
-            if case .failed(let message) = exportState {
-                problemText(message)
-            }
-            subtitleRow
-                .padding(.top, 4)
-            if !isSaved, !isFromMaterials {
-                // 沒存就離開：影片和做到一半的都留著，主畫面的「上次沒存」打開會回到這一頁。
-                CaptionTextButton(title: "先離開，之後再做", action: close)
-                    .disabled(isListLocked || saveState == .saving || exportState == .preparing)
-                Text("影片會留在主畫面的「上次沒存」")
-                    .font(.caption)
-                    .foregroundStyle(CutLook.text60)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, isFromMaterials ? 8 : 20)
-        .padding(.bottom, 24)
-    }
-
-    /// 最上面一行事實數字。素材頁打開的左邊多一顆關閉。
-    private var factsRow: some View {
-        Text(factsText)
-            .font(.footnote)
-            .monospacedDigit()
-            .foregroundStyle(CutLook.text72)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: isFromMaterials ? 48 : 18)
-            .padding(.horizontal, isFromMaterials ? 48 : 0)
-            .overlay(alignment: .leading) {
-                if isFromMaterials {
-                    CaptionIconButton(icon: "xmark", label: "關閉", action: close)
-                        .disabled(isListLocked || saveState == .saving || exportState == .preparing)
+            .contentShape(Rectangle())
+            .onTapGesture { finish.togglePlay() }
+            // 旁白用播放列那顆。
+            .accessibilityHidden(true)
+            .ignoresSafeArea()
+            VideoShade()
+                .ignoresSafeArea()
+            VStack(spacing: 0) {
+                topRow
+                if tip == .export {
+                    TipBubble(text: FinishTip.export.text, arrow: .trailing, pointsUp: true) { tips.finish(.export) }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
                 }
+                Spacer(minLength: 0)
+                player
+                panel
+                    .padding(.top, 8)
             }
+        }
+    }
+
+    private var topRow: some View {
+        // 沒存就返回：影片和做到一半的都留著，主畫面的「上次沒存」打開會回到這一頁。
+        VideoTopRow(backLabel: isFromMaterials ? "回素材頁" : "回上一頁，影片會自己存好",
+                    isBackDisabled: isListLocked || saveState == .saving || exportState == .preparing,
+                    onBack: close) {
+            if !isFromMaterials { retakeButton }
+            PillKey("匯出", icon: "square.and.arrow.up", isOn: showsWrapUp || finish.hasWork) { openExport() }
+        }
+    }
+
+    private var retakeButton: some View {
+        IconKey(icon: isSaved ? "video" : .redo,
+                label: isSaved ? "再錄一支" : (video.isStitched ? "回去修改" : "重新錄影")) {
+            if isSaved {
+                // 存好的那支接成它的各段，由外面在這一頁關掉時刪（onSaved 已經記下來了）；
+                // 這裡再叫 onDiscardAll 會把它們收進最近丟掉。單支影片和分段沒關係，不動。
+                close()
+            } else {
+                confirmDiscard = true
+            }
+        }
+        // 正在複製到照片、或正在連進字幕專案、整理，這時候丟掉會兩頭空。
+        .disabled(saveState == .saving || isMakingProject || isMakingLook || finish.isTidying || finish.isBusy
+            || finish.isPatching)
+    }
+
+    /// 提醒鍵和播放列。
+    private var player: some View {
+        let entries: [TakeCheckEntry] = checkEntries
+        let summary = TakeCheckSummary(entries, unscripted: unscriptedCount(entries))
+        let left: [TakeCheckSummary.Row] = summary.rows.filter {
+            $0.issue.kind != .missing || finish.patchInfo(for: $0.issue.script) == nil
+        }
+        return VStack(spacing: 12) {
+            if !entries.isEmpty {
+                FinishCheckKey(summary: summary, left: left, action: openCheck)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 14)
+            }
+            FinishTransport(model: finish, clock: finish.clock, cuts: finish.previewCuts,
+                            patches: patchSpans, dots: missingDots(left), onDot: openCheck)
+        }
+    }
+
+    private var patchSpans: [ClosedRange<Double>] {
+        let length: Double = finish.previewLength
+        return finish.patchMarks.map { ($0.lowerBound * length)...($0.upperBound * length) }
+    }
+
+    /// 進度條上的黃點：還沒補的漏講。
+    private func missingDots(_ rows: [TakeCheckSummary.Row]) -> [PlayerDot] {
+        let missing: [TakeCheckSummary.Row] = rows.filter { $0.issue.kind == .missing }
+        return missing.enumerated().compactMap { index, row -> PlayerDot? in
+            guard let time = finish.previewTime(file: row.entry.url.lastPathComponent, fileTime: row.issue.time)
+            else { return nil }
+            return PlayerDot(id: index, time: time, label: "看漏講的第 \(index + 1) 句")
+        }
+    }
+
+    private func openCheck() {
+        finish.pause()
+        showsCheck = true
+    }
+
+    private func openExport() {
+        if showsWrapUp { tips.finish(.export) }
+        finish.pause()
+        showsExport = true
     }
 
     /// 現在要出哪一個提示。素材頁打開的是以前的影片，不出。
@@ -383,47 +425,16 @@ struct VideoReviewView: View {
         return tips.current(isTidied: showsWrapUp, isBusy: isListLocked)
     }
 
-    /// 一鍵整理做完了，出結算卡。按復原就收掉。
+    /// 一鍵整理做完了。按復原就回到還沒整理。
     private var showsWrapUp: Bool { finish.tidy == .done && finish.project != nil }
 
-    /// 收工結算卡。「匯出到照片」搬進卡片裡，同一時間只有一顆。
-    @ViewBuilder
-    private var wrapUp: some View {
-        if showsWrapUp {
-            WrapUpCard(takes: WrapUp.takeCount(video), project: finish.project, sound: finish.sound,
-                       show: reduceMotion ? nil : finish.tidyShow) {
-                exportArea
-            }
-            .padding(.top, 12)
-        }
-    }
-
-    /// 主要動作和底下那行說明。
-    private var exportArea: some View {
-        VStack(spacing: 6) {
-            if tip == .export {
-                TipBubble(text: FinishTip.export.text, arrow: .center) { tips.finish(.export) }
-                    .padding(.bottom, 8)
-            }
-            primaryButton
-            if let note = pass.finishNote(for: finish.project, script: video.script) {
-                Text(note)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .multilineTextAlignment(.center)
-            }
-            if finish.hasOnlyCards, let project = finish.project, let reason = pass.cardsNote(for: project) {
-                Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(CutLook.text72)
-                    .multilineTextAlignment(.center)
-            }
-            Text(primaryNote)
-                .font(.caption)
-                .foregroundStyle(CutLook.text60)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
+    /// 整理前後的長度。沒剪、沒補錄是 nil。
+    private var lengths: (before: Double, after: Double)? {
+        guard let project = finish.project, ExportPlan.hasCuts(project) || ExportPlan.hasPatch(project) else { return nil }
+        let summary = project.cutSummary
+        // 補錄過的話專案比原片長，前面寫原片的長度。
+        let original: Double = finish.originalLength > 0 ? finish.originalLength : summary.original
+        return (original, summary.result)
     }
 
     private func problemText(_ message: String) -> some View {
@@ -431,30 +442,12 @@ struct VideoReviewView: View {
             .font(.footnote)
             .foregroundStyle(.yellow)
             .multilineTextAlignment(.center)
-            .padding(.top, 6)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
-    }
-
-    /// 事實數字一行：「1:44・稿子 420 字」，剪過是「1:26・原本 1:44」。
-    private var factsText: String {
-        if let project = finish.project, ExportPlan.hasCuts(project) || ExportPlan.hasPatch(project) {
-            let summary = project.cutSummary
-            // 補錄過的話專案比原片長，「原本」寫原片的長度。
-            let original: Double = finish.originalLength > 0 ? finish.originalLength : summary.original
-            return "\(CutTime.length(summary.result))・原本 \(CutTime.length(original))"
-        }
-        guard finish.originalLength > 0 else { return " " }
-        let length = CutTime.length(finish.originalLength)
-        let count = video.script.filter { $0.isLetter || $0.isNumber }.count
-        return count > 0 ? "\(length)・稿子 \(count) 字" : length
     }
 
     /// 什麼加工都沒有：匯出就是原片。
     private var isFresh: Bool { !finish.hasWork }
-
-    private var primaryNote: String {
-        isFresh ? "原片照樣存一支" : "剪輯、聲音、字幕一次做進去；原片留在 App 裡"
-    }
 
     @ViewBuilder
     private var noteBubble: some View {
@@ -488,15 +481,26 @@ struct VideoReviewView: View {
         }
     }
 
-    @ViewBuilder
-    private var checkRow: some View {
+    private func unscriptedCount(_ entries: [TakeCheckEntry]) -> Int {
+        video.isStitched ? max(0, video.takes.count - entries.count) : 0
+    }
+
+    /// 錄完檢查的半頁。補錄完回來還開著，看得到「補好了」。
+    private var checkSheet: some View {
         let entries: [TakeCheckEntry] = checkEntries
-        let unscripted: Int = video.isStitched ? max(0, video.takes.count - entries.count) : 0
-        if !entries.isEmpty, isCheckClosed {
-            TakeCheckFolded(entries: entries) { isCheckClosed = false }
-        } else if !entries.isEmpty {
+        return VStack(spacing: 12) {
+            if finish.isPatching {
+                HStack(spacing: 8) {
+                    ProgressView().tint(.white)
+                    Text("正在準備…")
+                        .font(.footnote)
+                }
+            }
+            if let problem = finish.problem {
+                problemText(problem)
+            }
             TakeCheckCard(entries: entries, sendsAudioOut: checker.sendsAudioOut,
-                          unscripted: unscripted,
+                          unscripted: unscriptedCount(entries),
                           onOpen: { entry, time in
                               guard playback == nil, captionTicket == nil, cutTicket == nil, exportTicket == nil,
                                     lookTicket == nil, patchJob == nil, !isMakingProject, !isMakingLook,
@@ -509,7 +513,6 @@ struct VideoReviewView: View {
                           onPatchAll: { rows in startPatches(rows) },
                           patched: { issue in finish.patchInfo(for: issue.script) },
                           onUndoPatch: { finish.undoPatch() },
-                          onClose: { isCheckClosed = true },
                           patchLocked: isListLocked || exportTicket != nil)
         }
     }
@@ -584,72 +587,78 @@ struct VideoReviewView: View {
         close()
     }
 
-    // MARK: - 加工清單
+    // MARK: - 面板
 
-    /// 正在建專案、整理、存設定、對字幕檔的時候，清單先不給按。
+    /// 正在建專案、整理、存設定、對字幕檔的時候，先不給按。
     private var isListLocked: Bool {
         isMakingProject || isMakingLook || finish.isBusy || finish.isTidying || finish.isPatching
             || subtitleState == .working
     }
 
-    private var processList: some View {
-        FinishProcessList(tidy: finish.tidy, cut: cutValue, sound: soundValue,
-                          soundWork: finish.sound, captions: captionValue, look: lookValue,
-                          isLocked: isListLocked,
-                          onTidy: startTidy,
-                          onCancelTidy: { finish.cancelTidy() },
-                          onUndoTidy: {
-                              if finish.changedSinceTidy {
-                                  askUndoTidy = true
-                              } else {
-                                  finish.undoTidy()
-                              }
-                          },
-                          onCut: openCut,
-                          onSound: {
-                              // 面板只蓋下半頁，預覽照樣播（F3）。
-                              showsSound = true
-                          },
-                          onCaptions: addCaptions,
-                          onLook: openLook,
-                          highlightsTidy: tip == .tidy)
+    private var panel: some View {
+        FinishPanel(tidy: finish.tidy, lengths: lengths, show: finish.tidyShow,
+                    cut: cutValue, sound: soundValue, soundWork: finish.sound,
+                    captions: captionValue, look: lookValue,
+                    isLocked: isListLocked, sendsAudioOut: showsNetworkLine, hasNotes: hasPanelNotes,
+                    onTidy: {
+                        finish.pause()
+                        showsTidy = true
+                    },
+                    onCancelTidy: { finish.cancelTidy() },
+                    onUndoTidy: {
+                        if finish.changedSinceTidy {
+                            askUndoTidy = true
+                        } else {
+                            finish.undoTidy()
+                        }
+                    },
+                    onSummary: { showsSummary = true },
+                    onCut: openCut,
+                    onSound: {
+                        // 面板只蓋下半頁，預覽照樣播（F3）。
+                        showsSound = true
+                    },
+                    onCaptions: addCaptions,
+                    onLook: openLook) {
+            panelNotes
+        }
     }
 
-    private var cutValue: FinishRowValue {
-        if isMakingProject && isMakingCut { return FinishRowValue(text: "正在準備…", isDone: false) }
+    private var cutValue: FinishToolValue {
+        if isMakingProject && isMakingCut { return FinishToolValue(text: "正在準備…", mark: .working) }
         guard let project = finish.project, ExportPlan.hasCuts(project) else {
-            return FinishRowValue(text: "還沒剪", isDone: false)
+            return FinishToolValue(text: "還沒剪", mark: .todo)
         }
         let summary = project.cutSummary
-        return FinishRowValue(text: "剪掉 \(summary.count) 處・少 \(CutTime.length(summary.removed))", isDone: true)
+        return FinishToolValue(text: "剪掉 \(summary.count) 處・少 \(CutTime.length(summary.removed))", mark: .done)
     }
 
-    private var soundValue: FinishRowValue {
+    private var soundValue: FinishToolValue {
         let isOn: Bool = finish.project?.sound.isOn ?? false
-        return FinishRowValue(text: isOn ? "已優化" : "原音", isDone: isOn)
+        return FinishToolValue(text: isOn ? "已優化" : "原音", mark: isOn ? .done : .todo)
     }
 
-    /// 沿用以前「加字幕」「加字幕（還有 N 句）」「改字幕」的判斷，換成這一列的寫法。
+    /// 沿用以前「加字幕」「加字幕（還有 N 句）」「改字幕」的判斷，換成工具鍵的寫法。
     /// 整句被剪掉的句子不算在「還有 N 句」裡（它們不擋匯出）。
-    private var captionValue: FinishRowValue {
-        if isMakingProject && !isMakingCut { return FinishRowValue(text: "正在準備…", isDone: false) }
+    private var captionValue: FinishToolValue {
+        if isMakingProject && !isMakingCut { return FinishToolValue(text: "正在準備…", mark: .working) }
         guard let project = finish.project, project.wantsCaptions, !project.lines.isEmpty else {
-            return FinishRowValue(text: "還沒做", isDone: false)
+            return FinishToolValue(text: "還沒做", mark: .todo)
         }
         let pending = ExportPlan.pendingCount(project)
-        if pending > 0 { return FinishRowValue(text: "還有 \(pending) 句沒確認", isDone: false) }
-        return FinishRowValue(text: "已校對 \(ExportPlan.captionLines(project).count) 句", isDone: true)
+        if pending > 0 { return FinishToolValue(text: "還有 \(pending) 句沒確認", mark: .count(pending)) }
+        return FinishToolValue(text: "已校對 \(ExportPlan.captionLines(project).count) 句", mark: .done)
     }
 
     /// 「推近 5 處・配圖 2 張・大標題・人名條」，沒做的不寫。
-    private var lookValue: FinishRowValue {
+    private var lookValue: FinishToolValue {
         if isMakingLook {
             // 還沒有句子的要先聽一遍，會等比較久，說清楚在做什麼。
             let isListening: Bool = finish.project?.lines.isEmpty ?? true
-            return FinishRowValue(text: isListening ? "正在準備，先聽你講了什麼…" : "正在準備…", isDone: false)
+            return FinishToolValue(text: isListening ? "正在準備，先聽你講了什麼…" : "正在準備…", mark: .working)
         }
         guard let project = finish.project, finish.hasLook else {
-            return FinishRowValue(text: "還沒加", isDone: false)
+            return FinishToolValue(text: "還沒加", mark: .todo)
         }
         let plan: LookPlan = finish.lookPlan
         var parts: [String] = []
@@ -662,8 +671,8 @@ struct VideoReviewView: View {
         if !plan.pictures.isEmpty { parts.append("配圖 \(plan.pictures.count) 張") }
         if plan.opener != nil { parts.append("大標題") }
         if plan.nameTag != nil { parts.append("人名條") }
-        guard !parts.isEmpty else { return FinishRowValue(text: "還沒加", isDone: false) }
-        return FinishRowValue(text: parts.joined(separator: "・"), isDone: true)
+        guard !parts.isEmpty else { return FinishToolValue(text: "還沒加", mark: .todo) }
+        return FinishToolValue(text: parts.joined(separator: "・"), mark: .done)
     }
 
     /// 一鍵整理沒聽到講什麼：說清楚只剪了空白，給一顆能處理的鈕。
@@ -687,23 +696,36 @@ struct VideoReviewView: View {
         }
     }
 
+    /// 還沒有句子才寫。已經有句子（改字幕、還有 N 句）時打開的是做好的那份，不會再送聲音出去。
+    private var showsNetworkLine: Bool {
+        sendsAudioOut && (finish.project?.lines.isEmpty ?? true)
+    }
+
+    private var saveProblem: String? {
+        guard case .failed(let message) = saveState else { return nil }
+        return message
+    }
+
+    private var hasPanelNotes: Bool {
+        tip == .tidy || saveProblem != nil || captionProblem != nil || finish.problem != nil
+            || (finish.tidy == .done && finish.tidyGap != nil)
+    }
+
+    /// 面板最上面：提示和要處理的問題。
     @ViewBuilder
-    private var captionNotes: some View {
+    private var panelNotes: some View {
+        if let saveProblem {
+            problemText(saveProblem)
+        }
         tidyGapNote
-        if let project = finish.project, project.wantsCaptions, !project.lines.isEmpty, !isListLocked {
-            CaptionTextButton(title: "這支不要字幕") { finish.dropCaptions() }
-                .frame(maxWidth: .infinity)
-        }
-        // 已經有句子（改字幕、還有 N 句）時打開的是做好的那份，不會再送聲音出去。
-        if sendsAudioOut && (finish.project?.lines.isEmpty ?? true) {
-            CaptionNetworkLine()
-                .padding(.top, 6)
-        }
         if let captionProblem {
             problemText(captionProblem)
         }
         if let problem = finish.problem {
             problemText(problem)
+        }
+        if tip == .tidy {
+            TipBubble(text: FinishTip.tidy.text, arrow: .center) { tips.finish(.tidy) }
         }
     }
 
@@ -826,12 +848,72 @@ struct VideoReviewView: View {
         }
     }
 
-    // MARK: - 匯出到照片
+    // MARK: - 匯出半頁
 
-    private var primaryButton: some View {
-        CaptionWideButton(title: "匯出到照片", icon: "photo", prominent: true, action: startExport)
-            .disabled(isMakingProject || isMakingLook || finish.isBusy || finish.isTidying || finish.isPatching
-                || saveState == .saving)
+    private var exportSheet: some View {
+        VStack(spacing: 16) {
+            WideKey("存到照片", icon: "photo", action: startExport)
+                .disabled(isMakingProject || isMakingLook || finish.isBusy || finish.isTidying || finish.isPatching
+                    || saveState == .saving)
+                .accessibilityHint(isFresh ? "原片照樣存一支" : "剪輯、聲音、字幕一次做進去；原片留在 App 裡")
+            TileRow {
+                originalButton
+                filesButton
+                subtitleButton
+            }
+            exportNotes
+            if let project = finish.project, project.wantsCaptions, !project.lines.isEmpty, !isListLocked {
+                CaptionTextButton(title: "這支不要字幕") { finish.dropCaptions() }
+            }
+        }
+    }
+
+    /// 沒有要說的就不占位置。
+    @ViewBuilder
+    private var exportNotes: some View {
+        if let note = pass.practiceNote(for: finish.project, script: video.script) {
+            plainNote(note)
+        }
+        if finish.hasOnlyCards, let project = finish.project, let reason = pass.cardsNote(for: project) {
+            plainNote(reason)
+        }
+        if let saveProblem {
+            problemText(saveProblem)
+        }
+        if case .failed(let message) = exportState {
+            problemText(message)
+        }
+        switch subtitleState {
+        case .working:
+            plainNote("正在對字幕…")
+        case .done(let note):
+            plainNote(note)
+        case .failed(let message):
+            problemText(message)
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    private func plainNote(_ words: String) -> some View {
+        Text(words)
+            .font(.footnote)
+            .foregroundStyle(CutLook.text72)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// 轉圈或圖示，兩種一樣大，鍵才不會跳。
+    @ViewBuilder
+    private func tileArt(_ icon: PartIcon, busy: Bool) -> some View {
+        if busy {
+            ProgressView()
+                .tint(.white)
+                .frame(width: 30, height: 30)
+        } else {
+            PartIconView(icon, size: 30)
+        }
     }
 
     private var blockedTitle: String {
@@ -852,9 +934,9 @@ struct VideoReviewView: View {
     /// 有加工的先問額度，用完了跳付費頁，不要讓人等算完才知道。
     private func beginExport(captions: Bool, justBought: Bool = false) {
         guard exportTicket == nil, paywall == nil else { return }
-        if showsWrapUp { tips.finish(.export) }
         finish.pause()
         if ExportPlan.hasWork(finish.project, captions: captions), !pass.allows(finish.project, script: video.script) {
+            showsExport = false
             paywall = PassRequest(action: .export(captions: captions))
             return
         }
@@ -870,6 +952,7 @@ struct VideoReviewView: View {
         let model: FinishModel = finish
         var joiner: (@MainActor () async throws -> URL)?
         if model.needsJoining { joiner = { try await model.originalFile() } }
+        showsExport = false
         exportTicket = ExportModel.Ticket(projectID: project?.id, original: video.url, captions: captions,
                                           resolution: resolution, isPlain: plain,
                                           originalSaved: saveState == .saved, script: video.script,
@@ -886,6 +969,7 @@ struct VideoReviewView: View {
             beginExport(captions: captions, justBought: true)
         case .unlocked(.subtitles):
             finish.show(PassText.boughtTitle)
+            showsExport = true
             makeSubtitles()
         case .original:
             if saveState == .saved {
@@ -905,92 +989,24 @@ struct VideoReviewView: View {
         close()
     }
 
-    // MARK: - 次要的三顆
-
-    @ViewBuilder
-    private var secondaryRow: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 0) {
-                originalButton
-                filesButton
-                if !isFromMaterials { retakeButton }
-            }
-        } else {
-            HStack(spacing: 0) {
-                originalButton
-                filesButton
-                if !isFromMaterials { retakeButton }
-            }
-        }
-    }
-
-    private func secondaryLabel(_ title: String, busy: Bool = false, icon: String? = nil) -> some View {
-        HStack(spacing: 4) {
-            if busy {
-                ProgressView().tint(.white)
-            } else if let icon {
-                Image(systemName: icon)
-                    .accessibilityHidden(true)
-            }
-            Text(title)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(0.8)
-        }
-        .font(.footnote.weight(.semibold))
-        .foregroundStyle(CutLook.text85)
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
     /// 只存原片：以前的「儲存到照片」。
     private var originalButton: some View {
-        Button(action: save) {
-            switch saveState {
-            case .saving:
-                secondaryLabel("只存原片", busy: true)
-            case .saved:
-                secondaryLabel("原片已存", icon: "checkmark")
-            default:
-                secondaryLabel("只存原片")
-            }
+        TileKey(saveState == .saved ? "原片已存" : "原片", height: 96, action: save) {
+            tileArt(saveState == .saved ? "checkmark" : "film", busy: saveState == .saving)
         }
-        .buttonStyle(.plain)
         .disabled(saveState == .saving || saveState == .saved)
         .accessibilityLabel(saveState == .saved ? "原片已存到照片" : "只存原片")
     }
 
     /// 存到「檔案」：可以選 iCloud Drive。存的是原片的複本，原檔照樣在完成頁。
     private var filesButton: some View {
-        Button(action: exportToFiles) {
-            // 有加工過就寫明是原片：匯出頁那顆同名的存的是成品。
-            secondaryLabel(filesTitle, busy: exportState == .preparing,
-                           icon: exportState == .exported ? "checkmark" : nil)
+        // 有加工過就寫明是原片：存好頁那顆同名的存的是成品。
+        TileKey(isFresh ? "檔案" : "檔案（原片）", height: 96, action: exportToFiles) {
+            tileArt(exportState == .exported ? "checkmark" : "folder", busy: exportState == .preparing)
         }
-        .buttonStyle(.plain)
         .disabled(exportState == .preparing || isMakingProject || isMakingLook || playback != nil)
-        .accessibilityLabel(exportState == .exported ? "已存到「檔案」，再存一份" : filesTitle)
-    }
-
-    private var filesTitle: String { isFresh ? "存到「檔案」" : "原片存到「檔案」" }
-
-    private var retakeButton: some View {
-        Button {
-            if isSaved {
-                // 存好的那支接成它的各段，由外面在這一頁關掉時刪（onSaved 已經記下來了）；
-                // 這裡再叫 onDiscardAll 會把它們收進最近丟掉。單支影片和分段沒關係，不動。
-                close()
-            } else {
-                confirmDiscard = true
-            }
-        } label: {
-            secondaryLabel(isSaved ? "再錄一支" : (video.isStitched ? "回去修改" : "重新錄影"))
-        }
-        .buttonStyle(.plain)
-        // 正在複製到照片、或正在連進字幕專案、整理，這時候丟掉會兩頭空。
-        .disabled(saveState == .saving || isMakingProject || isMakingLook || finish.isTidying || finish.isBusy
-            || finish.isPatching)
+        .accessibilityLabel(exportState == .exported ? "已存到「檔案」，再存一份"
+            : (isFresh ? "存到「檔案」" : "原片存到「檔案」"))
     }
 
     private func appeared() {
@@ -1022,46 +1038,12 @@ struct VideoReviewView: View {
     // MARK: - 字幕檔
 
     /// 字幕檔：用稿子對這支影片的聲音，做出 SRT，再交給分享選單（存到檔案、AirDrop、傳到剪輯 App）。
-    /// F1 規格沒有這一顆，原本就有的功能先留著，放在最下面。
-    @ViewBuilder
-    private var subtitleRow: some View {
-        VStack(spacing: 2) {
-            Button {
-                makeSubtitles()
-            } label: {
-                HStack(spacing: 6) {
-                    if subtitleState == .working {
-                        ProgressView().tint(.white)
-                        Text("正在對字幕…")
-                    } else {
-                        Image(systemName: "doc.text")
-                            .accessibilityHidden(true)
-                        Text("產生字幕檔（SRT）")
-                    }
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(CutLook.text72)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(subtitleState == .working || isMakingProject || isMakingLook || finish.isTidying)
-
-            switch subtitleState {
-            case .done(let note):
-                Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .multilineTextAlignment(.center)
-            case .failed(let message):
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.yellow)
-                    .multilineTextAlignment(.center)
-            default:
-                EmptyView()
-            }
+    private var subtitleButton: some View {
+        TileKey("字幕檔", height: 96, action: makeSubtitles) {
+            tileArt(.word("字"), busy: subtitleState == .working)
         }
+        .disabled(subtitleState == .working || isMakingProject || isMakingLook || finish.isTidying)
+        .accessibilityLabel("產生字幕檔（SRT）")
     }
 
     private func makeSubtitles() {
@@ -1083,6 +1065,7 @@ struct VideoReviewView: View {
             // 字幕檔也算後製，先問額度再開始聽。
             guard pass.allows(project, script: script) else {
                 subtitleState = .idle
+                showsExport = false
                 paywall = PassRequest(action: .subtitles)
                 return
             }
@@ -1238,7 +1221,7 @@ struct VideoReviewView: View {
         }
     }
 
-    /// 從付費頁按存原片的，存好或沒存成都說一聲。平常按「只存原片」照舊，看那顆鍵就知道。
+    /// 從付費頁按存原片的，存好或沒存成都說一聲。平常按「原片」看那顆鍵就知道。
     private func tellOriginal(_ words: String) {
         guard tellsOriginal else { return }
         tellsOriginal = false

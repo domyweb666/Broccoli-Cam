@@ -42,15 +42,10 @@ final class PurchaseStore: ObservableObject {
 
     var isOwned: Bool { ledger.isOwned }
 
-    /// 完成頁匯出鍵下面那行。鑰匙圈讀不到時不知道剩幾支，不寫。
-    var finishNote: String? {
-        book.isLoaded ? PassText.finishNote(ledger) : nil
-    }
-
-    /// 完成頁用的：練習那支寫「不算在免費的 3 支裡」，其他照剩幾支寫。
-    func finishNote(for project: CaptionProject?, script: String) -> String? {
+    /// 匯出半頁用的：練習那支寫「不算在免費的 3 支裡」，其他不寫。剩幾支只在設定裡看。
+    func practiceNote(for project: CaptionProject?, script: String) -> String? {
         let practice: Bool = Self.isPractice(project, script: script)
-        guard book.isLoaded, ledger.isFreePractice(project?.id, practice: practice) else { return finishNote }
+        guard book.isLoaded, ledger.isFreePractice(project?.id, practice: practice) else { return nil }
         return PassText.practiceNote
     }
 

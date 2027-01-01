@@ -84,13 +84,12 @@ struct WrapUp: Equatable {
         }
     }
 
-    /// 那一列右邊的字。progress 是處數、秒數跳到哪（0–1），1 就是最後的值；其他列不跟著跳。
-    func value(_ item: Item, progress: Double = 1) -> String {
-        let share: Double = min(1, max(0, progress))
+    /// 那一列右邊的字。
+    func value(_ item: Item) -> String {
         switch item {
         case .takes: return "\(takes) 段"
-        case .cuts: return "\(Int((Double(cuts) * share).rounded())) 處"
-        case .shorter: return CutTime.length(removed * share)
+        case .cuts: return "\(cuts) 處"
+        case .shorter: return CutTime.length(removed)
         case .patched: return "\(patched) 句"
         case .sound: return sound ?? ""
         }

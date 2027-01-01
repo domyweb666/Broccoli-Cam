@@ -76,14 +76,14 @@ final class GuideTests: XCTestCase {
     @MainActor
     func testStoreKnowsPracticeByScript() {
         let store = PurchaseStore(vault: MemoryPassVault(PassLedger(standing: .notOwned)))
-        XCTAssertEqual(store.finishNote(for: nil, script: GuideScript.body), "這支是練習，不算在免費的 3 支裡")
-        XCTAssertEqual(store.finishNote(for: nil, script: "大家好"), "做好的影片還可以免費匯出 3 支")
+        XCTAssertEqual(store.practiceNote(for: nil, script: GuideScript.body), "這支是練習，不算在免費的 3 支裡")
+        XCTAssertNil(store.practiceNote(for: nil, script: "大家好"))
         let practice = project(script: GuideScript.body)
         store.count(practice)
         XCTAssertEqual(store.ledger.left, 3)
-        XCTAssertEqual(store.finishNote(for: practice, script: ""), "這支是練習，不算在免費的 3 支裡")
+        XCTAssertEqual(store.practiceNote(for: practice, script: ""), "這支是練習，不算在免費的 3 支裡")
         let again = project(script: GuideScript.body)
-        XCTAssertEqual(store.finishNote(for: again, script: GuideScript.body), "做好的影片還可以免費匯出 3 支")
+        XCTAssertNil(store.practiceNote(for: again, script: GuideScript.body), "練習只送一次")
         store.count(again)
         XCTAssertEqual(store.ledger.left, 2)
     }

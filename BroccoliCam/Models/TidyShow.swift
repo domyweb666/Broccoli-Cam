@@ -56,7 +56,7 @@ struct CutSlip: Identifiable, Equatable {
     }
 }
 
-/// 一鍵整理剛做完那一下：紙片飛走、結算卡的數字從 0 跳上去。只播這一次，全部 1.4 秒內結束。
+/// 一鍵整理剛做完那一下：紙片飛走、長度從原本的往下跳。只播這一次，全部 1.4 秒內結束。
 struct TidyShow: Equatable {
     static let length: Double = 1.4
     /// 數字跳多久，比紙片早一點停。

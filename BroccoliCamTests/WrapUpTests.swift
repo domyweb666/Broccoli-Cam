@@ -53,11 +53,6 @@ final class WrapUpTests: XCTestCase {
         XCTAssertEqual(facts.value(.cuts), "3 處")
         XCTAssertEqual(facts.value(.shorter), "0:18")
         XCTAssertEqual(facts.label(.cuts), "剪掉停頓和重講")
-        // 往上跳：從 0 開始，停在最後的值；超過範圍不會跳過頭。
-        XCTAssertEqual(facts.value(.cuts, progress: 0), "0 處")
-        XCTAssertEqual(facts.value(.shorter, progress: 0.5), "0:09")
-        XCTAssertEqual(facts.value(.cuts, progress: 2), "3 處")
-        XCTAssertEqual(facts.value(.takes, progress: 0), "3 段")
     }
 
     func testManualCutIsNotCalledPause() {

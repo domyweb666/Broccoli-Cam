@@ -1,6 +1,6 @@
 import XCTest
 
-/// 聲音面板（F3）的畫面截圖。用示範專案（-debugDemoProject finish）打開完成頁，點「聲音」那列拉起面板，
+/// 聲音面板（F3）的畫面截圖。用示範專案（-debugDemoProject finish）打開完成頁，點「聲音」那顆拉起面板，
 /// 真的跑一次聲音處理（模擬器上降噪跑不跑得動照實顯示）。按住聽原音用模擬器專用開關 -debugSoundHold 模擬按著。
 /// 截圖檔名 sound- 開頭。
 final class SoundPanelUITests: XCTestCase {
@@ -55,7 +55,7 @@ final class SoundPanelUITests: XCTestCase {
 
     /// 開完成頁、拉起聲音面板。
     private func openPanel(_ app: XCUIApplication) {
-        expect(app.buttons["匯出到照片"].firstMatch, "匯出到照片", timeout: 180)
+        expect(app.buttons["匯出"].firstMatch, "匯出", timeout: 180)
         let row = app.buttons["聲音：原音"].firstMatch
         expect(row, "聲音：原音", timeout: 30)
         tapWhenReady(row, until: app.buttons["一鍵優化聲音"].firstMatch, timeout: 10)

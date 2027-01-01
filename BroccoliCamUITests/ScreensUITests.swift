@@ -210,15 +210,6 @@ final class ScreensUITests: XCTestCase {
         fold.tap()
         XCTAssertTrue(more.waitForExistence(timeout: slow(5)), "沒有收起來")
         XCTAssertEqual(patches.count, 3)
-
-        // 現在不想處理：整張收成一列，點了再打開。
-        app.buttons["先不處理"].firstMatch.tap()
-        let reopen = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "錄完檢查")).firstMatch
-        XCTAssertTrue(reopen.waitForExistence(timeout: slow(5)), "關掉之後沒有留一列可以打開")
-        XCTAssertEqual(patches.count, 0, "關掉之後補錄鍵還在")
-        shot(app, "screen-19b-misses-closed")
-        reopen.tap()
-        XCTAssertTrue(more.waitForExistence(timeout: slow(5)), "打不開")
     }
 
     /// 編輯到一半 App 被關掉（而且已經存過照片）：重開有「接著編輯」，按了回到完成頁，剪掉的那段還在。
@@ -231,10 +222,9 @@ final class ScreensUITests: XCTestCase {
         dismissPermissionAlerts()
         shot(app, "screen-17-resume-notice")
         resume.tap()
-        XCTAssertTrue(app.buttons["匯出到照片"].firstMatch.waitForExistence(timeout: slow(30)), "沒有回到完成頁")
-        let facts = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "原本 1:44")).firstMatch
-        XCTAssertTrue(facts.waitForExistence(timeout: slow(30)), "剪掉的那段不見了")
+        XCTAssertTrue(app.buttons["匯出"].firstMatch.waitForExistence(timeout: slow(30)), "沒有回到完成頁")
+        XCTAssertTrue(app.buttons["剪輯：剪掉 1 處・少 0:03"].firstMatch.waitForExistence(timeout: slow(30)),
+                      "剪掉的那段不見了")
         XCTAssertTrue(app.buttons["再錄一支"].firstMatch.exists, "存過照片的不該再問要不要丟掉")
         shot(app, "screen-18-resume-finish")
         // 離開完成頁就不算編輯中了，提示條不該再出（也免得留到別的測試的主畫面截圖裡）。
@@ -257,22 +247,22 @@ final class ScreensUITests: XCTestCase {
         shot(app, "screen-03-materials")
     }
 
-    /// 素材頁點「編輯中」：回到完成頁，剪輯、聲音、字幕、匯出都在；沒有重新錄影；關閉回素材頁。
+    /// 素材頁點「編輯中」：回到完成頁，剪輯、聲音、字幕、匯出都在；沒有重新錄影；返回回素材頁。
     func testMaterialsOpensFinishPage() throws {
         let app = launch("materials")
         XCTAssertTrue(app.buttons["成就"].firstMatch.waitForExistence(timeout: slow(180)), "素材頁沒打開")
         let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "編輯中的字幕專案")).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: slow(30)), "沒有編輯中的專案")
         tile.tap()
-        XCTAssertTrue(app.buttons["匯出到照片"].firstMatch.waitForExistence(timeout: slow(30)), "沒回到完成頁")
-        XCTAssertTrue(app.buttons["剪輯：還沒剪"].firstMatch.waitForExistence(timeout: slow(20)), "沒有剪輯那一列")
+        XCTAssertTrue(app.buttons["匯出"].firstMatch.waitForExistence(timeout: slow(30)), "沒回到完成頁")
+        XCTAssertTrue(app.buttons["剪輯：還沒剪"].firstMatch.waitForExistence(timeout: slow(20)), "沒有剪輯那顆")
         XCTAssertFalse(app.buttons["重新錄影"].exists, "素材頁打開的不該能重錄")
-        XCTAssertFalse(app.buttons["先離開，之後再做"].exists, "素材頁打開的不是上次沒存的")
+        XCTAssertFalse(app.buttons["回上一頁，影片會自己存好"].exists, "素材頁打開的不是上次沒存的")
         sleep(3)
         shot(app, "screen-60-materials-finish")
-        app.buttons["關閉"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["成就"].firstMatch.waitForExistence(timeout: slow(20)), "關閉沒回到素材頁")
-        XCTAssertTrue(tile.waitForExistence(timeout: slow(20)), "關閉之後專案不見了")
+        app.buttons["回素材頁"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["成就"].firstMatch.waitForExistence(timeout: slow(20)), "返回沒回到素材頁")
+        XCTAssertTrue(tile.waitForExistence(timeout: slow(20)), "返回之後專案不見了")
     }
 
     /// 提詞框拉得很低，按「更多」再按「大小」：字級條要按得到，不可以跑到錄影鍵那一排底下。
