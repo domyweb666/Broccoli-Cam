@@ -81,11 +81,11 @@ final class StoreShotsUITests: XCTestCase {
 
     /// 第 4 格：按魔術棒拉起畫面優化。模擬器沒有鏡頭，真的按「一鍵優化」只會寫「現在沒有畫面」，
     /// 所以數值先用啟動參數擺好。數值是拿這張人像套 LookAnalyzer 的公式（有臉）算的：色溫 -30、對比 8、
-    /// 自然飽和度 10、銳利 14，其他 0；曝光 +0.6 是房間比這張圖暗 0.65 EV 左右時會給的。
+    /// 自然飽和度 10、銳利 14，其他（含曝光）0。
     /// 畫面也用同一組數值處理過（FakePreview）。換了人像要重算。
     func testSlot4Look() throws {
         let look = """
-        {"exposure":0.6,"temperature":-30,"tint":0,"highlights":0,"shadows":0,"contrast":8,"vibrance":10,\
+        {"exposure":0,"temperature":-30,"tint":0,"highlights":0,"shadows":0,"contrast":8,"vibrance":10,\
         "denoise":0,"sharpen":14,"smooth":0}
         """
         let app = launch(["-lookEnabled", "<true/>", "-look", "<data>\(Data(look.utf8).base64EncodedString())</data>"])
