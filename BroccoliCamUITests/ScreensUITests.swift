@@ -732,12 +732,12 @@ final class ScreensUITests: XCTestCase {
         XCTAssertNotEqual(track.value as? String, "0:12", "拖曳沒有動")
 
         close.tap()
-        XCTAssertTrue(close.waitForNonExistence(withTimeout: slow(5)), "按關閉沒有關")
+        XCTAssertTrue(close.waitForNonExistence(timeout: slow(5)), "按關閉沒有關")
         look.tap()
         XCTAssertTrue(close.waitForExistence(timeout: slow(5)), "關掉之後打不開")
         sleep(1)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
-        XCTAssertTrue(close.waitForNonExistence(withTimeout: slow(5)), "點後面變暗的地方沒有關")
+        XCTAssertTrue(close.waitForNonExistence(timeout: slow(5)), "點後面變暗的地方沒有關")
     }
 
     /// 最大的字：半頁的關閉鍵要在螢幕裡，最下面那顆捲得到。
