@@ -581,6 +581,21 @@ final class CaptionEditorModel: ObservableObject {
         commit(next)
     }
 
+    /// 在清單上直接改這句：停下來、停在這句上，影片上的字才會跟著打的字變。
+    func showForEditing(_ lineID: UUID) {
+        player.pause()
+        guard let line = project.lines.first(where: { $0.id == lineID }) else { return }
+        if selectedID != lineID {
+            cursor = 0
+            selectedID = lineID
+        }
+        typingID = nil
+        guard !cutIDs.contains(lineID) else { return }
+        let start: Double = timeline.outputTime(for: line.start)
+        let end: Double = timeline.outputTime(for: line.end)
+        if clock.time < start || clock.time >= end { seek(to: start) }
+    }
+
     /// 開始打字，先停下來。
     func beganTyping(_ lineID: UUID) {
         player.pause()

@@ -33,7 +33,7 @@ jobs:
             only: -only-testing:BroccoliCamUITests/FinishExportUITests -only-testing:BroccoliCamUITests/RegressionUITests
           - name: 畫面測試 4（剪輯、聲音、腳本）
             key: edit
-            only: -only-testing:BroccoliCamUITests/CutEditorUITests -only-testing:BroccoliCamUITests/SoundPanelUITests -only-testing:BroccoliCamUITests/GameFeelUITests -only-testing:BroccoliCamUITests/ScriptListUITests -only-testing:BroccoliCamUITests/SegmentBeadsUITests
+            only: -only-testing:BroccoliCamUITests/CutEditorUITests -only-testing:BroccoliCamUITests/SoundPanelUITests -only-testing:BroccoliCamUITests/GameFeelUITests -only-testing:BroccoliCamUITests/ScriptListUITests -only-testing:BroccoliCamUITests/SegmentBeadsUITests -only-testing:BroccoliCamUITests/CaptionInlineUITests
     steps:
       - uses: actions/checkout@v4
 

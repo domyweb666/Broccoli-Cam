@@ -196,9 +196,19 @@ struct CaptionChoiceKey: View {
 
 /// 一出現就叫出鍵盤。SwiftUI 的輸入框在 iOS 17 拿不到游標位置（拆句要用），所以包 UITextView。
 struct CaptionTextBox: UIViewRepresentable {
+    /// box：一次看一句的大輸入框。line：清單上原地改字，字的位置和沒在改時一樣。
+    /// split：清單上原地拆句，只點位置、不打字，所以不叫出鍵盤。
+    enum Look {
+        case box
+        case line
+        case split
+    }
+
     let text: String
-    /// 拆句：游標先放在中間，不放在最後。
-    let startsInMiddle: Bool
+    var look: Look = .box
+    var ink: Color = .white
+    /// 手指點在字的哪裡，游標就放哪裡。沒給的話改字放最後、拆句放中間。
+    var tap: CGPoint?
     let onChange: (String) -> Void
     let onCursor: (Int) -> Void
     let onBegin: () -> Void
@@ -215,23 +225,39 @@ struct CaptionTextBox: UIViewRepresentable {
         view.delegate = context.coordinator
         view.isScrollEnabled = false
         view.backgroundColor = .clear
-        view.font = UIFont.preferredFont(forTextStyle: .title3)
         view.adjustsFontForContentSizeCategory = true
-        view.textColor = .white
-        view.textContainerInset = UIEdgeInsets(top: 16, left: 8, bottom: 16, right: 8)
+        view.textColor = UIColor(ink)
+        if look == .box {
+            view.font = UIFont.preferredFont(forTextStyle: .title3)
+            view.textContainerInset = UIEdgeInsets(top: 16, left: 8, bottom: 16, right: 8)
+        } else {
+            // 跟清單上的 Text 同一個字、不留邊，換成輸入框時字才不會跳。
+            view.font = UIFontMetrics(forTextStyle: .title3).scaledFont(for: .systemFont(ofSize: 20, weight: .bold))
+            view.textContainerInset = .zero
+            view.textContainer.lineFragmentPadding = 0
+            view.tintColor = UIColor(Theme.accent)
+            view.startPoint = tap
+        }
+        if look == .split {
+            // 空的輸入面板：有游標可以點、可以拖，鍵盤不出來。
+            view.inputView = UIView()
+        }
         view.returnKeyType = .done
         view.keyboardAppearance = .dark
         view.accessibilityLabel = "這句字幕"
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.text = text
         let length = (text as NSString).length
-        view.selectedRange = NSRange(location: startsInMiddle ? length / 2 : length, length: 0)
+        view.selectedRange = NSRange(location: look == .split ? length / 2 : length, length: 0)
         context.coordinator.known = text
         return view
     }
 
     func updateUIView(_ view: CaptionTextView, context: Context) {
         context.coordinator.owner = self
+        let color = UIColor(ink)
+        // 組字中換顏色會把組到一半的注音打斷。
+        if view.textColor != color, view.markedTextRange == nil { view.textColor = color }
         // 只有外面改了才換字；自己打的不要蓋回去，注音組字才不會斷。
         guard text != context.coordinator.known else { return }
         context.coordinator.known = text
@@ -241,7 +267,7 @@ struct CaptionTextBox: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: CaptionTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
         let fit = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: max(60, fit.height))
+        return CGSize(width: width, height: look == .box ? max(60, fit.height) : fit.height.rounded(.up))
     }
 
     static func dismantleUIView(_ view: CaptionTextView, coordinator: Coordinator) {
@@ -303,6 +329,7 @@ struct CaptionTextBox: UIViewRepresentable {
 
         /// 字幕一句一行：按 Enter 就是改好了，貼上的換行改成空格。
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText: String) -> Bool {
+            if owner.look == .split { return false }
             guard replacementText.contains(where: { $0.isNewline }) else { return true }
             if replacementText.count == 1 {
                 owner.onReturn()
@@ -323,6 +350,8 @@ struct CaptionTextBox: UIViewRepresentable {
 /// 第一次放上畫面就叫出鍵盤。
 final class CaptionTextView: UITextView {
     private var hasAsked = false
+    /// 第一次出現時游標放在這一點旁邊。
+    var startPoint: CGPoint?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -330,7 +359,18 @@ final class CaptionTextView: UITextView {
         hasAsked = true
         // 還在排版面，晚一輪才叫得出來。
         DispatchQueue.main.async { [weak self] in
-            _ = self?.becomeFirstResponder()
+            guard let self else { return }
+            self.placeCursor()
+            _ = self.becomeFirstResponder()
         }
+    }
+
+    private func placeCursor() {
+        guard let startPoint, bounds.width > 0 else { return }
+        layoutIfNeeded()
+        // 點的範圍比字高，上下超出去的拉回字上。
+        let y: CGFloat = min(max(startPoint.y, 1), max(1, bounds.height - 1))
+        guard let place = closestPosition(to: CGPoint(x: startPoint.x, y: y)) else { return }
+        selectedTextRange = textRange(from: place, to: place)
     }
 }

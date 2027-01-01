@@ -105,7 +105,7 @@ final class RegressionUITests: XCTestCase {
         let plain = text(app, "我以前總覺得時間不夠用")
         expect(plain, "上一句", timeout: 10)
         plain.tap()
-        for name in ["拆開", "併下句", "隱藏", "早 0.1 秒出現", "晚 0.1 秒出現", "改字"] {
+        for name in ["拆開", "併下句", "隱藏", "時間", "放大字", "改字"] {
             expect(button(app, name), name)
         }
         let playing = button(app, "暫停")
@@ -114,7 +114,7 @@ final class RegressionUITests: XCTestCase {
         shot(app, "regress-03-list")
 
         // 3b. 重點字放大：點「這本書改變了我看時間的方式」，影片跳到這句播，「時間」整份字幕講了好幾次，放大變綠。
-        // 展開的那句下面有「放大的字」可以換。
+        // 展開的那句按「放大字」可以換。
         // 這句在上面，展開的那句佔掉大半；每次往下拖一小段、停住不讓它慣性滑走，拖到那句按得到為止。
         let timeLine = text(app, "這本書改變了我看時間的方式")
         let list = app.collectionViews.firstMatch
@@ -132,6 +132,8 @@ final class RegressionUITests: XCTestCase {
         expect(timeLine, "這本書改變了我看時間的方式", timeout: 10)
         if timeLine.exists {
             timeLine.tap()
+            expect(button(app, "放大字"), "放大字", timeout: 10)
+            button(app, "放大字").tap()
             expect(button(app, "放大「時間」"), "放大的字：時間", timeout: 10)
             expect(button(app, "這句不放大"), "放大的字：不放大")
             // 點了句子會從那句前 0.5 秒開始播，這句 8.0～12.0 秒。等兩秒再截會播過頭、畫面上沒字幕，

@@ -150,6 +150,9 @@ jobs:
           - name: 分段錄影截圖
             key: beads
             only: -only-testing:BroccoliCamUITests/SegmentBeadsUITests
+          - name: 字幕改字截圖
+            key: captions
+            only: -only-testing:BroccoliCamUITests/CaptionInlineUITests -only-testing:BroccoliCamUITests/RegressionUITests
     steps:
       - uses: actions/checkout@v4
 
