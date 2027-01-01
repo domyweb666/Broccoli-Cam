@@ -1,6 +1,14 @@
 import AVKit
 import SwiftUI
 
+/// 素材頁最上面那一條：上次編輯到一半、還沒存的影片。按了要做什麼由主畫面給。
+struct MaterialsNotice {
+    let text: String
+    let actionTitle: String
+    let onAction: () -> Void
+    let onClose: () -> Void
+}
+
 /// 素材頁：做到一半的字幕專案、另存的成品，排成三欄直式縮圖，依日期分區。
 /// 頂端只放按鈕：左「完成」，右邊獎盃鈕（打開成就頁）和另存鈕（按下去可以開關「成品另存一份」）。
 /// 另存鈕寫同步狀態；iCloud 總開關（CloudSync）關著時只是一顆資料夾圓鈕，不提 iCloud。
@@ -10,6 +18,7 @@ struct MaterialsView: View {
     let checker: TakeChecker
     /// 完成頁打開／關掉，主畫面要知道（打開時不可以把相機叫起來）。
     var onCaptionEditing: (Bool) -> Void = { _ in }
+    var notice: MaterialsNotice?
 
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
@@ -86,6 +95,12 @@ struct MaterialsView: View {
     private var page: some View {
         VStack(spacing: 0) {
             topBar
+            if let notice {
+                UndoToast(text: notice.text, actionTitle: notice.actionTitle,
+                          onAction: notice.onAction, onClose: notice.onClose)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     titleBlock

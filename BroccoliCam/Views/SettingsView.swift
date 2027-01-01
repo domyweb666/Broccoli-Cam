@@ -186,31 +186,20 @@ struct SettingsView: View {
         }
     }
 
-    /// 主畫面排法 A／B 兩種都做，多米在真機上切著比。提詞框的位置在主畫面的「調整字框」裡拖，回預設位置也在那裡。
+    /// 研究 21 改善 10 的 A／B：膠囊寫兩三個狀態，或只寫看稿方式加小圖示。兩版都留，真機切著比。
+    /// 這顆膠囊只有橫放錄影才看得到，沒開就不列，免得切了沒反應。
+    @ViewBuilder
     private var homeSection: some View {
-        Section {
-            // 12 月改版的兩種直放版面，多米真機切著比，預設「畫面和按鈕分開」。橫放不受影響。
-            Picker("相機版面", selection: $settings.cameraLayout) {
-                ForEach(CameraLayout.allCases) { layout in
-                    Text(layout.label).tag(layout)
-                }
-            }
-            Picker("主畫面排法", selection: $settings.homeLayout) {
-                ForEach(HomeLayout.allCases) { layout in
-                    Text(layout.label).tag(layout)
-                }
-            }
-            // 研究 21 改善 10 的 A／B：膠囊寫兩三個狀態，或只寫看稿方式加小圖示。兩版都留，真機切著比。
-            // 這顆膠囊只有橫放錄影才看得到，沒開就不列，免得切了沒反應。
-            if settings.autoLandscape {
+        if settings.autoLandscape {
+            Section {
                 Picker("模式膠囊", selection: $settings.modeChipStyle) {
                     ForEach(ModeChipStyle.allCases) { style in
                         Text(style.label).tag(style)
                     }
                 }
+            } header: {
+                Text("主畫面")
             }
-        } header: {
-            Text("主畫面")
         }
     }
 
@@ -230,7 +219,7 @@ struct SettingsView: View {
         }
     }
 
-    /// 文字大小在主畫面調（提詞框調整面板、排法 A 的「大小」鍵），這裡不放。
+    /// 文字大小在主畫面的「更多」調，這裡不放。
     private var promptSection: some View {
         Section {
             LabeledSlider(title: "速度", value: $settings.speed, range: 8...120, step: 2,

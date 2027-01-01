@@ -4,7 +4,8 @@ import XCTest
 /// 用示範模式直接打開：home 相機主畫面（模擬器沒有鏡頭，預覽是黑的）、materials 素材頁、achievements 成就頁、
 /// settings 設定頁（最上面是成就卡，往下捲兩次截到底）。素材頁另外截一張字放大（XXL）的。
 /// 錄前檢查的小卡用 home 加 -debugPrecheck（假裝量到背光和太吵），按錄影鍵等小卡出來，一般字級和大字各一張。
-/// 錄前暖身用 home 按「暖身」，呼吸那步和最後一頁各截一張。
+/// 主畫面、錄影中、拍攝模式用 home 加 -debugFakePreview（假的人）、-debugFakeRolling（假裝在錄），見 launchCamera。
+/// 錄前暖身用 home 按「更多」的「暖身」，呼吸那步和最後一頁各截一張。
 /// 更新提示用 updateNotice（首頁的樣子）和 settings 最下面的測試開關，一般字級和最大字級各截。
 /// 支援對話用 support（網址是假的，連不到官網），只看送出前的說明頁，不按同意；一般字級和最大字級各截。
 /// 「少字、全螢幕」改版的共用零件用 marks：工具鍵的記號、按住不算按、半頁、進度條。
@@ -46,17 +47,59 @@ final class ScreensUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
-    func testHomeSeparated() throws {
-        let app = launch("home", ["-cameraLayout", "separated"])
-        dismissPermissionAlerts()
-        sleep(4)
-        shot(app, "screen-01-home-b")
-        // 提詞要緊靠鏡頭：狀態排（麥克風、比例、優化、暖身）都在畫面下半部。
-        let warm = app.buttons["暖身"].firstMatch
-        XCTAssertTrue(warm.exists, "主畫面沒有暖身鈕")
-        XCTAssertGreaterThan(warm.frame.minY, app.frame.height * 0.6, "狀態排還在上面")
+    /// 主畫面：右邊三顆、收音那排、下面五顆都在，沒有互相壓到；「9:16」按了換成看完整，再按換回來。
+    func testHome() throws {
+        let app = launchCamera()
         let record = app.buttons["開始錄影"].firstMatch
-        XCTAssertLessThanOrEqual(warm.frame.maxY, record.frame.minY + 8, "狀態排壓到錄影鍵")
+        XCTAssertTrue(record.waitForExistence(timeout: slow(30)), "沒有錄影鍵")
+        sleep(2)
+        shot(app, "screen-130-home")
+        checkControlsOnScreen(app, ["素材", "腳本", "開始錄影", "設定", "一鍵優化", "更多", "看完整的 9:16 畫面"])
+        XCTAssertTrue(app.frame.contains(modeKey(app).frame), "拍攝模式跑出螢幕")
+        let more = app.buttons["更多"].firstMatch
+        let whole = app.buttons["看完整的 9:16 畫面"].firstMatch
+        XCTAssertLessThanOrEqual(more.frame.maxY, whole.frame.minY, "右邊那排壓到 9:16")
+        XCTAssertLessThanOrEqual(whole.frame.maxY, record.frame.minY, "9:16 壓到錄影鍵")
+        XCTAssertFalse(app.buttons["試捲"].exists, "提詞的鍵一開始就出來了")
+
+        whole.tap()
+        let fill = app.buttons["讓畫面鋪滿螢幕"].firstMatch
+        XCTAssertTrue(fill.waitForExistence(timeout: slow(5)), "沒有換成看完整")
+        sleep(1)
+        shot(app, "screen-138-home-whole")
+        fill.tap()
+        XCTAssertTrue(whole.waitForExistence(timeout: slow(5)), "沒有換回鋪滿")
+    }
+
+    /// 錄影中只剩時間、停止、收音；點提詞才出現暫停和上下跳，過幾秒自己收；不會因為點了就停。
+    func testRolling() throws {
+        let app = launchCamera(["-debugFakeRolling", "YES", "-countdown", "<integer>0</integer>",
+                                "-recordPrecheck", "<false/>", "-debugFakeFollow", "12"])
+        let record = app.buttons["開始錄影"].firstMatch
+        XCTAssertTrue(record.waitForExistence(timeout: slow(30)), "沒有錄影鍵")
+        let stop = app.buttons["停止"].firstMatch
+        // 清單剛開時還在讀，錄影鍵會先不理人。
+        for _ in 0..<5 where !stop.exists {
+            if record.exists, record.isHittable { record.tap() }
+            _ = stop.waitForExistence(timeout: slow(3))
+        }
+        XCTAssertTrue(stop.exists, "沒有開始錄")
+        XCTAssertTrue(contains(app, "錄了 0:").waitForExistence(timeout: slow(5)), "沒有時間")
+        for name in ["素材", "腳本", "設定", "更多", "一鍵優化", "看完整的 9:16 畫面", "暫停"] {
+            XCTAssertFalse(app.buttons[name].exists, "錄影中還有：\(name)")
+        }
+        sleep(4)
+        shot(app, "screen-131-rolling")
+
+        let pause = app.buttons["暫停"].firstMatch
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 3), "點了提詞沒有暫停")
+        XCTAssertTrue(app.buttons["往下跳"].firstMatch.exists, "點了提詞沒有往下跳")
+        shot(app, "screen-139-rolling-keys")
+        XCTAssertTrue(pause.waitForNonExistence(withTimeout: slow(10)), "提詞的鍵沒有自己收起來")
+        XCTAssertTrue(stop.exists, "點提詞把錄影停掉了")
+        stop.tap()
+        XCTAssertTrue(record.waitForExistence(timeout: slow(10)), "停不下來")
     }
 
     /// 整篇漏講的補錄：字再多，錄影鍵、重錄、用這段都要在螢幕裡。
@@ -212,32 +255,31 @@ final class ScreensUITests: XCTestCase {
         XCTAssertEqual(patches.count, 3)
     }
 
-    /// 編輯到一半 App 被關掉（而且已經存過照片）：重開有「接著編輯」，按了回到完成頁，剪掉的那段還在。
+    /// 編輯到一半 App 被關掉（而且已經存過照片）：素材縮圖有黃色數字，點進去「接著編輯」回到完成頁，剪掉的那段還在。
     func testResumeEditing() throws {
-        let app = launch("resume")
+        let app = launch("resume", ["-debugFakePreview", "YES"])
         dismissPermissionAlerts()
-        let resume = app.buttons["接著編輯"].firstMatch
-        XCTAssertTrue(resume.waitForExistence(timeout: slow(180)), "重開沒有「接著編輯」")
+        let thumb = app.buttons["素材，上次編輯到一半"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: slow(180)), "素材縮圖沒有提醒")
         // 示範影片做好之後才進主畫面，權限框這時才會出來。
         dismissPermissionAlerts()
+        sleep(2)
         shot(app, "screen-17-resume-notice")
+        thumb.tap()
+        let resume = app.buttons["接著編輯"].firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: slow(20)), "素材頁沒有「接著編輯」")
+        sleep(1)
+        shot(app, "screen-17b-resume-materials")
         resume.tap()
         XCTAssertTrue(app.buttons["匯出"].firstMatch.waitForExistence(timeout: slow(30)), "沒有回到完成頁")
         XCTAssertTrue(app.buttons["剪輯：剪掉 1 處・少 0:03"].firstMatch.waitForExistence(timeout: slow(30)),
                       "剪掉的那段不見了")
         XCTAssertTrue(app.buttons["再錄一支"].firstMatch.exists, "存過照片的不該再問要不要丟掉")
         shot(app, "screen-18-resume-finish")
-        // 離開完成頁就不算編輯中了，提示條不該再出（也免得留到別的測試的主畫面截圖裡）。
+        // 離開完成頁就不算編輯中了，縮圖不該再有數字（也免得留到別的測試的主畫面截圖裡）。
         app.buttons["再錄一支"].firstMatch.tap()
         XCTAssertTrue(app.buttons["開始錄影"].firstMatch.waitForExistence(timeout: slow(15)), "沒有回到主畫面")
-        XCTAssertFalse(app.buttons["接著編輯"].firstMatch.exists, "離開之後還在問要不要接著編輯")
-    }
-
-    func testHomeOverlay() throws {
-        let app = launch("home", ["-cameraLayout", "overlay"])
-        dismissPermissionAlerts()
-        sleep(4)
-        shot(app, "screen-02-home-a")
+        XCTAssertTrue(app.buttons["素材"].firstMatch.waitForExistence(timeout: slow(5)), "離開之後縮圖還有提醒")
     }
 
     func testMaterials() throws {
@@ -265,36 +307,35 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: slow(20)), "返回之後專案不見了")
     }
 
-    /// 提詞框拉得很低，按「更多」再按「大小」：字級條要按得到，不可以跑到錄影鍵那一排底下。
-    func testFontRowWithLowPrompt() throws {
+    /// 「更多」：試捲、字框、字的大小、暖身、橫著拍都在，按得到。提詞框拉得很低時，點出來的那排鍵不壓到錄影鍵。
+    func testMoreTools() throws {
         let frame = "<array><real>0.08</real><real>0.42</real><real>0.84</real><real>0.36</real></array>"
-        // 先開一次把系統的權限詢問處理掉，兩種版面才在一樣的條件下量。
-        let first = launch("home")
-        dismissPermissionAlerts()
-        first.terminate()
-        for camera in ["separated", "overlay"] {
-            let app = launch("home", ["-cameraLayout", camera, "-homeLayout", "underPrompt", "-promptFrame", frame])
-            dismissPermissionAlerts()
-            let more = app.buttons["更多工具"].firstMatch
-            XCTAssertTrue(more.waitForExistence(timeout: slow(20)), "工具列沒有更多")
-            more.tap()
-            let size = app.buttons["字的大小"].firstMatch
-            XCTAssertTrue(size.waitForExistence(timeout: slow(10)), "第二列沒有大小")
-            size.tap()
-            let bigger = app.buttons["字變大"].firstMatch
-            XCTAssertTrue(bigger.waitForExistence(timeout: slow(10)), "沒有字級條")
-            sleep(1)
-            shot(app, "screen-61-low-prompt-\(camera)")
-            // 按不到的時候，從這份清單看是誰蓋在上面。
-            let tree = XCTAttachment(string: app.debugDescription)
-            tree.name = "screen-61-low-prompt-\(camera)-tree"
-            tree.lifetime = .keepAlways
-            add(tree)
-            XCTAssertTrue(bigger.isHittable, "字級條被蓋住")
-            let record = app.buttons["開始錄影"].firstMatch
-            XCTAssertLessThan(bigger.frame.maxY, record.frame.minY, "字級條壓到錄影鍵")
-            app.terminate()
+        let app = launchCamera(["-promptFrame", frame])
+        let more = app.buttons["更多"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: slow(30)), "右邊沒有更多")
+        more.tap()
+        XCTAssertTrue(app.buttons["字變大"].firstMatch.waitForExistence(timeout: slow(5)), "更多裡沒有字的大小")
+        sleep(1)
+        shot(app, "screen-61-more")
+        for name in ["試捲", "調整提詞框位置和大小", "字變大", "暖身", "橫著拍"] {
+            XCTAssertTrue(app.buttons[name].firstMatch.isHittable, "更多裡按不到：\(name)")
         }
+        app.buttons["試捲"].firstMatch.tap()
+        let pause = app.buttons["暫停"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: slow(5)), "試捲之後沒有暫停")
+        XCTAssertLessThanOrEqual(pause.frame.maxY, app.buttons["開始錄影"].firstMatch.frame.minY, "暫停壓到錄影鍵")
+        sleep(1)
+        shot(app, "screen-62-low-prompt")
+        pause.tap()
+
+        more.tap()
+        let frameKey = app.buttons["調整提詞框位置和大小"].firstMatch
+        XCTAssertTrue(frameKey.waitForExistence(timeout: slow(5)), "更多打不開")
+        sleep(1)
+        frameKey.tap()
+        XCTAssertTrue(app.buttons["回到預設位置"].firstMatch.waitForExistence(timeout: slow(5)), "沒有進調整字框")
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: slow(5)), "調整完沒回到主畫面")
     }
 
     /// 成就頁：拿到 6 個的樣子（錄了 23 段、5 天、存了 4 次）。
@@ -634,7 +675,7 @@ final class ScreensUITests: XCTestCase {
     }
 
     func testPrecheckCard() throws {
-        let app = launch("home", ["-cameraLayout", "separated", "-debugPrecheck", "backlight,noisy"])
+        let app = launch("home", ["-debugPrecheck", "backlight,noisy"])
         dismissPermissionAlerts()
         sleep(2)
         XCTAssertTrue(openPrecheckCard(app), "錄前檢查的小卡沒出來")
@@ -649,7 +690,7 @@ final class ScreensUITests: XCTestCase {
     }
 
     func testPrecheckCardLargeText() throws {
-        let app = launch("home", ["-cameraLayout", "overlay", "-debugPrecheck", "dark,noisy",
+        let app = launch("home", ["-debugPrecheck", "dark,noisy",
                                   "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
         dismissPermissionAlerts()
         sleep(2)
@@ -658,14 +699,17 @@ final class ScreensUITests: XCTestCase {
         shot(app, "screen-13-precheck-large")
     }
 
-    /// 錄前暖身：主畫面狀態排的「暖身」按下去，呼吸那步截一張；繞口令按「下一步」，等到最後一頁再截一張。
+    /// 錄前暖身：「更多」裡的「暖身」按下去，呼吸那步截一張；繞口令按「下一步」，等到最後一頁再截一張。
     /// 按「好了」回到待機，錄影鍵還是「開始錄影」。
     func testWarmup() throws {
-        let app = launch("home", ["-cameraLayout", "separated"])
+        let app = launch("home")
         dismissPermissionAlerts()
         sleep(2)
+        let more = app.buttons["更多"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: slow(10)), "主畫面沒有更多")
+        more.tap()
         let warm = app.buttons["暖身"].firstMatch
-        XCTAssertTrue(warm.waitForExistence(timeout: slow(10)), "主畫面沒有暖身鈕")
+        XCTAssertTrue(warm.waitForExistence(timeout: slow(10)), "更多裡沒有暖身")
         let ready = NSPredicate(format: "isHittable == true")
         _ = XCTWaiter.wait(for: [expectation(for: ready, evaluatedWith: warm)], timeout: slow(10))
         warm.tap()
@@ -692,11 +736,12 @@ final class ScreensUITests: XCTestCase {
         XCTAssertFalse(record.exists, "按了好了，暖身沒收掉")
     }
 
-    /// 設定關掉錄前暖身，主畫面就沒有暖身鈕。
+    /// 設定關掉錄前暖身，「更多」裡就沒有暖身。
     func testWarmupOff() throws {
-        let app = launch("home", ["-cameraLayout", "separated", "-recordWarmup", "<false/>"])
+        let app = launch("home", ["-recordWarmup", "<false/>"])
         dismissPermissionAlerts()
-        sleep(3)
+        app.buttons["更多"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["橫著拍"].firstMatch.waitForExistence(timeout: slow(5)), "更多沒打開")
         XCTAssertFalse(app.buttons["暖身"].firstMatch.exists, "關掉錄前暖身還看得到暖身鈕")
     }
 

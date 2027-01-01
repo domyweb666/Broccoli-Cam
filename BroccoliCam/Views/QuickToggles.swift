@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// 主畫面側邊的一條快速開關。預設只放語音跟隨、一鍵優化兩顆；
-/// 設定裡打開「主畫面也放構圖和防抖鍵」才多出構圖線、防抖（QC-0012，回報 #87）。
-/// 第十三輪起直放時跟讀移到工具列（排法 A）或工具排（排法 B），這一條只剩優化（加構圖、防抖）；橫放照舊。
+/// 橫放時主畫面側邊的一條快速開關。預設只放語音跟隨、一鍵優化兩顆；
+/// 設定裡打開「主畫面也放構圖和防抖鍵」才多出構圖線、防抖（QC-0012，回報 #87）。直放見 RecordingView.rail。
 /// 每顆是「圓形圖示＋底下一行短字」，一眼看得懂是幹嘛的。
 /// 版面不跟著手機轉，橫放時每顆各自轉正（和控制列一樣）。
 struct QuickToggles: View {
@@ -15,16 +14,10 @@ struct QuickToggles: View {
     /// 跟讀鈕的樣子（在跟、跟丟、沒權限、關著）。
     let voice: VoiceState
     let angle: Double
-    /// 每一顆圓鈕的邊長，至少 44（compact 的狀態排是 36，點擊範圍外擴到 44）。
+    /// 每一顆圓鈕的邊長，至少 44。
     let side: CGFloat
-    /// 直放新版面（12 月改版）：排成一橫排、不寫短字，放在膠囊列旁邊或預覽下緣。
-    var compact: Bool = false
-    /// compact 時關著的圓鈕底色，跟旁邊的膠囊同一個底。
-    var chipFill: Color = .clear
     let onVoice: () -> Void
     let onLook: () -> Void
-    /// 錄前暖身的按鈕（設定開著、直放才給）。nil 就不放這顆。
-    var onWarmup: (() -> Void)?
 
     /// 圖示和底下短字之間的空隙。
     fileprivate static let captionGap: CGFloat = 2
@@ -54,35 +47,40 @@ struct QuickToggles: View {
     }
 
     private var kit: ToggleKit {
-        ToggleKit(settings: settings, camera: camera, isBusy: isBusy, angle: angle, side: side,
-                  captions: !compact, offFill: compact ? chipFill : .clear)
+        ToggleKit(settings: settings, camera: camera, isBusy: isBusy, angle: angle, side: side)
     }
 
     var body: some View {
-        if compact {
-            // 一橫排、各自有底，不另外墊一整條底色（設計稿第一列 B、A）。
-            HStack(spacing: 8) {
-                buttons
+        VStack(spacing: 4) {
+            if showsVoice {
+                kit.voice(voice, action: onVoice)
             }
-        } else {
-            VStack(spacing: 4) {
-                buttons
+            kit.look(onLook)
+            if kit.showsGuide {
+                kit.guide
             }
-            .padding(3)
-            .background(.black.opacity(isBusy ? 0.18 : 0.35),
-                        in: RoundedRectangle(cornerRadius: side / 2 + 3, style: .continuous))
+            if kit.showsStabilization {
+                kit.stabilization
+            }
         }
+        .padding(3)
+        .background(.black.opacity(isBusy ? 0.18 : 0.35),
+                    in: RoundedRectangle(cornerRadius: side / 2 + 3, style: .continuous))
+    }
+}
+
+/// 直放時右邊那排多出來的構圖、防抖（設定打開才有）。
+struct ExtraQuickKeys: View {
+    @EnvironmentObject private var camera: CameraService
+    @EnvironmentObject private var settings: SettingsStore
+    let isBusy: Bool
+
+    private var kit: ToggleKit {
+        ToggleKit(settings: settings, camera: camera, isBusy: isBusy, angle: 0, side: 48,
+                  captions: false, offFill: CutLook.glass)
     }
 
-    @ViewBuilder
-    private var buttons: some View {
-        if showsVoice {
-            kit.voice(voice, action: onVoice)
-        }
-        kit.look(onLook)
-        if let onWarmup {
-            kit.warmup(onWarmup)
-        }
+    var body: some View {
         if kit.showsGuide {
             kit.guide
         }
@@ -92,100 +90,16 @@ struct QuickToggles: View {
     }
 }
 
-/// 排法 B：快門上方一排有字的小圓鈕。回開頭、試捲、跟讀、優化、字框（設定打開的話再加構圖、防抖）。
-/// 上一行／下一行留在提詞框右下方（和以前一樣），這一排已經七顆，再塞兩顆每顆會小於 44。
-struct BottomToolRow: View {
-    @EnvironmentObject private var camera: CameraService
-    @EnvironmentObject private var settings: SettingsStore
-    /// 播放中才寫「暫停」。
-    @ObservedObject var prompter: TeleprompterModel
-    let tools: PromptTools
-    let onLook: () -> Void
-    /// 錄前暖身的按鈕（設定開著才給）。nil 就不放這顆。
-    var onWarmup: (() -> Void)?
-
-    private let side: CGFloat = 44
-
-    /// 這一排的高度（圓鈕＋短字＋上下留白），外面算控制列蓋進預覽多少用。
-    static let height: CGFloat = 44 + QuickToggles.captionHeight + 6
-
-    private var kit: ToggleKit {
-        ToggleKit(settings: settings, camera: camera, isBusy: tools.isBusy, angle: 0, side: side)
-    }
-
-    var body: some View {
-        // 前五格一定佔位：用不到的換成一樣大的空位，旁邊的鍵不移位（要保留的優點 9）。
-        HStack(spacing: 0) {
-            if tools.rewinds {
-                // 錄影、倒數中原地停用，位置不動（研究 21 改善 7）。
-                slot(QuickButton(systemImage: "arrow.up.to.line", isOn: false, caption: "回開頭",
-                                 label: "回開頭", value: "", angle: 0, side: side,
-                                 dim: tools.isBusy ? 0.3 : 1, action: tools.onRewind)
-                    .disabled(tools.isBusy))
-            } else {
-                blank
-            }
-            if tools.scrolls {
-                let playing: Bool = prompter.isPlaying
-                slot(QuickButton(systemImage: playing ? "pause.fill" : "play.fill", isOn: false,
-                                 caption: playing ? "暫停" : "試捲", label: playing ? "暫停" : "試捲",
-                                 value: "", angle: 0, side: side, action: tools.onPlay))
-            } else {
-                blank
-            }
-            if tools.showsVoice {
-                slot(kit.voice(tools.voice, captionWidth: 70, action: tools.onVoice))
-            } else {
-                blank
-            }
-            slot(kit.look(onLook))
-            if let onWarmup {
-                slot(kit.warmup(onWarmup))
-            }
-            if tools.hasPrompt {
-                slot(QuickButton(systemImage: "rectangle.dashed", isOn: false, caption: "字框",
-                                 label: "調整提詞框位置和大小", value: "", angle: 0, side: side,
-                                 dim: tools.canAdjust ? 1 : 0.3, action: tools.onAdjust)
-                    .disabled(!tools.canAdjust))
-            } else {
-                blank
-            }
-            if kit.showsGuide {
-                slot(kit.guide)
-            }
-            if kit.showsStabilization {
-                slot(kit.stabilization)
-            }
-        }
-        .padding(.vertical, 3)
-        .padding(.horizontal, 6)
-        .background(.black.opacity(tools.isBusy ? 0.18 : 0.35),
-                    in: RoundedRectangle(cornerRadius: side / 2 + 3, style: .continuous))
-        .padding(.horizontal, 10)
-    }
-
-    private var blank: some View {
-        Color.clear
-            .frame(width: side, height: side + QuickToggles.captionHeight)
-            .frame(maxWidth: .infinity)
-            .accessibilityHidden(true)
-    }
-
-    private func slot<Content: View>(_ content: Content) -> some View {
-        content.frame(maxWidth: .infinity)
-    }
-}
-
-/// 跟讀、優化、構圖、防抖四顆的做法。直的那條和排法 B 的那一排共用，邏輯只寫一次。
+/// 跟讀、優化、構圖、防抖四顆的做法。橫放那條和直放右邊那排共用，邏輯只寫一次。
 private struct ToggleKit {
     let settings: SettingsStore
     let camera: CameraService
     let isBusy: Bool
     let angle: Double
     let side: CGFloat
-    /// 圓鈕底下寫不寫短字。直放新版面的那一排不寫，旁白照樣念。
+    /// 圓鈕底下寫不寫短字。直放不寫，旁白照樣念。
     var captions: Bool = true
-    /// 關著時的圓鈕底色（直放新版面跟旁邊膠囊同底）。
+    /// 關著時的圓鈕底色。
     var offFill: Color = .clear
 
     var showsGuide: Bool {
@@ -196,22 +110,20 @@ private struct ToggleKit {
         settings.showAllQuickToggles && camera.availableStabilizations.count > 1
     }
 
-    /// 跟讀的四種樣子（研究 21 改善 6）。captionWidth 給排法 B：一格比圓鈕寬，「跟讀・沒權限」才放得下。
-    func voice(_ state: VoiceState, captionWidth: CGFloat? = nil, action: @escaping () -> Void) -> some View {
-        QuickButton(systemImage: state.symbol, isOn: state == .on, caption: Self.voiceCaption(state, wide: captionWidth != nil),
+    /// 跟讀的四種樣子（研究 21 改善 6）。
+    func voice(_ state: VoiceState, action: @escaping () -> Void) -> some View {
+        QuickButton(systemImage: state.symbol, isOn: state == .on, caption: Self.voiceCaption(state),
                     label: state.accessibilityLabel, value: "",
                     angle: angle, side: side, dim: isBusy && state != .lost ? 0.6 : 1,
                     tone: state == .lost ? .lost : (state == .noPermission ? .noPermission : .plain),
-                    captionWidth: captionWidth, showsCaption: captions, offFill: offFill, action: action)
+                    showsCaption: captions, offFill: offFill, action: action)
     }
 
-    /// 排法 B 的字：在跟、關著「跟讀」，跟丟「點我重跟」，沒權限「跟讀・沒權限」（30-prototype-spec A4）。
-    /// 側邊那條（橫放）一格只有圓鈕寬，沒權限只寫「沒權限」。
-    private static func voiceCaption(_ state: VoiceState, wide: Bool) -> String {
+    private static func voiceCaption(_ state: VoiceState) -> String {
         switch state {
         case .off, .on: return "跟讀"
         case .lost: return "點我重跟"
-        case .noPermission: return wide ? "跟讀・沒權限" : "沒權限"
+        case .noPermission: return "沒權限"
         }
     }
 
@@ -220,12 +132,6 @@ private struct ToggleKit {
                     label: "一鍵優化", value: settings.lookEnabled ? "開" : "關",
                     angle: angle, side: side, dim: isBusy ? 0.25 : 1,
                     showsCaption: captions, offFill: offFill, action: action)
-            .disabled(isBusy)
-    }
-
-    /// 錄前暖身：按了才開始，錄影、倒數中停用。只寫字，不用圖示（肺的圖看不懂是什麼）。
-    func warmup(_ action: @escaping () -> Void) -> some View {
-        WarmupButton(side: side, inRow: captions, fill: offFill, dim: isBusy ? 0.25 : 1, action: action)
             .disabled(isBusy)
     }
 
@@ -272,37 +178,6 @@ private enum QuickTone {
     case noPermission
 }
 
-/// 「暖身」：一顆只有字的膠囊，高度跟旁邊的圓鈕一樣。只在直放出現，不用轉。
-private struct WarmupButton: View {
-    let side: CGFloat
-    /// 排法 B 的那一排：旁邊的鈕底下都有短字，這顆佔一樣高，膠囊對齊圓鈕。
-    let inRow: Bool
-    let fill: Color
-    let dim: Double
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text("暖身")
-                .font(.subheadline.weight(.semibold))
-                // 跟旁邊的圖示一樣設上限，字級放到很大時不會擠掉旁邊的膠囊。
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, inRow ? 8 : 12)
-                .frame(height: inRow ? 32 : side)
-                .background(inRow ? Color.white.opacity(0.16) : fill, in: Capsule())
-                .frame(height: side)
-                .padding(.bottom, inRow ? QuickToggles.captionHeight : 0)
-                .opacity(dim)
-                .contentShape(Rectangle().inset(by: min(0, (side - 44) / 2)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("暖身")
-    }
-}
-
 private struct QuickButton: View {
     let systemImage: String
     let isOn: Bool
@@ -317,9 +192,7 @@ private struct QuickButton: View {
     /// 不要改成整條一起 .opacity：iOS 26 實測那樣錄影中連還能按的語音跟隨都收不到點擊。
     var dim: Double = 1
     var tone: QuickTone = .plain
-    /// 短字那一行要比圓鈕寬時給（排法 B 一格有 70 多寬）。
-    var captionWidth: CGFloat?
-    /// 直放新版面的那一排只放圓鈕，不寫短字。
+    /// 直放只放圓鈕，不寫短字。
     var showsCaption: Bool = true
     /// 關著時的圓鈕底色。
     var offFill: Color = .clear
@@ -328,12 +201,7 @@ private struct QuickButton: View {
     /// 直放時的大小：圓鈕在上、短字在下；不寫短字就只有圓鈕。
     private var uprightSize: CGSize {
         guard showsCaption else { return CGSize(width: side, height: side) }
-        return CGSize(width: max(side, captionWidth ?? side), height: side + QuickToggles.captionHeight)
-    }
-
-    /// 圓鈕小於 44 時，點擊範圍往外擴到 44。
-    private var touchInset: CGFloat {
-        min(0, (side - 44) / 2)
+        return CGSize(width: side, height: side + QuickToggles.captionHeight)
     }
 
     private var iconFill: Color {
@@ -364,7 +232,7 @@ private struct QuickButton: View {
                        height: sideways ? uprightSize.width : uprightSize.height)
                 .animation(.easeInOut(duration: 0.25), value: angle)
                 .opacity(dim)
-                .contentShape(Rectangle().inset(by: touchInset))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -425,19 +293,15 @@ private struct QuickButton: View {
     }
 }
 
-/// 提詞旁邊的跳轉鍵：往上、往下各一顆。
+/// 橫放時提詞旁邊的跳轉鍵：往上、往下各一顆。
 struct JumpKeys: View {
     let angle: Double
     let side: CGFloat
-    /// 底下有自己的小窗時左右排，往下的那顆才不會疊到小窗。
-    var sideBySide = false
     let onJump: (_ forward: Bool) -> Void
 
     var body: some View {
-        // 橫放時使用者看到的「上」是手機的右邊（90）或左邊（-90），兩顆改成左右排，看起來還是上下。
-        let isColumn: Bool = angle == 0 && !sideBySide
-        let stack: AnyLayout = isColumn ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        stack {
+        // 橫放時使用者看到的「上」是手機的右邊（90）或左邊（-90），左右排看起來才是上下。
+        HStack(spacing: 6) {
             if angle > 0 {
                 key(forward: true)
                 key(forward: false)

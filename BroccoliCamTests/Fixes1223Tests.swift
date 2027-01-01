@@ -1,7 +1,7 @@
 import XCTest
 @testable import BroccoliCam
 
-/// 12-23 這一批：字幕檔的字和時間、補錄復原、字級條的位置、素材頁打開專案、支援對話的草稿。
+/// 12-23 這一批：字幕檔的字和時間、補錄復原、提詞下面那排鍵的位置、素材頁打開專案、支援對話的草稿。
 final class Fixes1223Tests: XCTestCase {
     private let accuracy = 1e-6
 
@@ -104,38 +104,19 @@ final class Fixes1223Tests: XCTestCase {
         XCTAssertTrue(made.patches.isEmpty)
     }
 
-    // MARK: - 字級條
+    // MARK: - 提詞下面那排鍵
 
-    private let preview = CGSize(width: 380, height: 640)
-
-    private func rows(_ prompt: CGRect, reserved: CGFloat = 0) -> (rows: PromptFrame.ExtraRows, toolbar: CGRect) {
-        let toolbar = PromptFrame.toolbarFrame(below: prompt, in: preview, reserved: reserved)
-        return (PromptFrame.extraRows(toolbar: toolbar, prompt: prompt, moreHeight: 70, in: preview,
-                                      reserved: reserved), toolbar)
-    }
-
-    func testFontRowSitsUnderToolbarNormally() {
-        let made = rows(PromptFrame.standard(in: preview))
-        XCTAssertEqual(made.rows.more, made.toolbar.maxY + 6 + 35, accuracy: accuracy)
-        XCTAssertEqual(made.rows.font, made.toolbar.maxY + 6 + 70 + 6 + 27, accuracy: accuracy)
-    }
-
-    /// 不管框拉到哪、控制列蓋掉多少，兩列都要在看得到的範圍裡，也不蓋住工具列。
-    func testFontRowNeverHidden() {
+    /// 不管框拉到哪、控制列蓋掉多少，那排鍵都要在看得到的範圍裡。
+    func testPromptKeysNeverHidden() {
+        let preview = CGSize(width: 380, height: 640)
         for reserved: CGFloat in [0, 170] {
             for top in stride(from: CGFloat(8), through: 420, by: 20) {
                 for height in stride(from: CGFloat(80), through: 490, by: 40) {
                     let prompt = PromptFrame.constrain(CGRect(x: 30, y: top, width: 320, height: height),
                                                        in: preview, listener: false)
-                    let made = rows(prompt, reserved: reserved)
-                    XCTAssertLessThanOrEqual(made.toolbar.maxY, preview.height - reserved, "工具列被蓋住：\(prompt)")
-                    XCTAssertGreaterThanOrEqual(made.toolbar.minY, 0, "\(prompt)")
-                    for (center, half) in [(made.rows.more, CGFloat(35)), (made.rows.font, CGFloat(27))] {
-                        XCTAssertGreaterThanOrEqual(center - half, 0, "\(prompt)")
-                        XCTAssertLessThanOrEqual(center + half, preview.height - reserved, "\(prompt)")
-                        XCTAssertTrue(center + half <= made.toolbar.minY || center - half >= made.toolbar.maxY,
-                                      "蓋到工具列：\(prompt)")
-                    }
+                    let bar = PromptFrame.toolbarFrame(below: prompt, in: preview, reserved: reserved)
+                    XCTAssertLessThanOrEqual(bar.maxY, preview.height - reserved, "那排鍵被蓋住：\(prompt)")
+                    XCTAssertGreaterThanOrEqual(bar.minY, 0, "\(prompt)")
                 }
             }
         }

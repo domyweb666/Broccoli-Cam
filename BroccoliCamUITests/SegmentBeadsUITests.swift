@@ -1,6 +1,6 @@
 import XCTest
 
-/// 分段列上面的進度珠：一般字級、A 版版面、大字各截一張，看版面有沒有破。
+/// 分段列上面的進度珠：一般字級、大字各截一張，看版面有沒有破。
 /// 示範稿沒有分段線，用 -debugDemoSegments 把空行換成分段線、打開分段錄影（一共 6 段）。
 /// 模擬器沒有相機、錄不了，「已留用」的綠珠子靠 StopMarkTests。珠子對旁白隱藏，這裡也找不到，只能看截圖。
 /// 截圖檔名 screen- 開頭。
@@ -48,15 +48,11 @@ final class SegmentBeadsUITests: XCTestCase {
     }
 
     func testBeads() throws {
-        check(launch(["-cameraLayout", "separated"]), "screen-40-beads")
-    }
-
-    func testBeadsOverlay() throws {
-        check(launch(["-cameraLayout", "overlay"]), "screen-41-beads-overlay")
+        check(launch(["-debugFakePreview", "YES"]), "screen-40-beads")
     }
 
     func testBeadsLargeText() throws {
-        check(launch(["-cameraLayout", "separated",
+        check(launch(["-debugFakePreview", "YES",
                       "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]),
               "screen-42-beads-large")
     }

@@ -10,6 +10,8 @@ struct TeleprompterView: View {
     let backgroundOpacity: Double
     /// 點了某一行，給那一行開頭的 UTF-16 位置。
     var onTapOffset: ((Int) -> Void)? = nil
+    /// 點了一下就先叫這個；回 true 表示這一下用掉了，不跳行。
+    var onTap: (() -> Bool)? = nil
     /// 倒數中：起點行加一圈奶油白細框，看得出開錄會從哪一行開始（研究 21 改善 7 倒數 A 版）。
     var marksStart = false
     /// 錄影中：框下緣漸淡那一帶不收「從這一行開始」的點擊，伸手按工具列偏上一點不會跳行（研究 21 改善 7）。
@@ -94,7 +96,9 @@ struct TeleprompterView: View {
                 let moved = drag?.origin == value.startLocation && drag?.startOffset != nil
                 drag = nil
                 let distance = hypot(value.translation.width, value.translation.height)
-                guard !moved, distance < Self.dragThreshold, let onTapOffset else { return }
+                guard !moved, distance < Self.dragThreshold else { return }
+                if onTap?() == true { return }
+                guard let onTapOffset else { return }
                 if ignoresFadeTaps, model.viewportHeight > 0,
                    value.location.y > model.viewportHeight * Self.fadeStart { return }
                 if let utf16Offset = model.lineStart(atViewY: value.location.y, in: text) {
@@ -133,6 +137,8 @@ struct PromptPointView: View {
     let backgroundOpacity: Double
     /// 可以捲的時候，點了某一行。
     var onTapOffset: ((Int) -> Void)? = nil
+    /// 點了一下就先叫這個，跟 TeleprompterView 一樣。
+    var onTap: (() -> Bool)? = nil
     /// 是不是放不下、要捲。
     var onScrolls: (Bool) -> Void = { _ in }
 
@@ -151,7 +157,7 @@ struct PromptPointView: View {
         return ZStack {
             if scrolls {
                 TeleprompterView(model: model, text: text, fontSize: fontSize,
-                                 backgroundOpacity: backgroundOpacity, onTapOffset: onTapOffset)
+                                 backgroundOpacity: backgroundOpacity, onTapOffset: onTapOffset, onTap: onTap)
             } else {
                 still(fitted, width: box.width, size: size)
             }
@@ -167,7 +173,8 @@ struct PromptPointView: View {
             .frame(width: width, height: size.height)
             .frame(width: size.width, height: size.height)
             .background(Color.black.opacity(backgroundOpacity))
-            .allowsHitTesting(false)
+            .contentShape(Rectangle())
+            .onTapGesture { _ = onTap?() }
             .accessibilityElement()
             .accessibilityLabel(text)
             .accessibilityAddTraits(.isStaticText)

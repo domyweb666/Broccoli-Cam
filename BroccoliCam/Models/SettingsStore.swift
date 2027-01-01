@@ -183,40 +183,6 @@ enum JumpMode: String, CaseIterable, Identifiable {
     var label: String { self == .paragraph ? "逐段" : "逐行" }
 }
 
-/// 主畫面的工具擺哪裡。兩種都做，多米在真機上切著比；兩種共用同一套狀態和動作，只換擺放。
-enum HomeLayout: String, CaseIterable, Identifiable {
-    /// 排法 A：回開頭、上下一行、試捲、跟讀、字大小、調整字框排成一條，掛在提詞框正下方
-    case underPrompt
-    /// 排法 B：提詞框上面只有把手，工具收成快門上方一排有字的小圓鈕
-    case bottom
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .underPrompt: return "工具在字下面"
-        case .bottom: return "工具在底部"
-        }
-    }
-}
-
-/// 直放時相機主畫面怎麼擺（12 月改版，兩版都做加開關，多米真機比；橫放不受影響）。
-enum CameraLayout: String, CaseIterable, Identifiable {
-    /// B：預覽貼頂，底下一排膠囊，再下面是實心黑底工具列，預覽上不疊控制（預設）
-    case separated
-    /// A：預覽貼頂，膠囊列和優化鈕疊在預覽下緣、底下墊一層漸層，工具列在預覽下方
-    case overlay
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .separated: return "畫面和按鈕分開"
-        case .overlay: return "按鈕疊在畫面下緣"
-        }
-    }
-}
-
 /// 分段錄完一段，按「看這段」時怎麼播（研究 21 改善 1 的 A／B，兩版都做加開關）。
 enum SegmentPlayback: String, CaseIterable, Identifiable {
     /// A：決定區上面一張小卡原地播（預設）
@@ -234,7 +200,7 @@ enum SegmentPlayback: String, CaseIterable, Identifiable {
     }
 }
 
-/// 主畫面模式膠囊怎麼寫狀態（研究 21 改善 10 的 A／B，兩版都做加開關，預設 A）。
+/// 橫放時模式膠囊怎麼寫狀態（研究 21 改善 10 的 A／B，兩版都做加開關，預設 A）。
 enum ModeChipStyle: String, CaseIterable, Identifiable {
     /// A：一顆膠囊寫兩三個狀態「全稿・有人聽 ⌄」，自己黑屏時加一個眼睛劃線
     case states
@@ -363,8 +329,6 @@ final class SettingsStore: ObservableObject {
     @Published var redFrameAlert: Bool { didSet { defaults.set(redFrameAlert, forKey: "redFrameAlert") } }
     /// 匯出的成品另外存一份到 iCloud 雲碟的「河馬相機」資料夾。預設關（MaterialsFolder.isOnByDefault）
     @Published var iCloudMaterials: Bool { didSet { defaults.set(iCloudMaterials, forKey: "iCloudMaterials") } }
-    /// 使用者已經知道可以橫著拍（橫過來過一次，或點過比例小標）。之前比例小標會多寫一句提示
-    @Published var landscapeHintDone: Bool { didSet { defaults.set(landscapeHintDone, forKey: "landscapeHintDone") } }
 
     /// 稿件編輯頁的字級倍率 0.8–1.8
     @Published var scriptTextScale: Double { didSet { defaults.set(scriptTextScale, forKey: "scriptTextScale") } }
@@ -395,12 +359,8 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    /// 主畫面排法，預設 A（工具在字下面）
-    @Published var homeLayout: HomeLayout { didSet { defaults.set(homeLayout.rawValue, forKey: "homeLayout") } }
-    /// 直放時的相機版面，預設 B（畫面和按鈕分開）。
-    @Published var cameraLayout: CameraLayout {
-        didSet { defaults.set(cameraLayout.rawValue, forKey: "cameraLayout") }
-    }
+    /// 直放時預覽鋪滿整個螢幕（左右各有一小條看不到，但錄得到）。關掉就看完整的 9:16。影片不受影響。
+    @Published var previewFills: Bool { didSet { defaults.set(previewFills, forKey: "previewFills") } }
     /// 分段「看這段」的樣子，預設 A（原地播）。
     @Published var segmentPlayback: SegmentPlayback {
         didSet { defaults.set(segmentPlayback.rawValue, forKey: "segmentPlayback") }
@@ -485,7 +445,6 @@ final class SettingsStore: ObservableObject {
         captionsFollowSpeech = (d.object(forKey: "captionsFollowSpeech") as? Bool) ?? true
         redFrameAlert = (d.object(forKey: "redFrameAlert") as? Bool) ?? true
         iCloudMaterials = MaterialsFolder.isOn(in: d)
-        landscapeHintDone = d.bool(forKey: "landscapeHintDone")
         scriptTextScale = (d.object(forKey: "scriptTextScale") as? Double) ?? 1.0
         segmentedRecording = (d.object(forKey: "segmentedRecording") as? Bool) ?? false
         jumpMode = JumpMode(rawValue: d.string(forKey: "jumpMode") ?? "") ?? .paragraph
@@ -496,8 +455,7 @@ final class SettingsStore: ObservableObject {
         showAllQuickToggles = (d.object(forKey: "showAllQuickToggles") as? Bool) ?? false
         remoteBindings = d.data(forKey: "remoteBindings")
             .flatMap { try? JSONDecoder().decode(RemoteBindings.self, from: $0) } ?? .standard
-        homeLayout = HomeLayout(rawValue: d.string(forKey: "homeLayout") ?? "") ?? .underPrompt
-        cameraLayout = CameraLayout(rawValue: d.string(forKey: "cameraLayout") ?? "") ?? .separated
+        previewFills = (d.object(forKey: "previewFills") as? Bool) ?? true
         segmentPlayback = SegmentPlayback(rawValue: d.string(forKey: "segmentPlayback") ?? "") ?? .inline
         modeChipStyle = ModeChipStyle(rawValue: d.string(forKey: "modeChipStyle") ?? "") ?? .states
         brandCorners = (d.object(forKey: "brandCorners") as? Bool) ?? false

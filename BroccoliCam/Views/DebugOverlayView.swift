@@ -84,3 +84,42 @@ final class CaptionProbeLog: ObservableObject {
         }
     }
 }
+
+#if targetEnvironment(simulator)
+/// 測試用（只在模擬器版）：模擬器沒有鏡頭、預覽是黑的。-debugFakePreview YES 就在預覽上畫一個假的人，
+/// 看字和鍵疊在畫面上清不清楚。跟相機畫面同一個 9:16 的框，鋪滿時一樣會被切掉左右。
+struct FakePreview: View {
+    static let isOn: Bool = UserDefaults.standard.bool(forKey: "debugFakePreview")
+
+    var body: some View {
+        GeometryReader { geo in
+            person(geo.size.width, geo.size.height)
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func person(_ w: CGFloat, _ h: CGFloat) -> some View {
+        ZStack {
+            Color(red: 0.67, green: 0.58, blue: 0.60)
+            RoundedRectangle(cornerRadius: w * 0.3, style: .continuous)
+                .fill(Color(red: 0.13, green: 0.17, blue: 0.25))
+                .frame(width: w * 0.96, height: h * 0.5)
+                .position(x: w / 2, y: h * 0.92)
+            Rectangle()
+                .fill(Color(red: 0.72, green: 0.50, blue: 0.38))
+                .frame(width: w * 0.28, height: h * 0.16)
+                .position(x: w / 2, y: h * 0.65)
+            Ellipse()
+                .fill(Color(red: 0.13, green: 0.11, blue: 0.11))
+                .frame(width: w * 0.53, height: h * 0.34)
+                .position(x: w / 2, y: h * 0.44)
+            Ellipse()
+                .fill(Color(red: 0.83, green: 0.62, blue: 0.49))
+                .frame(width: w * 0.45, height: h * 0.34)
+                .position(x: w / 2, y: h * 0.49)
+        }
+    }
+}
+#endif

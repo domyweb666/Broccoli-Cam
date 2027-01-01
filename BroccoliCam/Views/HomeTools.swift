@@ -1,7 +1,6 @@
 import SwiftUI
 
-// 第十三輪主畫面重排：排法 A（工具列掛在提詞框下）、排法 B（工具排在快門上方）、提詞框調整模式。
-// 兩種排法用同一份 PromptTools（能不能按、按了做什麼），只換擺放，邏輯不複製兩份。
+// 直放主畫面的工具：提詞框的位置、點提詞才出現的幾顆鍵、「更多」半頁、素材縮圖、提詞框調整模式。
 
 /// 提詞框在預覽區裡的位置。只管直放；橫放照舊是貼著鏡頭的一直欄（RecordingView 的 PromptBand）。
 enum PromptFrame {
@@ -71,10 +70,10 @@ enum PromptFrame {
         rect.midY > lineY(in: size)
     }
 
-    // MARK: - 排法 A 的工具列
+    // MARK: - 提詞下面那排鍵
 
     static let toolbarHeight: CGFloat = 54
-    /// 五顆鈕排得開的寬度（每顆中心距約 60 以上）。
+    /// 五顆鈕排得開的寬度。
     static let toolbarMinWidth: CGFloat = 300
 
     /// 工具列放在框正下方；下面放不下就放到框上面。上下都放不下就貼著看得到的最下面，蓋住一點框。
@@ -90,44 +89,6 @@ enum PromptFrame {
             top = above >= 4 ? above : min(top, visible - toolbarHeight)
         }
         return CGRect(x: midX - half, y: top, width: width, height: toolbarHeight)
-    }
-
-    // MARK: - 「更多」第二列和字級條
-
-    /// 工具列、第二列、字級條之間的空隙（30-prototype-spec 1.5：第二列在工具列下 6pt）。
-    static let rowGap: CGFloat = 6
-    /// 字級條連底色的高度。
-    static let fontRowHeight: CGFloat = 54
-
-    /// 第二列和字級條中心的高度。
-    struct ExtraRows: Equatable {
-        let more: CGFloat
-        let font: CGFloat
-    }
-
-    /// 平常排在工具列下面。提詞框拉得很低時下面放不下，字級條會跑出預覽、被錄影鍵那一排蓋住，改排到上面。
-    /// 兩列一起算，按「大小」的時候第二列才不會換位置。
-    /// reserved 是預覽下緣被控制列蓋住的高度。
-    static func extraRows(toolbar: CGRect, prompt: CGRect, moreHeight: CGFloat,
-                          in size: CGSize, reserved: CGFloat) -> ExtraRows {
-        let total: CGFloat = moreHeight + rowGap + fontRowHeight
-        let lowest: CGFloat = size.height - reserved - 4
-        // 從 top 往下排：第二列、字級條。
-        func downward(from top: CGFloat) -> ExtraRows {
-            ExtraRows(more: top + moreHeight / 2, font: top + moreHeight + rowGap + fontRowHeight / 2)
-        }
-        // 從 bottom 往上排：第二列靠近工具列，字級條在它上面。
-        func upward(from bottom: CGFloat) -> ExtraRows {
-            ExtraRows(more: bottom - moreHeight / 2, font: bottom - moreHeight - rowGap - fontRowHeight / 2)
-        }
-        let isAbove: Bool = toolbar.midY < prompt.minY
-        let below: CGFloat = toolbar.maxY + rowGap
-        if !isAbove, below + total <= lowest { return downward(from: below) }
-        // 字的上面有空位就放那裡，調大小時看得到字。
-        let bottom: CGFloat = min(toolbar.minY, prompt.minY) - rowGap
-        if bottom - total >= 4 { return upward(from: bottom) }
-        // 上下都沒空位：蓋在提詞框上，不蓋工具列（「更多」要按得到才收得起來）。
-        return isAbove ? downward(from: below) : upward(from: toolbar.minY - rowGap)
     }
 }
 
@@ -157,7 +118,7 @@ enum VoiceState: Equatable {
     }
 }
 
-/// 回開頭、上下一行、試捲、跟讀、調整字框：能不能按、按了做什麼。排法 A 的工具列和排法 B 的工具排共用。
+/// 回開頭、上下一行、試捲、跟讀、調整字框：能不能按、按了做什麼。提詞下面那排鍵和「更多」共用。
 struct PromptTools {
     /// 有字在捲（或放不下要捲的重點），可以一下回到開頭。
     var rewinds: Bool
@@ -182,171 +143,93 @@ struct PromptTools {
     let onAdjust: () -> Void
 }
 
-/// 排法 A 的圓鈕樣子，第一列和「更多」展開的第二列共用。
-enum ToolCircle {
-    static let side: CGFloat = 44
-    /// 一般的深灰圓。
-    static let fill = Color.white.opacity(0.14)
-    /// 「更多」展開時的底。
-    static let openFill = Color.white.opacity(0.24)
-    /// 停用時的底和圖示（30-prototype-spec A4：白 6% 底、白 30% 圖示）。
-    static let disabledFill = Color.white.opacity(0.06)
-    static let disabledInk = Color.white.opacity(0.3)
-    /// 沒權限的灰底 #3A3A3C。
-    static let noPermissionFill = Color(red: 58 / 255, green: 58 / 255, blue: 60 / 255)
-}
-
-/// 排法 A：掛在提詞框正下方的一條工具列（研究 21 改善 7、40-decisions #9 #15）。
-/// 五顆：往上、往下、試捲、跟讀、更多（三點）。回開頭、大小、字框收進「更多」展開的第二列。
-/// 用不到的鍵換成一樣大的空位，旁邊的鍵不移位（要保留的優點 9）。
-struct PromptToolbar: View {
-    /// 播放中才寫「暫停」。捲動位置不發布，這裡只在播放、停下來時重畫。
-    @ObservedObject var prompter: TeleprompterModel
-    let tools: PromptTools
-    /// 第二列展開了。
-    let showsMore: Bool
-    let onMore: () -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            slot(tools.jumps) { circle("chevron.up", label: "往上跳") { tools.onJump(false) } }
-            slot(tools.jumps) { circle("chevron.down", label: "往下跳") { tools.onJump(true) } }
-            slot(tools.scrolls) { playButton }
-            slot(tools.showsVoice) { voiceButton }
-            slot(true) { moreButton }
-        }
-        .padding(5)
-        .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-    }
-
-    /// 每顆平分寬度；用不到的留一樣大的空位。
-    @ViewBuilder
-    private func slot<Content: View>(_ shown: Bool, @ViewBuilder _ content: () -> Content) -> some View {
-        if shown {
-            content().frame(maxWidth: .infinity)
-        } else {
-            Color.clear
-                .frame(width: ToolCircle.side, height: ToolCircle.side)
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private func circle(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: ToolCircle.side, height: ToolCircle.side)
-                .background(ToolCircle.fill, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    /// 試捲：語音跟讀壞掉時的備用自動捲動。退一階，跟其他鍵一樣是深灰圓（研究 21 改善 7）。
-    /// 錄影中這顆是暫停。
-    private var playButton: some View {
-        let playing: Bool = prompter.isPlaying
-        return Button(action: tools.onPlay) {
-            Image(systemName: playing ? "pause.fill" : "play.fill")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: ToolCircle.side, height: ToolCircle.side)
-                .background(ToolCircle.fill, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(playing ? "暫停" : "試捲")
-    }
-
-    /// 跟讀。跟丟時鈕上方多一顆不收點擊的短字「跟丟了」（40-decisions #9）。
-    private var voiceButton: some View {
-        VoiceCircle(state: tools.voice, action: tools.onVoice)
-            .overlay(alignment: .top) {
-                if tools.voice == .lost {
-                    LostPill()
-                        .fixedSize()
-                        // 工具列內距 5，再空 4：小膠囊底邊離工具列上緣 4pt（30-prototype-spec A4 第 4 項）。
-                        .offset(y: -(LostPill.height + 9))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeInOut(duration: 0.2), value: tools.voice)
-    }
-
-    /// 更多：三點（40-decisions #15，同一列已經有往下的箭頭）。錄影、倒數中原地停用。
-    private var moreButton: some View {
-        let enabled: Bool = !tools.isBusy
-        return Button(action: onMore) {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(enabled ? Color.white : ToolCircle.disabledInk)
-                .frame(width: ToolCircle.side, height: ToolCircle.side)
-                .background(enabled ? (showsMore ? ToolCircle.openFill : ToolCircle.fill) : ToolCircle.disabledFill,
-                            in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(enabled ? "更多工具" : "更多工具，錄影中不能用")
-        .accessibilityValue(showsMore ? "已展開" : "已收起")
-    }
-}
-
-/// 跟讀的圓鈕：關著、在跟、跟丟、沒權限四種樣子。
-struct VoiceCircle: View {
+/// 跟讀鍵：關著、在跟、跟丟、沒權限四種樣子。
+struct VoiceKey: View {
     let state: VoiceState
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: state.symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(ink)
-                .frame(width: ToolCircle.side, height: ToolCircle.side)
-                .background(fill, in: Circle())
-                .overlay {
-                    if state == .lost {
-                        Circle().strokeBorder(Theme.accent, lineWidth: 2)
-                    }
+        IconKey(icon: .symbol(state.symbol), label: state.accessibilityLabel, name: "跟讀",
+                isOn: state == .on, tint: tint, action: action)
+            .overlay {
+                if state == .lost {
+                    Circle()
+                        .strokeBorder(Theme.accent, lineWidth: 2)
+                        .allowsHitTesting(false)
                 }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(state.accessibilityLabel)
+            }
     }
 
-    private var fill: Color {
+    private var tint: Color {
         switch state {
-        case .off: return ToolCircle.fill
-        case .on: return Theme.accent
-        case .lost: return Color.black.opacity(0.4)
-        case .noPermission: return ToolCircle.noPermissionFill
-        }
-    }
-
-    private var ink: Color {
-        switch state {
-        case .off: return .white
-        case .on: return .black
+        case .off, .on: return .white
         case .lost: return Theme.accent
         case .noPermission: return .white.opacity(0.6)
         }
     }
 }
 
-/// 排法 A 跟丟時鈕上方的短字。不是按鈕，說明放在鈕的旁白裡。
-struct LostPill: View {
+/// 提詞框下面那排鍵。平常收著，點了提詞才出來；字自己在捲、還沒錄影的時候也留著，才停得下來。
+/// 錄影中跟讀跟丟了，那一顆會自己出來，點了重跟。
+struct PromptKeys: View {
+    /// 播放中才寫「暫停」。捲動位置不發布，這裡只在播放、停下來時重畫。
+    @ObservedObject var prompter: TeleprompterModel
+    let tools: PromptTools
+    /// 剛點過提詞，或開著旁白。
+    let isRevealed: Bool
+
+    private var isLost: Bool {
+        tools.showsVoice && tools.voice == .lost
+    }
+
+    private var isOpen: Bool {
+        isRevealed || (!tools.isBusy && prompter.isPlaying)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if isOpen {
+                // 錄影中不能回開頭：按到整篇跳回去，這條多半要重錄（研究 21 改善 7）。
+                if tools.rewinds && !tools.isBusy {
+                    IconKey(icon: "arrow.up.to.line", label: "回開頭", action: tools.onRewind)
+                }
+                if tools.jumps {
+                    IconKey(icon: "chevron.up", label: "往上跳") { tools.onJump(false) }
+                    IconKey(icon: "chevron.down", label: "往下跳") { tools.onJump(true) }
+                }
+                if tools.scrolls {
+                    IconKey(icon: prompter.isPlaying ? "pause.fill" : "play.fill",
+                            label: prompter.isPlaying ? "暫停" : "試捲", action: tools.onPlay)
+                }
+            }
+            // 沒在錄的時候，跟讀在右邊那排。
+            if tools.showsVoice, tools.isBusy, isOpen || isLost {
+                VoiceKey(state: tools.voice, action: tools.onVoice)
+                    .overlay(alignment: .top) {
+                        if isLost {
+                            LostPill()
+                                .fixedSize()
+                                .offset(y: -(LostPill.height + 4))
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            }
+        }
+        .transition(.opacity)
+        .animation(.easeInOut(duration: 0.2), value: isOpen)
+        .animation(.easeInOut(duration: 0.2), value: tools.voice)
+    }
+}
+
+/// 跟丟時跟讀鍵上方的短字。不是按鈕，說明放在鍵的旁白裡。
+private struct LostPill: View {
     static let height: CGFloat = 24
 
     var body: some View {
         Text("跟丟了")
             .font(.caption.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .foregroundStyle(Theme.accent)
             .lineLimit(1)
             .padding(.horizontal, 8)
@@ -356,77 +239,167 @@ struct LostPill: View {
     }
 }
 
-/// 排法 A 按「更多」展開的第二列：回開頭、大小、字框，每顆下面配字（40-decisions #9）。
-/// 錄影、倒數中整列收起；回開頭、大小、字框在這時候本來就不能用。
-struct PromptMoreRow: View {
+/// 「更多」半頁：主畫面沒放的工具。按了要做事的先把半頁收起來，調字的大小不收。
+struct MoreTools: View {
+    @ObservedObject var prompter: TeleprompterModel
     let tools: PromptTools
-    /// 字級條開著，「大小」亮起來。
-    let showsFontRow: Bool
-    let onFontSize: () -> Void
-
-    /// 圓鈕 44＋空 2＋字 16，上下內距各 4。
-    static let height: CGFloat = 70
-    static let width: CGFloat = 207
+    @Binding var fontSize: Double
+    /// 錄前暖身（設定開著才給）。
+    let onWarmup: (() -> Void)?
+    /// 橫著拍的說明。
+    let onSideways: () -> Void
+    let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            cell(caption: "回開頭", shown: tools.rewinds, enabled: !tools.isBusy, label: "回開頭",
-                 action: tools.onRewind) { on in
-                Image(systemName: "arrow.up.to.line")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(on ? Color.white : ToolCircle.disabledInk)
-            }
-            cell(caption: "大小", shown: tools.hasPrompt, enabled: !tools.isBusy, isOn: showsFontRow,
-                 label: "字的大小", action: onFontSize) { on in
-                HStack(alignment: .lastTextBaseline, spacing: 0) {
-                    Text("大").font(.system(size: 15, weight: .bold))
-                    Text("小").font(.system(size: 10, weight: .bold))
+        VStack(spacing: 12) {
+            if tools.hasPrompt {
+                TileRow {
+                    if tools.scrolls {
+                        key(prompter.isPlaying ? "暫停" : "試捲", prompter.isPlaying ? "pause.fill" : "play.fill",
+                            action: tools.onPlay)
+                    }
+                    if tools.rewinds {
+                        key("回開頭", "arrow.up.to.line", action: tools.onRewind)
+                    }
+                    key("字框", "rectangle.dashed", action: tools.onAdjust)
+                        .accessibilityLabel("調整提詞框位置和大小")
+                        .disabled(!tools.canAdjust)
                 }
-                .foregroundStyle(showsFontRow ? Color.black : (on ? Color.white : ToolCircle.disabledInk))
+                FontSizeRow(fontSize: $fontSize)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 60)
+                    .background(CutLook.sheetKey, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
-            cell(caption: "字框", shown: tools.hasPrompt, enabled: tools.canAdjust,
-                 label: "調整提詞框位置和大小", action: tools.onAdjust) { on in
-                Image(systemName: "rectangle.dashed")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(on ? Color.white : ToolCircle.disabledInk)
+            TileRow {
+                if let onWarmup {
+                    key("暖身", "mouth", action: onWarmup)
+                }
+                key("橫著拍", "rectangle", action: onSideways)
             }
         }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 4)
-        .frame(width: Self.width, height: Self.height)
-        .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(.bottom, 12)
+    }
+
+    private func key(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        TileKey(title, icon: .symbol(symbol)) {
+            close()
+            action()
+        }
+    }
+}
+
+/// 左下角的素材鍵：最近一支的縮圖。有東西還沒處理完，就加黃框和數字。
+struct MaterialsThumbKey: View {
+    /// 還沒存的影片裡最新的一支；沒有就拿最近的字幕專案。
+    let newest: URL?
+    /// 素材頁、完成頁關掉就換一個，縮圖重抓一次。
+    let refresh: Int
+    let count: Int
+    let label: String
+    let action: () -> Void
+
+    @State private var image: UIImage?
+
+    private struct Source: Hashable {
+        let url: URL?
+        let refresh: Int
+    }
+
+    private static let side: CGFloat = 48
+
+    var body: some View {
+        HoldNameButton(name: "素材", label: label, action: action) {
+            picture
+                .frame(width: Self.side, height: Self.side)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(count > 0 ? CutLook.warn : Color.white, lineWidth: 2)
+                        .padding(-2)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        badge
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .task(id: Source(url: newest, refresh: refresh)) {
+            image = await load()
+        }
     }
 
     @ViewBuilder
-    private func cell<Icon: View>(caption: String, shown: Bool, enabled: Bool, isOn: Bool = false, label: String,
-                                  action: @escaping () -> Void,
-                                  @ViewBuilder icon: (_ enabled: Bool) -> Icon) -> some View {
-        if shown {
-            Button(action: action) {
-                VStack(spacing: 2) {
-                    icon(enabled)
-                        .frame(width: ToolCircle.side, height: ToolCircle.side)
-                        .background(isOn ? Theme.accent : (enabled ? ToolCircle.fill : ToolCircle.disabledFill),
-                                    in: Circle())
-                    Text(caption)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(enabled ? Color.white : ToolCircle.disabledInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(height: 16)
-                        .accessibilityHidden(true)
-                }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!enabled)
-            .accessibilityLabel(label)
+    private var picture: some View {
+        if let image {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
         } else {
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
+            Image(systemName: "square.stack.3d.up")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CutLook.glass)
+        }
+    }
+
+    private var badge: some View {
+        Text("\(count)")
+            .font(.system(size: 13, weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(CutLook.warnInk)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 22, minHeight: 22)
+            .background(CutLook.warn, in: Capsule())
+            .offset(x: 7, y: -7)
+            .accessibilityHidden(true)
+    }
+
+    private func load() async -> UIImage? {
+        if let newest, let made = await MaterialsLibrary.makeThumbnail(newest, at: 0.5) { return made }
+        guard let entry = try? await CaptionStore.shared.list().first(where: { !$0.isMissingVideo }),
+              let clip = entry.project?.clips.first else { return nil }
+        let url: URL = CaptionStore.shared.url(clip.file, in: entry.id)
+        return await MaterialsLibrary.makeThumbnail(url, at: (clip.start ?? 0) + 0.5)
+    }
+}
+
+/// 下面那排只有圖示的鍵。
+struct HomeKey<Glyph: View>: View {
+    let name: String
+    let label: String
+    let action: () -> Void
+    @ViewBuilder let glyph: () -> Glyph
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        HoldNameButton(name: name, label: label, action: action) {
+            glyph()
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+                .opacity(isEnabled ? 1 : 0.35)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+/// 拍攝模式的圖示：直的畫面，上面是字、下面是人。
+struct ModeGlyph: View {
+    var body: some View {
+        VStack(spacing: 2.5) {
+            Capsule().frame(width: 10, height: 2)
+            Capsule().frame(width: 10, height: 2)
+            Image(systemName: "person.fill")
+                .font(.system(size: 8.5, weight: .bold))
+                .padding(.top, 1)
+        }
+        .frame(width: 20, height: 26)
+        .overlay {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(lineWidth: 2.2)
         }
     }
 }
@@ -588,7 +561,8 @@ struct PromptFrameEditor: View {
     /// 框外變暗，也擋住點到預覽上的其他東西。
     private var shade: some View {
         Path { path in
-            path.addRect(CGRect(origin: .zero, size: size))
+            // 上下多蓋一截，安全區外面也要暗。
+            path.addRect(CGRect(origin: .zero, size: size).insetBy(dx: 0, dy: -100))
             path.addRoundedRect(in: rect, cornerSize: CGSize(width: 16, height: 16))
         }
         .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))

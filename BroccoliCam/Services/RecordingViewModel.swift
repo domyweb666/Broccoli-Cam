@@ -118,7 +118,7 @@ final class RecordingViewModel: ObservableObject {
     @Published var undo: UndoNote?
     /// 「上次沒存」提示條按了關掉。這次開 App 就不再出現，下次開 App 還有沒存的會再出現。
     @Published var unsavedNoticeClosed = false
-    /// 上次編輯到一半、App 就被關掉的那支（檔名）。主畫面出「接著編輯」，打開、關掉提示就清掉。
+    /// 上次編輯到一半、App 就被關掉的那支（檔名）。素材縮圖有數字、素材頁出「接著編輯」，打開、關掉提示就清掉。
     @Published private(set) var resumeFile: String?
     /// 最近丟掉：丟掉的影片、作廢或被擠掉的段落。檔案留 TakeStore.keepDays 天，新的排前面。
     @Published private(set) var trash: [TrashedItem] = []
@@ -487,23 +487,17 @@ final class RecordingViewModel: ObservableObject {
         return videos.filter { $0.file != shown }
     }
 
-    /// 主畫面的提示條現在能不能出：待機、手上沒有等著決定的東西。
+    /// 上次沒存的提醒現在能不能出：待機、手上沒有等著決定的東西。
     private var canShowNotice: Bool {
         loaded && phase == .idle && !isMerging && pending == nil && review == nil
     }
 
-    /// 主畫面「上次編輯到一半・0:42」那一行。
+    /// 素材頁最上面「上次編輯到一半・0:42」那一行。
     var resumeNotice: String? {
         guard canShowNotice, let file = resumeFile, unsavedVideos.contains(where: { $0.file == file }) else { return nil }
         var text = "上次編輯到一半"
         if let seconds = lengths[file] { text += "・" + ScriptSegments.formatDuration(seconds) }
         return text
-    }
-
-    /// 「接著編輯」：回到那支的完成頁。剪法、字幕、補錄都存在專案裡，完成頁會自己找回來。
-    func resumeEditing() {
-        guard let file = resumeFile else { return }
-        openUnsaved(file)
     }
 
     /// 不想現在編輯。影片還在，設定裡的「上次沒存的影片」找得到；這次開 App 不再提醒。
@@ -513,7 +507,7 @@ final class RecordingViewModel: ObservableObject {
         persist()
     }
 
-    /// 主畫面「上次沒存 1 支・0:42」那一行。待機才出現，按了錄影就收起。
+    /// 素材頁最上面「上次沒存 1 支・0:42」那一行。
     var unsavedNotice: String? {
         guard !unsavedNoticeClosed, canShowNotice else { return nil }
         let list: [SavedVideo] = unsavedVideos.filter { $0.isInPhotos != true }
@@ -524,6 +518,16 @@ final class RecordingViewModel: ObservableObject {
             text += "・" + ScriptSegments.formatDuration(known.reduce(0, +))
         }
         return text
+    }
+
+    /// 素材縮圖上的黃色數字：編輯到一半的和還沒存的一共幾支。按了關掉就不數。
+    var waitingCount: Int {
+        var files: Set<String> = []
+        if resumeNotice != nil, let resumeFile { files.insert(resumeFile) }
+        if unsavedNotice != nil {
+            files.formUnion(unsavedVideos.filter { $0.isInPhotos != true }.map(\.file))
+        }
+        return files.count
     }
 
     /// 現在錄著（還沒接起來）的段數。清單裡講「接著錄」會換掉什麼用。
@@ -1564,6 +1568,12 @@ final class RecordingViewModel: ObservableObject {
     // MARK: - 錄影
 
     private func beginRecording() {
+        #if targetEnvironment(simulator)
+        if Self.fakesRolling {
+            beginFakeRolling()
+            return
+        }
+        #endif
         stopMark.clear()
         phase = .starting
         elapsed = 0
@@ -1592,6 +1602,12 @@ final class RecordingViewModel: ObservableObject {
 
     /// byUser：使用者自己按停的才打勾，進背景、來電不算。
     private func stopRecording(byUser: Bool) {
+        #if targetEnvironment(simulator)
+        if Self.fakesRolling {
+            endFakeRolling()
+            return
+        }
+        #endif
         stopMark.stopped(byUser: byUser)
         phase = .finishing
         prompter.pause()
@@ -1602,26 +1618,7 @@ final class RecordingViewModel: ObservableObject {
         // 等太久已經取消的那一個晚點才動起來，不算這一次的。
         guard let activeFile, camera?.recordingURL?.lastPathComponent == activeFile else { return }
         if recording {
-            phase = .recording
-            // 開防抖時影格晚到，影片第 0 秒比現在早，裁靜音的時間要對回去。
-            startDate = Date().addingTimeInterval(-(camera?.recordingLag ?? 0))
-            elapsed = 0
-            firstSound = nil
-            lastSound = nil
-            wasSpeaking = false
-            heldByPause = false
-            elapsedTimer?.invalidate()
-            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-                self?.recordingTick()
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            elapsedTimer = timer
-            if autoPrompt {
-                prompter.play()
-            }
-            if prompter.isPlaying {
-                startFollowingIfWanted()
-            }
+            recordingStarted(lag: camera?.recordingLag ?? 0)
         } else {
             elapsedTimer?.invalidate()
             elapsedTimer = nil
@@ -1632,6 +1629,30 @@ final class RecordingViewModel: ObservableObject {
             if phase == .recording {
                 phase = .finishing
             }
+        }
+    }
+
+    /// lag：影片第 0 秒比現在早幾秒。
+    private func recordingStarted(lag: Double) {
+        phase = .recording
+        // 開防抖時影格晚到，影片第 0 秒比現在早，裁靜音的時間要對回去。
+        startDate = Date().addingTimeInterval(-lag)
+        elapsed = 0
+        firstSound = nil
+        lastSound = nil
+        wasSpeaking = false
+        heldByPause = false
+        elapsedTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            self?.recordingTick()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        elapsedTimer = timer
+        if autoPrompt {
+            prompter.play()
+        }
+        if prompter.isPlaying {
+            startFollowingIfWanted()
         }
     }
 
@@ -2025,9 +2046,27 @@ final class RecordingViewModel: ObservableObject {
 }
 
 #if targetEnvironment(simulator)
-// MARK: - 模擬器的跟讀（測試用）
+// MARK: - 模擬器的錄影、跟讀（測試用）
 
 extension RecordingViewModel {
+    /// 測試用（只在模擬器版）：模擬器沒有相機錄不了。-debugFakeRolling YES 按了錄影就當成已經錄了 17 秒，
+    /// 看錄影中的畫面用；不寫檔，按停直接回到待機。
+    fileprivate static let fakesRolling: Bool = UserDefaults.standard.bool(forKey: "debugFakeRolling")
+
+    fileprivate func beginFakeRolling() {
+        stopMark.clear()
+        recordingStarted(lag: 17)
+    }
+
+    fileprivate func endFakeRolling() {
+        elapsedTimer?.invalidate()
+        elapsedTimer = nil
+        startDate = nil
+        stopFollowing()
+        prompter.pause()
+        phase = .idle
+    }
+
     /// 測試用（只在模擬器版）：模擬器沒有麥克風，跟讀聽不到聲音。UserDefaults 的 debugFakeFollow 寫稿子的
     /// 第幾個字（UTF-16），錄影時就不開真的辨識、假裝在跟讀：三秒內把唸過的字變色到那裡、停住，跟讀鈕是在跟的樣子。
     /// 給商店截圖擺「唸過的字變綠」用；沒設就照原本的流程。只看 App 開的時候的值。
