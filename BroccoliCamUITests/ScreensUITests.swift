@@ -96,7 +96,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(pause.waitForExistence(timeout: 3), "點了提詞沒有暫停")
         XCTAssertTrue(app.buttons["往下跳"].firstMatch.exists, "點了提詞沒有往下跳")
         shot(app, "screen-139-rolling-keys")
-        XCTAssertTrue(pause.waitForNonExistence(withTimeout: slow(10)), "提詞的鍵沒有自己收起來")
+        XCTAssertTrue(pause.waitForNonExistence(timeout: slow(10)), "提詞的鍵沒有自己收起來")
         XCTAssertTrue(stop.exists, "點提詞把錄影停掉了")
         stop.tap()
         XCTAssertTrue(record.waitForExistence(timeout: slow(10)), "停不下來")
@@ -112,7 +112,7 @@ final class ScreensUITests: XCTestCase {
         // 倒數中再按一次是取消，所以只在還沒開始時按。
         for _ in 0..<5 where record.exists {
             if record.isHittable { record.tap() }
-            _ = record.waitForNonExistence(withTimeout: slow(3))
+            _ = record.waitForNonExistence(timeout: slow(3))
         }
         XCTAssertFalse(record.exists, "沒有開始倒數")
         var stayed = false
