@@ -41,6 +41,7 @@ enum Warmup {
     static let twisterSeconds: Double = 10
     static let smileSeconds: Double = 3
 
+    // i18n-off: 開口唸的字，跟著口播語言走，不跟畫面語言
     /// 拉長音唸的三個母音，照這個順序。
     static let vowels: [String] = ["啊", "咿", "嗚"]
 
@@ -54,23 +55,24 @@ enum Warmup {
         "牛郎年年戀劉娘，劉娘連連念牛郎",
         "扁擔長，板凳寬，扁擔綁在板凳上"
     ]
+    // i18n-on
 
     /// 整套暖身。twister 是這次要唸的那句（預設隨機挑）。
     static func steps(twister: String = twisters.randomElement() ?? twisters[0]) -> [Step] {
         var breathing: [Beat] = []
         for _ in 0..<breaths {
-            breathing.append(Beat(text: "吸氣", hint: "用鼻子慢慢吸", seconds: inhale, grows: true))
-            breathing.append(Beat(text: "吐氣", hint: "嘴巴慢慢吐", seconds: exhale, grows: false))
+            breathing.append(Beat(text: L("吸氣"), hint: L("用鼻子慢慢吸"), seconds: inhale, grows: true))
+            breathing.append(Beat(text: L("吐氣"), hint: L("嘴巴慢慢吐"), seconds: exhale, grows: false))
         }
         return [
-            Step(kind: .breathe, title: "先呼吸兩次", beats: breathing),
-            Step(kind: .vowels, title: "拉長音，唸出聲",
-                 beats: vowels.map { Beat(text: $0, hint: "嘴巴張大，拉長一點", seconds: vowelSeconds) }),
-            Step(kind: .twister, title: "唸一句繞口令",
-                 beats: [Beat(text: twister, hint: "慢慢唸，咬字清楚就好", seconds: twisterSeconds)],
+            Step(kind: .breathe, title: L("先呼吸兩次"), beats: breathing),
+            Step(kind: .vowels, title: L("拉長音，唸出聲"),
+                 beats: vowels.map { Beat(text: $0, hint: L("嘴巴張大，拉長一點"), seconds: vowelSeconds) }),
+            Step(kind: .twister, title: L("唸一句繞口令"),
+                 beats: [Beat(text: twister, hint: L("慢慢唸，咬字清楚就好"), seconds: twisterSeconds)],
                  canAdvance: true),
-            Step(kind: .smile, title: "對鏡頭笑一下",
-                 beats: [Beat(text: "笑一下", hint: "看著鏡頭，像看著朋友", seconds: smileSeconds)])
+            Step(kind: .smile, title: L("對鏡頭笑一下"),
+                 beats: [Beat(text: L("笑一下"), hint: L("看著鏡頭，像看著朋友"), seconds: smileSeconds)])
         ]
     }
 

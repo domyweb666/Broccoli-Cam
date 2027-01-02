@@ -11,12 +11,27 @@ import NaturalLanguage
 ///    一句裡有好幾個，挑出現最多次的，一樣多挑長的，再一樣挑前面的。
 /// 3. 都沒有就不放大。挑到的詞就是整句（例如整句只有「時間」）也不放大，放大整句沒意義。
 ///
+/// 數字怎麼認、哪些詞不放大，看講哪種語言（SpokenLanguage）。上面寫的是台灣國語的規則。
 /// 除了斷詞和詞性用系統的，其他都是純函式。單元測試在 BroccoliCamTests/CaptionEmphasisTests.swift。
 enum CaptionEmphasis {
     /// 放大的字是一般字的幾倍高。
     static let scale: Double = 1.3
 
     // MARK: - 數字
+
+    /// 這句裡的數字與數量詞，照出現的順序。怎麼認看講哪種語言。
+    static func numberWords(in text: String, language: SpokenLanguage = .current) -> [String] {
+        language.numberWords(text)
+    }
+
+    /// 第一個數字或數量詞。沒有是 nil。
+    static func numberWord(in text: String, language: SpokenLanguage = .current) -> String? {
+        numberWords(in: text, language: language).first
+    }
+
+    // MARK: - 台灣國語的數字
+
+    // i18n-off: 找中文數字用的規則，不是畫面上的字
 
     /// 時間長度，「一」也可以接。
     private static let spanUnits = "(?:個)?(?:小時|鐘頭|禮拜|星期|月)|年"
@@ -41,8 +56,8 @@ enum CaptionEmphasis {
 
     private static let spanOnly: NSRegularExpression? = try? NSRegularExpression(pattern: "^一(?:\(spanUnits))$")
 
-    /// 這句裡的數字與數量詞，照出現的順序。同一個位置有好幾種寫法時留最長的。
-    static func numberWords(in text: String) -> [String] {
+    /// 同一個位置有好幾種寫法時留最長的。
+    static func mandarinNumberWords(in text: String) -> [String] {
         let string = text as NSString
         let whole = NSRange(location: 0, length: string.length)
         var found: [NSRange] = []
@@ -63,11 +78,6 @@ enum CaptionEmphasis {
         return words
     }
 
-    /// 第一個數字或數量詞。沒有是 nil。
-    static func numberWord(in text: String) -> String? {
-        numberWords(in: text).first
-    }
-
     /// 「一個」「一次」「幾個」這種太常見的不算；「一個小時」「一年」算。
     private static func isCountedNumber(_ word: String) -> Bool {
         guard !word.isEmpty else { return false }
@@ -82,57 +92,22 @@ enum CaptionEmphasis {
         return true
     }
 
+    // i18n-on
+
     // MARK: - 斷詞
 
-    /// 虛詞、代名詞、連接詞、口頭禪，還有太泛的詞。這些就算重複也不放大。
-    static let stopWords: Set<String> = [
-        // 代名詞
-        "我們", "你們", "他們", "她們", "它們", "咱們", "大家", "自己", "別人", "人家", "您好",
-        "什麼", "怎麼", "為什麼", "怎樣", "如何", "哪裡", "哪個", "哪些", "誰的",
-        "這個", "那個", "這些", "那些", "這樣", "那樣", "這裡", "那裡", "這邊", "那邊", "這麼", "那麼",
-        "這種", "那種", "這次", "那次", "這時", "那時", "此外",
-        // 連接詞、副詞
-        "然後", "所以", "因為", "但是", "可是", "不過", "而且", "或是", "或者", "還是", "如果", "雖然", "即使",
-        "不管", "只要", "只有", "就是", "只是", "還有", "其實", "真的", "當然", "應該", "可能", "可以", "能夠",
-        "需要", "一定", "已經", "一直", "一下", "一點", "一些", "一樣", "一起", "一般", "非常", "比較", "特別",
-        "有點", "超級", "根本", "完全", "其他", "另外", "所有", "每個", "每次", "有些", "有的", "也是", "都是",
-        "就會", "就要", "還要", "還會", "才會", "不會", "不是", "不要", "不能", "不用", "沒有", "有沒有",
-        "是不是", "對不對", "好不好", "要不要", "會不會", "然而", "於是", "接著", "首先", "最後", "終於",
-        "剛剛", "剛才", "馬上", "立刻", "常常", "總是", "通常", "其中", "之後", "之前", "以後", "以前", "後來",
-        "時候", "現在", "今天", "昨天", "明天", "今年", "最近",
-        // 常見動詞
-        "覺得", "知道", "認為", "發現", "看到", "想要", "喜歡", "開始", "變成", "變得", "告訴", "希望", "記得",
-        "讓我", "跟你", "給你", "幫你", "我想", "想說", "來說", "來看", "一起來",
-        // 口頭禪
-        "就是說", "然後呢", "你知道", "老實說", "基本上", "反正", "總之", "結果", "說真的", "講真的", "怎麼說",
-        "對啊", "好的", "好啦", "謝謝", "大家好", "哈囉", "欸欸", "嗯嗯", "那個那個", "怎麼講",
-        // 太泛的名詞
-        "東西", "事情", "部分", "方面", "情況", "樣子", "地方", "感覺", "意思", "問題"
-    ]
-
-    /// 英文的虛詞。英文詞要三個字母以上才算，這裡只列三個字母以上的。
-    private static let englishStopWords: Set<String> = [
-        "the", "and", "but", "for", "you", "your", "are", "was", "this", "that", "with", "have", "not",
-        "can", "just", "like", "okay", "yeah"
-    ]
-
-    /// 兩個字的詞最後一個字是這些，多半是語助詞（「好了」「對啊」）。
-    private static let particleEnds: Set<Character> = ["了", "嗎", "呢", "吧", "啊", "呀", "喔", "哦", "嘛", "啦", "囉"]
-    /// 開頭是指示代名詞的（「這本」「那邊」「哪次」）。
-    private static let pointerStarts: Set<Character> = ["這", "那", "哪", "我", "你", "妳", "他", "她", "它"]
-
     /// 這個詞可以拿來放大嗎（不管有沒有重複）。純函式。
-    static func isContentWord(_ word: String) -> Bool {
+    static func isContentWord(_ word: String, language: SpokenLanguage = .current) -> Bool {
         guard word.count >= 2 else { return false }
         guard word.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }) else { return false }
         if word.unicodeScalars.allSatisfy(\.isASCII) {
-            return word.count >= 3 && !englishStopWords.contains(word.lowercased())
+            return word.count >= 3 && !language.stopWords.contains(word.lowercased())
         }
-        if stopWords.contains(word) { return false }
-        if let first = word.first, pointerStarts.contains(first) { return false }
-        if word.count == 2, let last = word.last, particleEnds.contains(last) { return false }
+        if language.stopWords.contains(word) { return false }
+        if let first = word.first, language.skippedStarts.contains(first) { return false }
+        if word.count == 2, let last = word.last, language.skippedEnds.contains(last) { return false }
         // 數字已經在第一優先處理過，這裡不重複算（「兩個」「八成」）。
-        if numberWord(in: word) == word { return false }
+        if numberWord(in: word, language: language) == word { return false }
         return true
     }
 
@@ -140,9 +115,14 @@ enum CaptionEmphasis {
     private static let tokenizer = NLTokenizer(unit: .word)
     private static let tagger = NLTagger(tagSchemes: [.lexicalClass])
     private static let toolLock = NSLock()
-    /// 系統認得出中文詞性才用；認不出就只靠 stopWords。
-    private static let knowsChineseClasses: Bool =
-        NLTagger.availableTagSchemes(for: .word, language: .traditionalChinese).contains(.lexicalClass)
+    /// 系統認得出這種語言的詞性才用；認不出就只靠 stopWords。每種語言查一次，只在 toolLock 裡碰。
+    private static var knownClasses: [NLLanguage: Bool] = [:]
+    private static func knowsClasses(_ language: NLLanguage) -> Bool {
+        if let known = knownClasses[language] { return known }
+        let isKnown: Bool = NLTagger.availableTagSchemes(for: .word, language: language).contains(.lexicalClass)
+        knownClasses[language] = isKnown
+        return isKnown
+    }
     /// 系統說是這些詞性的不放大。
     private static let skippedClasses: Set<NLTag> = [
         .verb, .adverb, .pronoun, .determiner, .particle, .preposition, .conjunction, .interjection,
@@ -150,21 +130,22 @@ enum CaptionEmphasis {
     ]
 
     /// 一句裡可以放大的詞，照出現的順序，會重複。
-    static func words(in text: String) -> [String] {
+    static func words(in text: String, language: SpokenLanguage = .current) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         return toolLock.withLock {
+            let code: NLLanguage = language.tokenizerLanguage
             tokenizer.string = trimmed
-            tokenizer.setLanguage(.traditionalChinese)
+            tokenizer.setLanguage(code)
             var ranges: [Range<String.Index>] = []
             tokenizer.enumerateTokens(in: trimmed.startIndex..<trimmed.endIndex) { range, _ in
                 ranges.append(range)
                 return true
             }
             var skipped: Set<Int> = []
-            if knowsChineseClasses {
+            if knowsClasses(code) {
                 tagger.string = trimmed
-                tagger.setLanguage(.traditionalChinese, range: trimmed.startIndex..<trimmed.endIndex)
+                tagger.setLanguage(code, range: trimmed.startIndex..<trimmed.endIndex)
                 for (index, range) in ranges.enumerated() {
                     let (tag, _) = tagger.tag(at: range.lowerBound, unit: .word, scheme: .lexicalClass)
                     if let tag, skippedClasses.contains(tag) { skipped.insert(index) }
@@ -173,7 +154,7 @@ enum CaptionEmphasis {
             return ranges.enumerated().compactMap { index, range in
                 guard !skipped.contains(index) else { return nil }
                 let word = String(trimmed[range]).trimmingCharacters(in: .whitespaces)
-                return isContentWord(word) ? word : nil
+                return isContentWord(word, language: language) ? word : nil
             }
         }
     }
@@ -182,16 +163,16 @@ enum CaptionEmphasis {
 
     /// 重複出現的詞和次數：稿子裡兩次以上、或字幕裡兩次以上（取多的那邊）。
     /// 稿子和字幕分開數：字幕多半就是照稿子唸的，合在一起數每個詞都會變成重複。
-    static func keywords(script: String, captions: [String]) -> [String: Int] {
-        let key: String = script + "\u{1}" + captions.joined(separator: "\u{2}")
+    static func keywords(script: String, captions: [String], language: SpokenLanguage = .current) -> [String: Int] {
+        let key: String = language.id + "\u{0}" + script + "\u{1}" + captions.joined(separator: "\u{2}")
         if let kept = cacheLock.withLock({ cached?.key == key ? cached?.value : nil }) { return kept }
         var fromScript: [String: Int] = [:]
         for line in script.components(separatedBy: .newlines) {
-            for word in words(in: line) { fromScript[word, default: 0] += 1 }
+            for word in words(in: line, language: language) { fromScript[word, default: 0] += 1 }
         }
         var fromCaptions: [String: Int] = [:]
         for caption in captions {
-            for word in words(in: caption) { fromCaptions[word, default: 0] += 1 }
+            for word in words(in: caption, language: language) { fromCaptions[word, default: 0] += 1 }
         }
         var result: [String: Int] = [:]
         for (word, count) in fromScript where count >= 2 { result[word] = count }
@@ -207,12 +188,13 @@ enum CaptionEmphasis {
     // MARK: - 每一句
 
     /// 自動挑：數字優先，再來是重複的詞，都沒有回 nil。
-    static func autoPick(in text: String, keywords: [String: Int]) -> String? {
+    static func autoPick(in text: String, keywords: [String: Int],
+                         language: SpokenLanguage = .current) -> String? {
         let whole = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !whole.isEmpty else { return nil }
-        if let number = numberWord(in: whole), number != whole { return number }
+        if let number = numberWord(in: whole, language: language), number != whole { return number }
         var best: (word: String, count: Int, order: Int)?
-        for (order, word) in words(in: whole).enumerated() {
+        for (order, word) in words(in: whole, language: language).enumerated() {
             guard let count = keywords[word], word != whole else { continue }
             if let current = best {
                 let better: Bool = count > current.count
@@ -225,18 +207,20 @@ enum CaptionEmphasis {
     }
 
     /// 這句真的要放大哪個詞。pick 是使用者選的：nil 自動挑、空字串不放大；選的詞已經不在句子裡（改過字）就回到自動挑。
-    static func resolve(text: String, pick: String?, keywords: [String: Int]) -> String? {
+    static func resolve(text: String, pick: String?, keywords: [String: Int],
+                        language: SpokenLanguage = .current) -> String? {
         if let pick {
             if pick.isEmpty { return nil }
             if text.contains(pick) { return pick }
         }
-        return autoPick(in: text, keywords: keywords)
+        return autoPick(in: text, keywords: keywords, language: language)
     }
 
     /// 校對頁給人選的詞：數字在前，再來是句子裡可以放大的詞，不重複，最多 8 個。
-    static func choices(in text: String) -> [String] {
+    static func choices(in text: String, language: SpokenLanguage = .current) -> [String] {
         var list: [String] = []
-        for word in numberWords(in: text) + words(in: text) where !list.contains(word) {
+        for word in numberWords(in: text, language: language) + words(in: text, language: language)
+        where !list.contains(word) {
             list.append(word)
             if list.count == 8 { break }
         }

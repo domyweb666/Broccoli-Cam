@@ -55,11 +55,11 @@ enum CutTime {
     /// 剪掉列的標籤。文案照 31 規格；「結尾空白」「自己剪的」是照同一種語氣補的。
     static func label(_ cut: CaptionCut) -> String {
         switch cut.reason {
-        case .leadingSilence: return "開頭空白 \(seconds(cut.length)) 秒"
-        case .trailingSilence: return "結尾空白 \(seconds(cut.length)) 秒"
-        case .pause: return "停頓 \(seconds(cut.length)) 秒"
-        case .retake: return "重講・留後面那次"
-        case .manual: return "自己剪的"
+        case .leadingSilence: return L("開頭空白 \(seconds(cut.length)) 秒")
+        case .trailingSilence: return L("結尾空白 \(seconds(cut.length)) 秒")
+        case .pause: return L("停頓 \(seconds(cut.length)) 秒")
+        case .retake: return L("重講・留後面那次")
+        case .manual: return L("自己剪的")
         }
     }
 }
@@ -93,7 +93,7 @@ struct CutEditorView: View {
         Task { @MainActor in
             let targets = await model.patchTargets(for: groups, look: look)
             if targets.isEmpty {
-                model.show("補錄畫面打不開，再試一次")
+                model.show(L("補錄畫面打不開，再試一次"))
             } else {
                 patching = PatchJob(targets: targets)
             }
@@ -126,7 +126,7 @@ struct CutEditorView: View {
 
     private var lifecycle: some View {
         screen
-            .halfSheet(isPresented: $showsFillers, title: "口頭禪") {
+            .halfSheet(isPresented: $showsFillers, title: L("口頭禪")) {
                 FillerListView(model: model) { showsFillers = false }
             }
             // 放在半頁外面，半頁開著也看得到。
@@ -181,7 +181,7 @@ struct CutEditorView: View {
             ProgressView()
                 .controlSize(.large)
                 .tint(.white)
-            CaptionTextButton(title: "取消") { dismiss() }
+            CaptionTextButton(title: L("取消")) { dismiss() }
         }
     }
 
@@ -195,7 +195,7 @@ struct CutEditorView: View {
             if sendsAudioOut {
                 CaptionNetworkLine()
             }
-            CaptionWideButton(title: "取消", prominent: false) { dismiss() }
+            CaptionWideButton(title: L("取消"), prominent: false) { dismiss() }
                 .frame(maxWidth: 220)
         }
         .padding(24)
@@ -210,8 +210,8 @@ struct CutEditorView: View {
                 .font(.body)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-            CaptionWideButton(title: "再試一次", prominent: true) { model.retry() }
-            CaptionWideButton(title: "關閉", prominent: false) { dismiss() }
+            CaptionWideButton(title: L("再試一次"), prominent: true) { model.retry() }
+            CaptionWideButton(title: L("關閉"), prominent: false) { dismiss() }
         }
         .padding(24)
     }
@@ -244,7 +244,7 @@ struct CutEditorView: View {
         let share: CGFloat = dynamicTypeSize.isAccessibilitySize ? 0.34 : 0.41
         let height: CGFloat = max(top + 120, (screenHeight * share).rounded())
         return VStack(spacing: 0) {
-            VideoTopRow(backLabel: "回上一頁，剪法會自己存好", onBack: leave) {
+            VideoTopRow(backLabel: L("回上一頁，剪法會自己存好"), onBack: leave) {
                 if model.project.lines.contains(where: { $0.status != .missing }) {
                     fillerKey(fillers)
                 }
@@ -298,8 +298,10 @@ struct CutEditorView: View {
     private func fillerKey(_ fillers: [FillerWords.Candidate]) -> some View {
         let groups: [FillerGroup] = FillerGroup.make(fillers)
         let count: Int = model.keptFillers(fillers).count
-        let title: String = groups.isEmpty ? "口頭禪" : groups.prefix(2).map(\.word).joined(separator: "、")
-        return PillKey(title, count: count, label: count > 0 ? "找口頭禪，有 \(count) 個" : "找口頭禪", action: openFillers)
+        let title: String = groups.isEmpty
+            ? L("口頭禪") : groups.prefix(2).map(\.word).joined(separator: L("、"))
+        return PillKey(title, count: count, label: count > 0 ? L("找口頭禪，有 \(count) 個") : L("找口頭禪"),
+                       action: openFillers)
             .disabled(model.isScanning || model.isSwapping)
     }
 
@@ -320,7 +322,7 @@ struct CutEditorView: View {
             if model.canUndo {
                 model.undo()
             } else {
-                model.show("按住這顆，可以全部救回")
+                model.show(L("按住這顆，可以全部救回"))
             }
         }
         .disabled((!model.canUndo && !model.hasCuts) || model.isScanning || model.isSwapping)
@@ -335,16 +337,16 @@ struct CutEditorView: View {
     private var summaryText: String {
         let summary = model.summary
         let original = CutTime.length(summary.original)
-        guard model.hasCuts else { return "還沒剪・全長 \(original)" }
-        if summary.isTooShort { return "剪完太短，整支沒剪" }
-        guard summary.count > 0 else { return "還沒剪・全長 \(original)" }
-        return "剪掉 \(summary.count) 處・\(original) → \(CutTime.length(summary.result))"
+        guard model.hasCuts else { return L("還沒剪・全長 \(original)") }
+        if summary.isTooShort { return L("剪完太短，整支沒剪") }
+        guard summary.count > 0 else { return L("還沒剪・全長 \(original)") }
+        return L("剪掉 \(summary.count) 處・\(original) → \(CutTime.length(summary.result))")
     }
 
     /// 還沒用過一鍵剪才有。先自己剪了一句也還在，自己剪的會留著。
     private var oneTapKey: some View {
         let isScanning: Bool = model.isScanning
-        return WideKey(isScanning ? "取消" : "一鍵剪掉空白和重講", icon: isScanning ? nil : "wand.and.stars",
+        return WideKey(isScanning ? L("取消") : L("一鍵剪掉空白和重講"), icon: isScanning ? nil : "wand.and.stars",
                        isPrimary: !model.hasCuts) {
             if isScanning {
                 model.cancelOneTap()
@@ -507,7 +509,7 @@ private struct CutList: View {
                         .padding(.vertical, 6)
                 }
                 if let reason = model.noLinesReason {
-                    notice(reason + "\n所以這裡沒有句子，一鍵剪只會剪沒有聲音的地方。")
+                    notice(L("\(reason)\n所以這裡沒有句子，一鍵剪只會剪沒有聲音的地方。"))
                 } else if rows.isEmpty {
                     Text("沒有聽到可以做字幕的話")
                         .font(.headline)
@@ -560,7 +562,7 @@ private struct CutList: View {
         case .cut(let cut, let lines):
             cutRow(cut, lines)
         case .gone(let line):
-            CutRemovedRow(reason: "剪掉了", tag: nil, gone: line.text, silence: "",
+            CutRemovedRow(reason: L("剪掉了"), tag: nil, gone: line.text, silence: "",
                           onRestore: { model.restore(line) },
                           onListen: { model.audition(start: line.start, end: line.end) })
         case .missing(let group):
@@ -573,14 +575,14 @@ private struct CutList: View {
         let filler: FillerWords.Candidate? = lines.isEmpty ? fillers.first(where: { $0.isCut(by: cut) }) : nil
         let tag: String?
         if filler != nil {
-            tag = "口頭禪"
+            tag = L("口頭禪")
         } else {
-            tag = cut.reason == .retake ? "重講" : nil
+            tag = cut.reason == .retake ? L("重講") : nil
         }
         let isSilence: Bool = cut.reason != .manual && cut.reason != .retake
-        return CutRemovedRow(reason: filler == nil ? CutTime.label(cut) : "口頭禪", tag: tag,
+        return CutRemovedRow(reason: filler == nil ? CutTime.label(cut) : L("口頭禪"), tag: tag,
                              gone: filler?.text ?? lines.map(\.text).joined(separator: " "),
-                             silence: isSilence ? "\(CutTime.seconds(cut.length)) 秒" : CutTime.label(cut),
+                             silence: isSilence ? L("\(CutTime.seconds(cut.length)) 秒") : CutTime.label(cut),
                              onRestore: { model.restore(cut) },
                              onListen: { model.audition(start: cut.start, end: cut.end) })
     }
@@ -618,9 +620,9 @@ private struct CutLineRow: View {
         HStack(alignment: .center, spacing: 0) {
             words
             if isSelected {
-                key("pencil", label: "改字", color: Theme.accent, action: onRename)
+                key("pencil", label: L("改字"), color: Theme.accent, action: onRename)
             }
-            key("scissors", label: "剪掉這句", color: .white, action: onCut)
+            key("scissors", label: L("剪掉這句"), color: .white, action: onCut)
         }
         .padding(.leading, 16)
         .padding(.trailing, 4)

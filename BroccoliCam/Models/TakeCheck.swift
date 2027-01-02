@@ -26,11 +26,11 @@ struct TakeIssue: Identifiable, Equatable {
         case .missing:
             // 一大段沒錄到的時候只看得到第一行，看不出少了多少，把字數寫出來。
             let count: Int = script.filter { $0.isLetter || $0.isNumber }.count
-            if count > Self.longMissing { return "漏講一大段（\(count) 字），從「\(script.prefix(8))…」開始" }
-            return "漏講「\(script)」"
+            if count > Self.longMissing { return L("漏講一大段（\(count) 字），從「\(String(script.prefix(8)))…」開始") }
+            return L("漏講「\(script)」")
         case .number, .word:
-            guard let heard else { return "稿子 \(script)，沒聽到" }
-            return "稿子 \(script)，聽到 \(heard)"
+            guard let heard else { return L("稿子 \(script)，沒聽到") }
+            return L("稿子 \(script)，聽到 \(heard)")
         }
     }
 }
@@ -54,7 +54,7 @@ struct TakeReport: Equatable {
 
     /// 拿稿子對聽到的字。會花一點時間，不要在主執行緒做。
     /// maxChars 和字幕的一行一樣長，抓到的才會和校對頁一致。
-    init(script: String, hearing: TakeHearing, maxChars: Int) {
+    init(script: String, hearing: TakeHearing, maxChars: Int, language: SpokenLanguage = .current) {
         let from: Double = hearing.from
         let words: [CaptionWord] = hearing.words.map { word in
             CaptionWord(text: word.text, start: word.start - from, end: word.end - from)
@@ -64,7 +64,8 @@ struct TakeReport: Equatable {
         }
         let duration: Double = max(0, hearing.to - from)
         let outcome = CaptionAligner.lines(script: script, words: words, failed: failed, duration: duration,
-                                           maxChars: maxChars, boundaries: CaptionBreaker.wordBoundaries)
+                                           maxChars: maxChars, language: language,
+                                           boundaries: { CaptionBreaker.wordBoundaries($0, language: language) })
         heardLittle = outcome.heardLittle(words: words.count, duration: duration)
         var found: [TakeIssue] = []
         var wasMissing = false
@@ -205,10 +206,10 @@ struct TakeCheckSummary {
         let unchecked: [TakeCheckEntry] = entries.filter { $0.check.isUnchecked }
         let titles: [String] = unchecked.compactMap { $0.title }
         if !titles.isEmpty {
-            let names: String = titles.count <= 2 ? titles.joined(separator: "、") : "有 \(titles.count) 段"
-            parts.append(names + "沒檢查到")
+            let names: String = titles.joined(separator: "、")
+            parts.append(titles.count <= 2 ? L("\(names)沒檢查到") : L("有 \(titles.count) 段沒檢查到"))
         } else if !unchecked.isEmpty {
-            parts.append(all.isEmpty ? "這段沒檢查到" : "有一部分沒檢查到")
+            parts.append(all.isEmpty ? L("這段沒檢查到") : L("有一部分沒檢查到"))
         }
         unclear = entries.reduce(0) { $0 + ($1.check.report?.unclear ?? 0) }
         var first: (entry: TakeCheckEntry, time: Double)?
@@ -222,10 +223,15 @@ struct TakeCheckSummary {
         note = parts.isEmpty ? nil : parts.joined(separator: "，")
 
         if unscripted > 0 {
-            let rest: String = "\(unscripted) 段沒有稿子，沒檢查"
             let checked: [String] = entries.compactMap { $0.title }
-            let names: String = checked.count <= 2 ? checked.joined(separator: "、") : "\(checked.count) 段"
-            skipped = clean ? "\(names)沒問題，\(rest)" : rest
+            let names: String = checked.joined(separator: "、")
+            if !clean {
+                skipped = L("\(unscripted) 段沒有稿子，沒檢查")
+            } else if checked.count <= 2 {
+                skipped = L("\(names)沒問題，\(unscripted) 段沒有稿子，沒檢查")
+            } else {
+                skipped = L("\(checked.count) 段沒問題，\(unscripted) 段沒有稿子，沒檢查")
+            }
         } else {
             skipped = nil
         }
@@ -238,7 +244,7 @@ struct TakeCheckFlag: Identifiable {
     let count: Int
 
     var id: Int { index }
-    var text: String { "第 \(index + 1) 段有 \(count) 處" }
+    var text: String { L("第 \(index + 1) 段有 \(count) 處") }
 }
 
 /// 要打開來聽的一段。

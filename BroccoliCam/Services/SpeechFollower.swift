@@ -6,7 +6,7 @@ import AVFoundation
 /// 只負責「唸到哪」，不存任何辨識文字。辨識不到就什麼都不做，由呼叫端退回固定速度。
 /// 怎麼對位在 SpeechAligner，這裡只管辨識工作的開關。
 final class SpeechFollower {
-    static let locale = Locale(identifier: "zh-TW")
+    static var locale: Locale { SpokenLanguage.current.locale }
 
     /// 畫面上唸到的位置變了（主執行緒），往前、退回去重唸、先走一步、先走的收回來都會報。
     /// 參數是「下一個要唸的字」在稿子裡的 UTF-16 位置。
@@ -18,7 +18,9 @@ final class SpeechFollower {
     /// 這次跟隨對上稿子的次數。一直是 0 代表辨識沒有作用。
     private(set) var matchCount = 0
 
-    private let recognizer = SFSpeechRecognizer(locale: SpeechFollower.locale)
+    /// 跟的是哪種語言。建好就固定，換語言要建新的。
+    private let language: SpokenLanguage
+    private let recognizer: SFSpeechRecognizer?
     private var task: SFSpeechRecognitionTask?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private let requestLock = NSLock()
@@ -34,11 +36,16 @@ final class SpeechFollower {
     private var failures = 0
     private var taskStartedAt = Date()
     /// 辨識結果晚到，畫面先照語速走一步，見 SpeechLead。
-    private var lead = SpeechLead(stops: [], position: 0, rate: 220 / 60)
+    private var lead = SpeechLead(stops: [], position: 0, rate: SpokenLanguage.current.charsPerMinute / 60)
     /// 量到的語速，下一次開始跟的時候先用這個。
     private var learnedRate: Double?
     /// 最後一次報給畫面的位置（UTF-16），可能比 currentOffset 多走一點。
     private(set) var shownOffset = 0
+
+    init(language: SpokenLanguage = .current) {
+        self.language = language
+        recognizer = SFSpeechRecognizer(locale: language.locale)
+    }
 
     static var isAuthorized: Bool {
         SFSpeechRecognizer.authorizationStatus() == .authorized
@@ -61,6 +68,7 @@ final class SpeechFollower {
     }
 
     /// 除錯紀錄用。
+    // i18n-off: 除錯紀錄
     static var authorizationText: String {
         switch SFSpeechRecognizer.authorizationStatus() {
         case .authorized: return "已授權"
@@ -70,6 +78,7 @@ final class SpeechFollower {
         @unknown default: return "不明"
         }
     }
+    // i18n-on
 
     static func requestAuthorization(_ done: @escaping (Bool) -> Void) {
         SFSpeechRecognizer.requestAuthorization { status in
@@ -92,11 +101,12 @@ final class SpeechFollower {
     /// 從稿子的 utf16Offset 開始跟。那裡之後已經沒有字可以唸，就從頭。
     /// charsPerMinute 是設定裡的語速，還沒量到這個人講多快之前先用它。
     /// 回傳 false 代表沒辦法跟（沒授權、辨識不可用、稿子太短）。
-    func start(text: String, from utf16Offset: Int = 0, charsPerMinute: Double = 220) -> Bool {
+    func start(text: String, from utf16Offset: Int = 0,
+               charsPerMinute: Double = SpokenLanguage.current.charsPerMinute) -> Bool {
         stop()
         guard isAvailable else { return false }
         // 換稿時多半已經在背景算好了，沒算好才當下算。
-        let prepared = SpokenScriptCache.shared.entry(for: text)
+        let prepared = SpokenScriptCache.shared.entry(for: text, language: language)
         let all = prepared.keys
         guard all.count >= 4 else { return false }
         keys = all
@@ -222,7 +232,7 @@ final class SpeechFollower {
             }
         }
         if matchCount == 0 && failures == 0 {
-            onLog?("語音跟隨開始（\(onDevice ? "裝置端" : "連網")辨識）")
+            onLog?("語音跟隨開始（\(onDevice ? "裝置端" : "連網")辨識）") // i18n: 除錯紀錄
         }
         // 連網辨識一次大約只能聽一分鐘，到時間前先換一個新的。
         if !onDevice {
@@ -272,7 +282,7 @@ final class SpeechFollower {
         let quick = Date().timeIntervalSince(taskStartedAt) < 2
         if failed && quick { failures += 1 }
         if failures > 3 {
-            onLog?("語音跟隨連續失敗，停止辨識")
+            onLog?("語音跟隨連續失敗，停止辨識") // i18n: 除錯紀錄
             stop()
             onGaveUp?()
             return
@@ -290,7 +300,7 @@ final class SpeechFollower {
     /// 只看最後一小段，講很久的時候不用每次整串重轉拼音。
     private func advance(with transcript: String) {
         let recent = String(transcript.suffix(Self.tailLength))
-        let spoken = SpokenKeys.keys(of: recent).map { $0.value }
+        let spoken = SpokenKeys.keys(of: recent, language: language).map { $0.value }
         switch aligner.hear(spoken) {
         case .none:
             return

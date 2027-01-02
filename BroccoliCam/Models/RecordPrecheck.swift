@@ -180,17 +180,17 @@ enum RecordPrecheck {
     static func note(light: PrecheckLight?, noise: Float?) -> String {
         var parts: [String] = []
         if let light {
-            parts.append(String(format: "臉%.2f 背景%@ 全白%.0f%% 兩側%.2f(差%.2f) 增益%@",
+            parts.append(String(format: "臉%.2f 背景%@ 全白%.0f%% 兩側%.2f(差%.2f) 增益%@",  // i18n: 只進紀錄
                                 light.face, light.background.map { String(format: "%.2f", $0) } ?? "—",
                                 light.backgroundClipped * 100, light.sideRatio, light.sideGap,
-                                light.gainHigh ? "高" : "低"))
+                                light.gainHigh ? "高" : "低"))  // i18n: 只進紀錄
         } else {
-            parts.append("沒有臉")
+            parts.append("沒有臉")  // i18n: 只進紀錄
         }
         if let noise {
-            parts.append(String(format: "背景音量%.0fdB", Double(noise)))
+            parts.append(String(format: "背景音量%.0fdB", Double(noise)))  // i18n: 只進紀錄
         } else {
-            parts.append("沒有音量")
+            parts.append("沒有音量")  // i18n: 只進紀錄
         }
         return parts.joined(separator: " ")
     }
@@ -199,23 +199,23 @@ enum RecordPrecheck {
 
     static func title(_ issue: PrecheckIssue) -> String {
         switch issue {
-        case .backlight: return "背光，臉比後面暗很多"
-        case .dark: return "臉有點暗"
-        case .uneven: return "臉一邊亮一邊暗"
-        case .noisy: return "背景有點吵"
+        case .backlight: return L("背光，臉比後面暗很多")
+        case .dark: return L("臉有點暗")
+        case .uneven: return L("臉一邊亮一邊暗")
+        case .noisy: return L("背景有點吵")
         }
     }
 
     /// externalMic：已經接了外接麥克風，就不再叫人去接。
     static func tip(_ issue: PrecheckIssue, externalMic: Bool) -> String {
         switch issue {
-        case .backlight: return "轉個方向讓窗戶在你前面，或在臉前面補一盞燈"
-        case .dark: return "面向窗戶或開燈，會亮很多"
-        case .uneven: return "臉轉正對著光，或在暗的那一邊補一盞燈"
+        case .backlight: return L("轉個方向讓窗戶在你前面，或在臉前面補一盞燈")
+        case .dark: return L("面向窗戶或開燈，會亮很多")
+        case .uneven: return L("臉轉正對著光，或在暗的那一邊補一盞燈")
         case .noisy:
             return externalMic
-                ? "換個安靜一點的地方，或把麥克風夾近嘴巴一點"
-                : "換個安靜一點的地方，關掉電扇，或接外接麥克風"
+                ? L("換個安靜一點的地方，或把麥克風夾近嘴巴一點")
+                : L("換個安靜一點的地方，關掉電扇，或接外接麥克風")
         }
     }
 }

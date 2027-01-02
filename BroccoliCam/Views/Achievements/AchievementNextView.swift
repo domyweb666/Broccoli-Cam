@@ -70,7 +70,7 @@ private struct AchievementCells: View {
         if showsDates {
             grid(columns: isLarge ? 3 : 7, height: isLarge ? 64 : 46, radius: 9)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("有錄影的日子：" + AchievementText.spokenDays(days))
+                .accessibilityLabel(L("有錄影的日子：\(AchievementText.spokenDays(days))"))
                 .accessibilityHidden(days.isEmpty)
         } else {
             grid(columns: 10, height: 16, radius: 5)

@@ -113,7 +113,7 @@ final class PatchOneTake: ObservableObject {
             // 辨識斷在開頭、一個字都沒拿到：不是沒唸，不可以說成沒聽到。
             if hearing.words.isEmpty, !hearing.failed.isEmpty {
                 log("補錄分段：語音辨識沒有結果")
-                return .failed("語音辨識沒有回應，還沒分成。", canRetry: true)
+                return .failed(L("語音辨識沒有回應，還沒分成。"), canRetry: true)
             }
             let ranges: [ClosedRange<Double>?] = PatchSplit.ranges(scripts: scripts, hearing: hearing,
                                                                   maxChars: maxChars)
@@ -123,10 +123,10 @@ final class PatchOneTake: ObservableObject {
             return .done(ranges)
         } catch SubtitleError.noAudio {
             log("補錄分段：沒有錄到聲音")
-            return .failed("這支沒有錄到聲音，分不出每一處。", canRetry: false)
+            return .failed(L("這支沒有錄到聲音，分不出每一處。"), canRetry: false)
         } catch {
             log("補錄分段沒成功：\(error.localizedDescription)")
-            return .failed("語音辨識沒有成功，還沒分成。", canRetry: true)
+            return .failed(L("語音辨識沒有成功，還沒分成。"), canRetry: true)
         }
     }
 

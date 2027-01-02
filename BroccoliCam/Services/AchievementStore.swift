@@ -50,9 +50,9 @@ struct Achievement: Identifiable, Hashable {
     /// 畫面上數字後面的單位。存進照片算的是次數，同一支存兩次算兩次，所以不寫「支」。
     var unit: String {
         switch rule {
-        case .count(.recording, _): return "段"
-        case .count: return "次"
-        case .days: return "天"
+        case .count(.recording, _): return L("段")
+        case .count: return L("次")
+        case .days: return L("天")
         }
     }
 
@@ -67,18 +67,18 @@ struct Achievement: Identifiable, Hashable {
 
     /// 舊版的 streak3、streak7 拿掉了；其他 id 沿用，已經拿到的不會不見。
     static let all: [Achievement] = [
-        Achievement(id: "firstRecording", title: "開錄了", detail: "錄完第一段", rule: .count(.recording, 1)),
-        Achievement(id: "tenRecordings", title: "越講越順", detail: "錄完 10 段", rule: .count(.recording, 10)),
-        Achievement(id: "fiftyRecordings", title: "口播老手", detail: "錄完 50 段", rule: .count(.recording, 50)),
-        Achievement(id: "days7", title: "熟面孔", detail: "有錄影的日子，加起來 7 天", rule: .days(7)),
-        Achievement(id: "days30", title: "老主顧", detail: "有錄影的日子，加起來 30 天，中間隔幾天都算", rule: .days(30)),
-        Achievement(id: "firstCut", title: "第一刀", detail: "第一次用剪一剪", rule: .count(.cut, 1)),
-        Achievement(id: "firstPatch", title: "漏講救回來", detail: "第一次補錄", rule: .count(.patch, 1)),
-        Achievement(id: "firstCaption", title: "字幕上身", detail: "第一次做字幕", rule: .count(.caption, 1)),
-        Achievement(id: "firstTidy", title: "一鍵收工", detail: "第一次用一鍵整理", rule: .count(.tidy, 1)),
-        Achievement(id: "firstExport", title: "出片", detail: "第一次把成品存進照片", rule: .count(.export, 1)),
-        Achievement(id: "tenExports", title: "十支成品", detail: "存了 10 支成品", rule: .count(.export, 10)),
-        Achievement(id: "longTake", title: "一鏡到底", detail: "一口氣錄完一段超過 1 分鐘", rule: .count(.longTake, 1), secret: true)
+        Achievement(id: "firstRecording", title: L("開錄了"), detail: L("錄完第一段"), rule: .count(.recording, 1)),
+        Achievement(id: "tenRecordings", title: L("越講越順"), detail: L("錄完 10 段"), rule: .count(.recording, 10)),
+        Achievement(id: "fiftyRecordings", title: L("口播老手"), detail: L("錄完 50 段"), rule: .count(.recording, 50)),
+        Achievement(id: "days7", title: L("熟面孔"), detail: L("有錄影的日子，加起來 7 天"), rule: .days(7)),
+        Achievement(id: "days30", title: L("老主顧"), detail: L("有錄影的日子，加起來 30 天，中間隔幾天都算"), rule: .days(30)),
+        Achievement(id: "firstCut", title: L("第一刀"), detail: L("第一次用剪一剪"), rule: .count(.cut, 1)),
+        Achievement(id: "firstPatch", title: L("漏講救回來"), detail: L("第一次補錄"), rule: .count(.patch, 1)),
+        Achievement(id: "firstCaption", title: L("字幕上身"), detail: L("第一次做字幕"), rule: .count(.caption, 1)),
+        Achievement(id: "firstTidy", title: L("一鍵收工"), detail: L("第一次用一鍵整理"), rule: .count(.tidy, 1)),
+        Achievement(id: "firstExport", title: L("出片"), detail: L("第一次把成品存進照片"), rule: .count(.export, 1)),
+        Achievement(id: "tenExports", title: L("十支成品"), detail: L("存了 10 支成品"), rule: .count(.export, 10)),
+        Achievement(id: "longTake", title: L("一鏡到底"), detail: L("一口氣錄完一段超過 1 分鐘"), rule: .count(.longTake, 1), secret: true)
     ]
 }
 

@@ -139,7 +139,7 @@ private struct ScriptEditorContent: View {
             .sheet(item: $templateDraft) { draft in
                 TemplateEditorView(draft: draft) { name, body in
                     let id: UUID = templates.add(name: name, body: body)
-                    undo = UndoNote("已存成範本") {
+                    undo = UndoNote(L("已存成範本")) {
                         templates.delete(id)
                     }
                 }
@@ -301,7 +301,7 @@ private struct ScriptEditorContent: View {
                 let old: String = text
                 text = pasted
                 if old != pasted {
-                    undo = UndoNote("已取代內文") {
+                    undo = UndoNote(L("已取代內文")) {
                         text = old
                     }
                 }
@@ -369,8 +369,8 @@ private struct ScriptEditorContent: View {
             ScriptStatsText(countText: stats.countText, detail: stats.detail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
-                sizeButton("A−", label: "字縮小", enabled: canShrink, delta: -0.1)
-                sizeButton("A＋", label: "字放大", enabled: canGrow, delta: 0.1)
+                sizeButton("A−", label: L("字縮小"), enabled: canShrink, delta: -0.1)
+                sizeButton("A＋", label: L("字放大"), enabled: canGrow, delta: 0.1)
             }
             useButton
         }
@@ -461,7 +461,7 @@ private struct ScriptEditorContent: View {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             title = template.name
         }
-        undo = UndoNote("已套用範本") {
+        undo = UndoNote(L("已套用範本")) {
             title = oldTitle
             text = oldText
         }
@@ -504,14 +504,14 @@ private struct ScriptStats {
 
     init(text: String, speechRate: Double, segmented: Bool, amount: PromptAmount) {
         let count: Int = ScriptSegments.spokenCount(text)
-        countText = "\(count) 字"
+        countText = L("\(count) 字")
         hasDivider = text.components(separatedBy: "\n").contains { ScriptSegments.isDivider($0) }
         // 提綱是用自己的話講，照字數估的時長不準。
         if amount == .outline {
             durations = []
             if count > 0 {
                 let points: Int = ScriptSegments.outline(of: text, segmented: segmented).count
-                detail = points > 1 ? "\(points) 段" : ""
+                detail = points > 1 ? L("\(points) 段") : ""
             } else {
                 detail = ""
             }
@@ -532,11 +532,8 @@ private struct ScriptStats {
         }
         // 和 ScriptSegments.estimatedSeconds(text, ...) 同一個算法，字數上面已經數過了。
         let seconds: TimeInterval = speechRate > 0 ? Double(count) / speechRate * 60 : 0
-        var summary = "約 \(ScriptSegments.formatDuration(seconds))"
-        if segments.count > 1 {
-            summary += " · \(segments.count) 段"
-        }
-        detail = summary
+        let duration: String = ScriptSegments.formatDuration(seconds)
+        detail = segments.count > 1 ? L("約 \(duration) · \(segments.count) 段") : L("約 \(duration)")
     }
 }
 
@@ -649,7 +646,7 @@ private struct ScriptTemplateStrip: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("套用範本：" + template.name)
+                    .accessibilityLabel(L("套用範本：\(template.name)"))
                     .accessibilityIdentifier("script-template-" + template.ref.key)
                 }
             }

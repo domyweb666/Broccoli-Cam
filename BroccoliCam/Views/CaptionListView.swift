@@ -95,7 +95,7 @@ struct CaptionListView: View {
             return
         }
         guard entry.project != nil else {
-            problem = "這個專案這次讀不到，等一下再試。"
+            problem = L("這個專案這次讀不到，等一下再試。")
             reload()
             return
         }
@@ -171,18 +171,20 @@ private struct CaptionEntryRow: View {
 
     private var dateText: String {
         guard let project = entry.project else { return "—" }
-        let style = Date.FormatStyle(date: .abbreviated, time: .shortened,
-                                     locale: Locale(identifier: "zh_Hant_TW"))
+        // 中文版固定照台灣的寫法，其他語言照各自的習慣。
+        let locale: Locale = AppLanguage.code.hasPrefix("zh")
+            ? Locale(identifier: "zh_Hant_TW") : Locale(identifier: AppLanguage.code)
+        let style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale)
         return project.createdAt.formatted(style)
     }
 
     private var stateText: String {
-        if entry.isMissingVideo { return "影片不見了" }
-        guard let project = entry.project else { return "這次讀不到" }
-        if project.lines.isEmpty && project.recognition == nil { return "還沒對字幕" }
-        if project.pendingCount > 0 { return "還有 \(project.pendingCount) 句要確認" }
-        if project.burnedFile == nil { return "還沒燒" }
-        return project.isBurnStale ? "要重燒" : "已燒好"
+        if entry.isMissingVideo { return L("影片不見了") }
+        guard let project = entry.project else { return L("這次讀不到") }
+        if project.lines.isEmpty && project.recognition == nil { return L("還沒對字幕") }
+        if project.pendingCount > 0 { return L("還有 \(project.pendingCount) 句要確認") }
+        if project.burnedFile == nil { return L("還沒燒") }
+        return project.isBurnStale ? L("要重燒") : L("已燒好")
     }
 
     private var stateColor: Color {
@@ -193,9 +195,9 @@ private struct CaptionEntryRow: View {
 
     private var sizeText: String {
         let size = ByteCountFormatter.string(fromByteCount: entry.bytes, countStyle: .file)
-        guard let project = entry.project, project.duration > 0 else { return "約 \(size)" }
+        guard let project = entry.project, project.duration > 0 else { return L("約 \(size)") }
         let length = ScriptSegments.formatDuration(project.duration)
-        return "\(length) · 約 \(size)"
+        return L("\(length) · 約 \(size)")
     }
 }
 

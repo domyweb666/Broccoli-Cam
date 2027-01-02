@@ -76,28 +76,28 @@ struct WrapUp: Equatable {
 
     func label(_ item: Item) -> String {
         switch item {
-        case .takes: return "錄了"
-        case .cuts: return hasManual ? "剪掉" : "剪掉停頓和重講"
-        case .shorter: return "變短了"
-        case .patched: return "補錄救回"
-        case .sound: return "聲音"
+        case .takes: return L("錄了")
+        case .cuts: return hasManual ? L("剪掉") : L("剪掉停頓和重講")
+        case .shorter: return L("變短了")
+        case .patched: return L("補錄救回")
+        case .sound: return L("聲音")
         }
     }
 
     /// 那一列右邊的字。
     func value(_ item: Item) -> String {
         switch item {
-        case .takes: return "\(takes) 段"
-        case .cuts: return "\(cuts) 處"
+        case .takes: return L("\(takes) 段")
+        case .cuts: return L("\(cuts) 處")
         case .shorter: return CutTime.length(removed)
-        case .patched: return "\(patched) 句"
+        case .patched: return L("\(patched) 句")
         case .sound: return sound ?? ""
         }
     }
 
     /// 最後一行。
     var closing: String {
-        pending > 0 ? "還有 \(pending) 句字幕沒確認" : "可以出片了"
+        pending > 0 ? L("還有 \(pending) 句字幕沒確認") : L("可以出片了")
     }
 
     // MARK: - 從哪裡來
@@ -114,7 +114,7 @@ struct WrapUp: Equatable {
         case .idle, .failed:
             return nil
         case .working:
-            return "處理中"
+            return L("處理中")
         case .ready(let result):
             let done: [SoundResultLine] = SoundWords.lines(result, settings: settings).filter(\.isDone)
             guard !done.isEmpty else { return nil }

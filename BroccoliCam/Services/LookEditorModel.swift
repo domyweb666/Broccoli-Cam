@@ -273,7 +273,7 @@ final class LookEditorModel: ObservableObject {
         let folder: URL = self.folder
         pictureTasks[lineID] = Task { [weak self] in
             var file: String?
-            var problem = "這張圖讀不到，換一張試試"
+            var problem = L("這張圖讀不到，換一張試試")
             do {
                 if let data = try await item.loadTransferable(type: Data.self) {
                     file = try await Task.detached(priority: .userInitiated) {
@@ -283,7 +283,7 @@ final class LookEditorModel: ObservableObject {
             } catch LookPictureError.unreadable {
                 // 用上面那句。
             } catch {
-                problem = "圖沒有放成功：\(error.localizedDescription)"
+                problem = L("圖沒有放成功：\(error.localizedDescription)")
             }
             // 頁面關掉了就算了，沒用到的檔專案打開時會收掉。
             guard !Task.isCancelled, let self else { return }
@@ -329,7 +329,7 @@ final class LookEditorModel: ObservableObject {
         preset.save()
         if settings.captionStyle != project.style { settings.captionStyle = project.style }
         isRemembered = true
-        show("記住了")
+        show(L("記住了"))
     }
 
     // MARK: - 改、復原
@@ -439,7 +439,7 @@ final class LookEditorModel: ObservableObject {
         store.save(project, backup: backup) { [weak self] error in
             if let error {
                 self?.dirty = true
-                self?.saveError = "「畫面」沒存成功：\(error.localizedDescription)"
+                self?.saveError = L("「畫面」沒存成功：\(error.localizedDescription)")
             } else if self?.saveError != nil {
                 self?.saveError = nil
             }
@@ -543,7 +543,7 @@ final class LookEditorModel: ObservableObject {
     private func playbackBroke(_ error: Error?) {
         guard playerProblem == nil else { return }
         player.pause()
-        playerProblem = "影片播不出來"
+        playerProblem = L("影片播不出來")
         log("「畫面」預覽播不出來：\(error?.localizedDescription ?? "影音服務重新啟動")")
     }
 
@@ -606,7 +606,7 @@ final class LookEditorModel: ObservableObject {
 enum LookPictureError: LocalizedError {
     case unreadable
 
-    var errorDescription: String? { "這張圖讀不到。" }
+    var errorDescription: String? { L("這張圖讀不到。") }
 }
 
 /// 把選來的圖存成專案裡的配圖。任何執行緒都能叫。

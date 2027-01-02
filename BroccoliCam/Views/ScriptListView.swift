@@ -276,7 +276,7 @@ struct ScriptListView: View {
                 // 只匯入一篇，就是要用那一篇。
                 if urls.count == 1, failed.isEmpty, let added = library.items.first { use(added.id) }
                 guard !failed.isEmpty else { return }
-                importError = "讀不出文字：" + failed.joined(separator: "、")
+                importError = L("讀不出文字：\(failed.joined(separator: L("、")))")
             }
         case .failure(let error):
             importError = error.localizedDescription
@@ -295,8 +295,8 @@ struct ScriptListView: View {
     // MARK: - 刪除確認
 
     private var deleteTitle: String {
-        guard let item = pendingDelete else { return "刪除這篇？" }
-        return "刪除「\(item.displayTitle.prefix(20))」？"
+        guard let item = pendingDelete else { return L("刪除這篇？") }
+        return L("刪除「\(String(item.displayTitle.prefix(20)))」？")
     }
 
     private var deleteShown: Binding<Bool> {
@@ -361,18 +361,19 @@ private struct ScriptRow: View {
 
     private var meta: String {
         let count = ScriptSegments.spokenCount(item.body)
-        guard showsDuration else { return "\(count) 字 · \(ScriptRelativeTime.text(item.updatedAt))" }
+        guard showsDuration else { return L("\(count) 字 · \(ScriptRelativeTime.text(item.updatedAt))") }
         let seconds = ScriptSegments.estimatedSeconds(item.body, charsPerMinute: speechRate)
         let duration = ScriptSegments.formatDuration(seconds)
-        return "\(count) 字 · 約 \(duration) · \(ScriptRelativeTime.text(item.updatedAt))"
+        return L("\(count) 字 · 約 \(duration) · \(ScriptRelativeTime.text(item.updatedAt))")
     }
 }
 
-/// 「剛剛」「5 分鐘前」「昨天」。固定繁中，不跟手機語言跑。
+/// 「剛剛」「5 分鐘前」「昨天」。跟著 App 的語言走，中文版固定繁中。
 private enum ScriptRelativeTime {
     private static let formatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "zh_Hant_TW")
+        formatter.locale = AppLanguage.code.hasPrefix("zh")
+            ? Locale(identifier: "zh_Hant_TW") : Locale(identifier: AppLanguage.code)
         formatter.dateTimeStyle = .named
         formatter.unitsStyle = .full
         return formatter
@@ -381,7 +382,7 @@ private enum ScriptRelativeTime {
     static func text(_ date: Date) -> String {
         let now = Date()
         // 不到一分鐘、或手機時間被往回調過。
-        guard now.timeIntervalSince(date) >= 60 else { return "剛剛" }
+        guard now.timeIntervalSince(date) >= 60 else { return L("剛剛") }
         return formatter.localizedString(for: date, relativeTo: now)
     }
 }

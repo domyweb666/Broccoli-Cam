@@ -34,11 +34,11 @@ enum CaptionStoreError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .sourceMissing: return "這支影片的檔案不見了。"
-        case .videoMissing: return "這個專案的影片檔不見了。"
-        case .notFound: return "這個字幕專案已經刪掉了。"
-        case .noSpace: return "手機空間不夠，請先清出一些空間。"
-        case .unreadable(let reason): return "字幕專案這次讀不到：\(reason)"
+        case .sourceMissing: return L("這支影片的檔案不見了。")
+        case .videoMissing: return L("這個專案的影片檔不見了。")
+        case .notFound: return L("這個字幕專案已經刪掉了。")
+        case .noSpace: return L("手機空間不夠，請先清出一些空間。")
+        case .unreadable(let reason): return L("字幕專案這次讀不到：\(reason)")
         }
     }
 }
@@ -142,16 +142,16 @@ final class CaptionStore: @unchecked Sendable {
             if let project = Self.decode(data) {
                 do {
                     try manager.moveItem(at: item, to: folder(project.id))
-                    onLog?("字幕專案上次建到最後一步，接著建好了")
+                    onLog?("字幕專案上次建到最後一步，接著建好了")  // i18n: 紀錄
                 } catch {
-                    onLog?("字幕專案的暫存資料夾改不了名：\(error.localizedDescription)")
+                    onLog?("字幕專案的暫存資料夾改不了名：\(error.localizedDescription)")  // i18n: 紀錄
                 }
                 return
             }
         }
         // 還沒做齊。裡面的都是連結，原片還在 takes/。
         try? manager.removeItem(at: item)
-        onLog?("清掉建到一半的字幕專案")
+        onLog?("清掉建到一半的字幕專案")  // i18n: 紀錄
     }
 
     // MARK: - 建立
@@ -336,7 +336,7 @@ final class CaptionStore: @unchecked Sendable {
             return project
         } catch {
             try? manager.removeItem(at: staging)
-            onLog?("字幕專案沒建成：\(error.localizedDescription)")
+            onLog?("字幕專案沒建成：\(error.localizedDescription)")  // i18n: 紀錄
             throw Self.readable(error)
         }
     }
@@ -346,7 +346,7 @@ final class CaptionStore: @unchecked Sendable {
         do {
             try manager.linkItem(at: source, to: target)
         } catch {
-            onLog?("硬連結不成，改用複製：\(error.localizedDescription)")
+            onLog?("硬連結不成，改用複製：\(error.localizedDescription)")  // i18n: 紀錄
             try? manager.removeItem(at: target)
             try manager.copyItem(at: source, to: target)
         }
@@ -411,7 +411,7 @@ final class CaptionStore: @unchecked Sendable {
             do {
                 let name = "\(Self.badPrefix)\(Int(Date().timeIntervalSince1970 * 1000)).json"
                 try manager.moveItem(at: source, to: url(name, in: id))
-                onLog?("字幕專案打不開，已改名留底")
+                onLog?("字幕專案打不開，已改名留底")  // i18n: 紀錄
             } catch {
                 throw CaptionStoreError.unreadable(error.localizedDescription)
             }
@@ -450,7 +450,7 @@ final class CaptionStore: @unchecked Sendable {
         if let data = try? Self.encode(project) {
             try? write(data, to: url(Self.projectName, in: id))
         }
-        onLog?("字幕專案已經從備份救回來")
+        onLog?("字幕專案已經從備份救回來")  // i18n: 紀錄
         return project
     }
 
@@ -492,7 +492,7 @@ final class CaptionStore: @unchecked Sendable {
         for name in names where !keep.contains(name) {
             guard name.hasPrefix(Self.burnedPrefix) || name.hasPrefix(Self.burningPrefix) else { continue }
             try? manager.removeItem(at: url(name, in: project.id))
-            onLog?("清掉沒燒完的影片 \(name)")
+            onLog?("清掉沒燒完的影片 \(name)")  // i18n: 紀錄
         }
     }
 
@@ -520,7 +520,7 @@ final class CaptionStore: @unchecked Sendable {
                     try? self.manager.removeItem(at: self.url(file, in: project.id))
                 }
             } catch {
-                self.onLog?("字幕專案沒存成功：\(error.localizedDescription)")
+                self.onLog?("字幕專案沒存成功：\(error.localizedDescription)")  // i18n: 紀錄
                 failure = Self.readable(error)
             }
             let result = failure

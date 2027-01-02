@@ -169,7 +169,7 @@ enum LookRenderer {
             let attributes: [String: Any] = [
                 kCTFontAttributeName as String: CTFontCreateWithName(font as CFString, size, nil),
                 kCTForegroundColorAttributeName as String: color,
-                kCTLanguageAttributeName as String: "zh-Hant"
+                kCTLanguageAttributeName as String: SpokenLanguage.current.textLanguage
             ]
             let made: CTLine = CTLineCreateWithAttributedString(
                 CFAttributedStringCreate(kCFAllocatorDefault, text as CFString, attributes as CFDictionary))

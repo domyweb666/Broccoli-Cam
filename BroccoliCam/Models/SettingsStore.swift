@@ -55,12 +55,12 @@ enum CompanionLayout: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .circle: return "圓形頭像"
-        case .topCard: return "頂部小窗"
-        case .fullCall: return "視訊通話"
-        case .eyeStrip: return "眼神條"
-        case .fullFrame: return "完整取景"
-        case .alignFirst: return "對位再開講"
+        case .circle: return L("圓形頭像")
+        case .topCard: return L("頂部小窗")
+        case .fullCall: return L("視訊通話")
+        case .eyeStrip: return L("眼神條")
+        case .fullFrame: return L("完整取景")
+        case .alignFirst: return L("對位再開講")
         }
     }
 }
@@ -78,9 +78,9 @@ enum PromptAmount: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .full: return "全稿"
-        case .outline: return "提綱"
-        case .none: return "不看"
+        case .full: return L("全稿")
+        case .outline: return L("提綱")
+        case .none: return L("不看")
         }
     }
 }
@@ -93,9 +93,9 @@ enum CompanionPerson: String, CaseIterable, Identifiable {
 
     var accessibilityName: String {
         switch self {
-        case .a: return "聆聽者 1"
-        case .b: return "聆聽者 2"
-        case .c: return "聆聽者 3"
+        case .a: return L("聆聽者 1")
+        case .b: return L("聆聽者 2")
+        case .c: return L("聆聽者 3")
         }
     }
 }
@@ -117,9 +117,9 @@ enum GuideStyle: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .off: return "不用"
-        case .head: return "頭像框"
-        case .grid: return "九宮格"
+        case .off: return L("不用")
+        case .head: return L("頭像框")
+        case .grid: return L("九宮格")
         }
     }
 
@@ -143,9 +143,9 @@ enum StabilizationLevel: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .off: return "關"
-        case .standard: return "標準"
-        case .strong: return "加強"
+        case .off: return L("關")
+        case .standard: return L("標準")
+        case .strong: return L("加強")
         }
     }
 }
@@ -166,10 +166,10 @@ enum LookTransition: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .scan: return "由上往下掃"
-        case .ripple: return "從臉擴散"
-        case .blinds: return "百葉窗"
-        case .none: return "不要"
+        case .scan: return L("由上往下掃")
+        case .ripple: return L("從臉擴散")
+        case .blinds: return L("百葉窗")
+        case .none: return L("不要")
         }
     }
 }
@@ -180,7 +180,7 @@ enum JumpMode: String, CaseIterable, Identifiable {
     case line
 
     var id: String { rawValue }
-    var label: String { self == .paragraph ? "逐段" : "逐行" }
+    var label: String { self == .paragraph ? L("逐段") : L("逐行") }
 }
 
 /// 分段錄完一段，按「看這段」時怎麼播（研究 21 改善 1 的 A／B，兩版都做加開關）。
@@ -194,8 +194,8 @@ enum SegmentPlayback: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .inline: return "原地播"
-        case .sheet: return "拉起半頁播"
+        case .inline: return L("原地播")
+        case .sheet: return L("拉起半頁播")
         }
     }
 }
@@ -211,8 +211,8 @@ enum ModeChipStyle: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .states: return "膠囊寫出狀態"
-        case .icons: return "看稿方式加小圖示"
+        case .states: return L("膠囊寫出狀態")
+        case .icons: return L("看稿方式加小圖示")
         }
     }
 }

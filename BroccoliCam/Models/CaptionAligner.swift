@@ -52,10 +52,11 @@ enum CaptionAligner {
 
     /// failed 是辨識失敗的時間範圍。boundaries 是斷詞（第幾個字之前可以切）。
     static func lines(script: String, words: [CaptionWord], failed: [ClosedRange<Double>], duration: Double,
-                      maxChars: Int, boundaries: @escaping (String) -> Set<Int>) -> Outcome {
-        let heard = Heard(words: words, boundaries: boundaries, maxChars: maxChars)
+                      maxChars: Int, language: SpokenLanguage = .current,
+                      boundaries: @escaping (String) -> Set<Int>) -> Outcome {
+        let heard = Heard(words: words, boundaries: boundaries, maxChars: maxChars, language: language)
         var solver = Solver(script: script, heard: heard, failed: failed, duration: max(0, duration),
-                            maxChars: maxChars, boundaries: boundaries)
+                            maxChars: maxChars, language: language, boundaries: boundaries)
         return solver.run()
     }
 
@@ -70,30 +71,32 @@ enum CaptionAligner {
         private var glyphIndex: [Int] = []
         private let boundaries: (String) -> Set<Int>
         private let maxChars: Int
+        private let language: SpokenLanguage
 
-        private static let fillers: Set<Character> = ["嗯", "啊", "呃", "欸", "喔", "哦", "唉", "ㄜ", "ㄟ"]
-
-        init(words: [CaptionWord], boundaries: @escaping (String) -> Set<Int>, maxChars: Int) {
+        init(words: [CaptionWord], boundaries: @escaping (String) -> Set<Int>, maxChars: Int,
+             language: SpokenLanguage) {
             self.boundaries = boundaries
             self.maxChars = maxChars
+            self.language = language
+            let quiet: Set<Character> = language.weightlessLetters
             var spans: [CaptionBreaker.Span] = []
             var owners: [Int] = []
             let sorted = words.sorted { $0.start < $1.start }
             for (index, word) in sorted.enumerated() {
-                let values = SpokenKeys.keys(of: word.text)
-                guard !values.isEmpty else { continue }
+                let count: Int = SpokenKeys.count(in: word.text)
+                guard count > 0 else { continue }
                 // 有些詞的長度把後面的停頓也算進去，照字數封頂。
                 var total = word.end - word.start
-                if total <= 0 { total = CaptionAligner.defaultPace * Double(values.count) }
-                total = min(total, 0.8 * Double(values.count))
-                let each = total / Double(values.count)
+                if total <= 0 { total = CaptionAligner.defaultPace * Double(count) }
+                total = min(total, 0.8 * Double(count))
+                let each = total / Double(count)
                 if let last = glyphs.last?.character, let first = word.text.first,
                    last.isASCII, first.isASCII, !last.isWhitespace {
                     glyphs.append(CaptionBreaker.Glyph(character: " ", key: nil))
                 }
                 var inside = 0
                 for character in word.text {
-                    guard SpokenKeys.key(for: character) != nil else {
+                    guard SpokenKeys.isSpoken(character) else {
                         glyphs.append(CaptionBreaker.Glyph(character: character, key: nil))
                         continue
                     }
@@ -108,9 +111,10 @@ enum CaptionAligner {
             let weights = CaptionAligner.weights(glyphs, count: spans.count)
             for (index, span) in spans.enumerated() {
                 let character = glyphs[glyphIndex[index]].character
-                keys.append(HeardKey(value: SpokenKeys.key(for: character) ?? "", start: span.start, end: span.end,
+                keys.append(HeardKey(value: SpokenKeys.key(for: character, language: language) ?? "",
+                                     start: span.start, end: span.end,
                                      word: owners[index],
-                                     weight: Self.fillers.contains(character) ? 0 : weights[index]))
+                                     weight: quiet.contains(character) ? 0 : weights[index]))
             }
         }
 
@@ -133,7 +137,7 @@ enum CaptionAligner {
         func droppingHalfWord(_ run: Range<Int>) -> Range<Int> {
             var start = run.lowerBound
             while start > 0, start + 1 < run.upperBound,
-                  CaptionBreaker.isParticle(glyphs[glyphIndex[start]].character) {
+                  CaptionBreaker.isParticle(glyphs[glyphIndex[start]].character, language: language) {
                 // 「了解」這種整個詞都在這邊的不動。
                 let word = keys[start].word
                 guard word == keys[start - 1].word || word != keys[start + 1].word else { break }
@@ -154,7 +158,7 @@ enum CaptionAligner {
             }
             let known: [CaptionBreaker.Span?] = spans
             var result: [CaptionLine] = []
-            for sentence in CaptionBreaker.sentences(all) {
+            for sentence in CaptionBreaker.sentences(all, language: language) {
                 var piece: [CaptionBreaker.Glyph] = []
                 var pieces: [[CaptionBreaker.Glyph]] = []
                 var last: Int?
@@ -171,7 +175,7 @@ enum CaptionAligner {
                 pieces.append(piece)
                 for piece in pieces {
                     let broken = CaptionBreaker.lines(piece, maxChars: maxChars, times: known, forced: [],
-                                                      boundaries: boundaries)
+                                                      language: language, boundaries: boundaries)
                     for line in broken {
                         guard let inner = line.keys else { continue }
                         // 整行只有「嗯」「啊」就不用上字幕。
@@ -253,7 +257,7 @@ enum CaptionAligner {
     }
 
     /// 台灣國語常分不清的音當成同一個：ㄓㄔㄕ／ㄗㄘㄙ、ㄥ／ㄣ。
-    private static func loose(_ value: String) -> String {
+    static func loose(_ value: String) -> String {
         guard value.count > 1 else { return value }
         var text = value
         for head in ["zh", "ch", "sh"] where text.hasPrefix(head) {
@@ -267,7 +271,12 @@ enum CaptionAligner {
     }
 
     private struct SymbolTable {
+        private let loosened: @Sendable (String) -> String
         private var ids: [String: Int32] = [:]
+
+        init(_ language: SpokenLanguage) {
+            loosened = language.looseSound
+        }
 
         private mutating func id(_ key: String) -> Int32 {
             if let known = ids[key] { return known }
@@ -278,7 +287,7 @@ enum CaptionAligner {
 
         mutating func symbol(_ value: String) -> Symbol {
             let isLetter = value.count == 1 && (value.first?.isASCII ?? false)
-            return Symbol(exact: id("=" + value), loose: id("~" + CaptionAligner.loose(value)), isLetter: isLetter)
+            return Symbol(exact: id("=" + value), loose: id("~" + loosened(value)), isLetter: isLetter)
         }
     }
 
@@ -484,6 +493,7 @@ enum CaptionAligner {
         private let failed: [ClosedRange<Double>]
         private let duration: Double
         private let maxChars: Int
+        private let language: SpokenLanguage
         private let boundaries: (String) -> Set<Int>
 
         private let glyphs: [CaptionBreaker.Glyph]
@@ -514,20 +524,21 @@ enum CaptionAligner {
         }
 
         init(script: String, heard: Heard, failed: [ClosedRange<Double>], duration: Double, maxChars: Int,
-             boundaries: @escaping (String) -> Set<Int>) {
+             language: SpokenLanguage, boundaries: @escaping (String) -> Set<Int>) {
             self.heard = heard
             self.failed = failed
             self.duration = duration
             self.maxChars = maxChars
+            self.language = language
             self.boundaries = boundaries
             let glyphs = CaptionBreaker.glyphs(of: script)
-            var table = SymbolTable()
+            var table = SymbolTable(language)
             var symbols: [Symbol] = []
             for glyph in glyphs where glyph.key != nil {
-                symbols.append(table.symbol(SpokenKeys.key(for: glyph.character) ?? ""))
+                symbols.append(table.symbol(SpokenKeys.key(for: glyph.character, language: language) ?? ""))
             }
             self.glyphs = glyphs
-            sentences = CaptionBreaker.sentences(glyphs)
+            sentences = CaptionBreaker.sentences(glyphs, language: language)
             keySymbols = symbols
             keyWeights = CaptionAligner.weights(glyphs, count: symbols.count)
             heardSymbols = heard.keys.map { table.symbol($0.value) }
@@ -541,7 +552,7 @@ enum CaptionAligner {
             for (i, j) in CaptionAligner.align(keySymbols, heardSymbols, fit: false) {
                 link(i, j)
             }
-            let clauses = sentences.flatMap { CaptionBreaker.clauses($0) }
+            let clauses = sentences.flatMap { CaptionBreaker.clauses($0, language: language) }
             releaseStray(clauses)
             for sentence in sentences.reversed() {
                 let keys = sentence.compactMap { $0.key }
@@ -686,7 +697,7 @@ enum CaptionAligner {
                 guard let first = keys.first, let last = keys.last else { continue }
                 let forced = insertions(in: first..<(last + 1))
                 let lines = CaptionBreaker.lines(sentence, maxChars: maxChars, times: times, forced: forced,
-                                                 boundaries: boundaries)
+                                                 language: language, boundaries: boundaries)
                 for line in lines {
                     guard let range = line.keys else { continue }
                     drafts.append(Draft(line: line, keys: range))
@@ -708,7 +719,9 @@ enum CaptionAligner {
                     if min(before.count, keys.count) <= 2, width <= Double(max(4, maxChars)),
                        let last = before.last, let from = times[last], let to = times[first],
                        to.start - from.end < 0.3 {
-                        result[result.count - 1].append(CaptionBreaker.Glyph(character: "，", key: nil))
+                        result[result.count - 1].append(contentsOf: language.sentenceJoiner.map {
+                            CaptionBreaker.Glyph(character: $0, key: nil)
+                        })
                         result[result.count - 1].append(contentsOf: sentence)
                         continue
                     }
@@ -1003,7 +1016,8 @@ enum CaptionAligner {
 
         /// 音對得夠多、但數字或關鍵的字可能不一樣：降成要確認。漏講和沒辨識的判斷不受影響。
         private func markDoubts(_ drafts: inout [Draft]) {
-            let finder = CaptionDoubtFinder(script: glyphs, heard: heard, pair: pair, hit: hit, failed: failed)
+            let finder = CaptionDoubtFinder(script: glyphs, heard: heard, pair: pair, hit: hit, failed: failed,
+                                            language: language)
             for index in drafts.indices {
                 let status = drafts[index].status
                 guard status == .matched || status == .uncertain, let range = drafts[index].heard else { continue }
@@ -1247,6 +1261,9 @@ enum CaptionAligner {
 
 /// 音對上了、意思可能不同的地方：數字不一樣、相反字（買／賣）、多一個或少一個「不」。
 /// 拼音沒有聲調，四和十又當成同一個音，光看對上幾成抓不到。辨識也會寫錯，所以只標出來給人聽，不下判斷。
+/// 怎麼讀數字、哪些是相反字、哪個字在否定，都從 SpokenLanguage 拿；那邊留空，這一項就不查。
+/// 這裡寫的詞表和 isNegation 是台灣國語的規則。
+// i18n-off: 拿來比對的中文詞，不是畫面上的字
 struct CaptionDoubtFinder {
     /// 一行字幕：蓋到稿子的哪些音、聽到的哪些音。
     struct Row {
@@ -1273,7 +1290,7 @@ struct CaptionDoubtFinder {
     /// 重講的同一句，兩次的數字至少隔這麼多個音。
     private static let retakeDistance = 6
 
-    private static let opposites: [Character: Set<Character>] = {
+    static let opposites: [Character: Set<Character>] = {
         let pairs = ["買賣", "多少", "加減", "增減", "升降", "漲跌", "高低", "大小", "前後", "上下", "左右", "內外", "有無",
                      "進出", "早晚", "先後"]
         var result: [Character: Set<Character>] = [:]
@@ -1285,7 +1302,7 @@ struct CaptionDoubtFinder {
         return result
     }()
 
-    private static let negations: Set<Character> = ["不", "沒", "無", "未", "別", "勿", "非"]
+    static let negations: Set<Character> = ["不", "沒", "無", "未", "別", "勿", "非"]
     /// 這些詞裡的不是否定，多一個少一個意思不會反過來。
     private static let notNegations: [[Character]] = [
         "不過", "不管", "不論", "不但", "不僅", "不然", "不如", "不妨", "不得了", "差不多", "了不起", "對不起", "不好意思",
@@ -1323,15 +1340,20 @@ struct CaptionDoubtFinder {
     private let isInNumber: [Bool]
     /// 聽到的第幾個音有配到稿子。
     private let isPaired: [Bool]
+    // 這種語言的規則。
+    private let oppositeWords: [Character: Set<Character>]
+    private let negationWords: Set<Character>
+    private let negates: @Sendable ([Character], Int) -> Bool
+    private let numberSpelling: @Sendable (ArraySlice<Character>) -> String
 
     init(script: [CaptionBreaker.Glyph], heard: CaptionAligner.Heard, pair: [Int], hit: [Bool],
-         failed: [ClosedRange<Double>]) {
+         failed: [ClosedRange<Double>], language: SpokenLanguage) {
         let scriptText: [Character] = script.filter { $0.key != nil }.map { $0.character }
         var joined = [Bool](repeating: false, count: scriptText.count)
         for index in script.indices.dropLast() {
             if let key = script[index].key, script[index + 1].key != nil { joined[key] = true }
         }
-        let numbers = Self.numbers(script, swapping: [:])
+        let numbers = Self.numbers(script, swapping: [:], language: language)
         var inside = [Bool](repeating: false, count: scriptText.count)
         for number in numbers {
             for key in number.keys { inside[key] = true }
@@ -1356,14 +1378,19 @@ struct CaptionDoubtFinder {
         isJoined = joined
         heardKeys = heard.keys
         scriptNumbers = numbers
-        heardNumbers = Self.numbers(heard.glyphs, swapping: swaps)
+        heardNumbers = Self.numbers(heard.glyphs, swapping: swaps, language: language)
         isInNumber = inside
         var paired = [Bool](repeating: false, count: heard.keys.count)
         for other in pair where other >= 0 { paired[other] = true }
         isPaired = paired
+        oppositeWords = language.opposites
+        negationWords = language.negations
+        negates = language.isNegation
+        numberSpelling = language.numberSpelling
     }
 
-    private static func numbers(_ glyphs: [CaptionBreaker.Glyph], swapping: [Int: Character]) -> [Placed] {
+    private static func numbers(_ glyphs: [CaptionBreaker.Glyph], swapping: [Int: Character],
+                                language: SpokenLanguage) -> [Placed] {
         var text = ""
         // 第幾個 UTF-16 是哪一個字。
         var origin: [Int] = []
@@ -1374,7 +1401,7 @@ struct CaptionDoubtFinder {
             for _ in 0..<character.utf16.count { origin.append(index) }
         }
         var result: [Placed] = []
-        for number in SpokenNumbers.values(in: text) {
+        for number in language.numbers(text) {
             guard !number.range.isEmpty, number.range.upperBound <= origin.count else { continue }
             let from = origin[number.range.lowerBound]
             let to = origin[number.range.upperBound - 1]
@@ -1437,7 +1464,7 @@ struct CaptionDoubtFinder {
         if block.count != nearby.count, spelling(block.map { scriptNumbers[$0] }) == spelling(nearby) { return nil }
         if missing.count != rest.count, spelling(missing.map { scriptNumbers[$0] }) == spelling(rest) { return nil }
         if block.count != nearby.count,
-           SpokenNumbers.spelling(scriptText[from..<to]) == SpokenNumbers.spelling(heardText[lower..<upper]) {
+           numberSpelling(scriptText[from..<to]) == numberSpelling(heardText[lower..<upper]) {
             return nil
         }
         if isRunTogether(missing.map { scriptNumbers[$0] }, rest) { return nil }
@@ -1540,7 +1567,7 @@ struct CaptionDoubtFinder {
         guard other >= 0 else { return nil }
         let mine = scriptText[key]
         let said = heardText[other]
-        guard Self.opposites[mine]?.contains(said) == true else { return nil }
+        guard oppositeWords[mine]?.contains(said) == true else { return nil }
         // 「多少」「買賣」兩個字都在，配錯邊而已。
         if isBeside(scriptText, key, said) || isBeside(heardText, other, mine) { return nil }
         // 「增加」講成「減少」，兩個字都不一樣，旁邊那個一起帶走。
@@ -1650,7 +1677,7 @@ struct CaptionDoubtFinder {
         for other in [key - 2, key + 2] where other >= 0 && other < pair.count {
             let first = min(key, other)
             if pair[other] < 0, hit[first + 1], isJoined[first], isJoined[first + 1],
-               Self.doubled.contains(scriptText[first + 1]), Self.isNegation(scriptText, other) { return true }
+               Self.doubled.contains(scriptText[first + 1]), negates(scriptText, other) { return true }
         }
         return false
     }
@@ -1659,14 +1686,14 @@ struct CaptionDoubtFinder {
     private func isDoubleAdded(_ place: Int) -> Bool {
         for other in [place - 2, place + 2] where other >= 0 && other < heardText.count {
             let middle = min(place, other) + 1
-            if !isPaired[other], Self.doubled.contains(heardText[middle]), Self.isNegation(heardText, other) { return true }
+            if !isPaired[other], Self.doubled.contains(heardText[middle]), negates(heardText, other) { return true }
         }
         return false
     }
 
     /// 稿子有「不」，前後的字緊接著對上，中間沒聽到。
     private func dropped(_ key: Int) -> Found? {
-        guard pair[key] < 0, isJoined[key], Self.isNegation(scriptText, key), !isDoubleDropped(key) else { return nil }
+        guard pair[key] < 0, isJoined[key], negates(scriptText, key), !isDoubleDropped(key) else { return nil }
         // 「沒有漲」漏成「漲」，一次少兩個字。
         let candidates: [Range<Int>] = [key..<(key + 1), key..<(key + 2), max(0, key - 1)..<(key + 1)]
         for gone in candidates {
@@ -1687,8 +1714,8 @@ struct CaptionDoubtFinder {
         let other = pair[key]
         guard other >= 0, !hit[key] else { return nil }
         // 「不行」和「沒行」都是否定。
-        guard Self.negations.contains(scriptText[key]) != Self.negations.contains(heardText[other]),
-              Self.isNegation(scriptText, key) || Self.isNegation(heardText, other) else { return nil }
+        guard negationWords.contains(scriptText[key]) != negationWords.contains(heardText[other]),
+              negates(scriptText, key) || negates(heardText, other) else { return nil }
         guard key > 0, key + 1 < pair.count, isJoined[key], hit[key - 1], hit[key + 1],
               pair[key - 1] == other - 1, pair[key + 1] == other + 1 else { return nil }
         return Found(kind: .word, script: String(scriptText[key...(key + 1)]),
@@ -1701,9 +1728,10 @@ struct CaptionDoubtFinder {
         let first = pair[key] + 1
         let next = pair[key + 1]
         guard next - first == 1 || next - first == 2,
-              let place = (first..<next).first(where: { Self.isNegation(heardText, $0) }), !isDoubleAdded(place),
+              let place = (first..<next).first(where: { negates(heardText, $0) }), !isDoubleAdded(place),
               !isHarmless(Array(heardText[first..<next]), before: key, after: key + 1) else { return nil }
         return Found(kind: .word, script: String(scriptText[key + 1]), heard: String(heardText[first...next]),
                      time: heardKeys[first].start)
     }
 }
+// i18n-on

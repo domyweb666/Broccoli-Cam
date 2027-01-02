@@ -237,7 +237,7 @@ struct PatchRecorderView: View {
     /// 「‹ 第 2／3 處 ✓ ›」，跟分段錄影的分段列一樣。錄的時候、剛錄好還沒決定時不能換。
     private var stepper: some View {
         HStack(spacing: 6) {
-            stepButton(-1, symbol: "chevron.left", label: "上一處", enabled: progress.index > 0)
+            stepButton(-1, symbol: "chevron.left", label: L("上一處"), enabled: progress.index > 0)
             HStack(spacing: 6) {
                 Text("第 \(progress.index + 1)／\(progress.count) 處")
                     .font(.headline)
@@ -250,7 +250,7 @@ struct PatchRecorderView: View {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            stepButton(1, symbol: "chevron.right", label: "下一處", enabled: progress.index < progress.count - 1)
+            stepButton(1, symbol: "chevron.right", label: L("下一處"), enabled: progress.index < progress.count - 1)
         }
         .foregroundStyle(.white)
     }
@@ -390,7 +390,7 @@ struct PatchRecorderView: View {
         let wanted: CGFloat = ((layout?.height ?? 40) + TeleprompterModel.topPadding) / 0.76
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text("照著唸這\(target.lines.count > 1 ? "段" : "句")")
+                Text(target.lines.count > 1 ? "照著唸這段" : "照著唸這句")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.accent)
                 Spacer(minLength: 4)
@@ -423,7 +423,7 @@ struct PatchRecorderView: View {
     private func lengthText(_ text: String) -> String {
         let count: Int = text.filter { $0.isLetter || $0.isNumber }.count
         let seconds: Int = max(1, Int((Double(count) / max(1, settings.speechRate / 60)).rounded()))
-        return "\(count) 字，大約 \(seconds) 秒"
+        return L("\(count) 字，大約 \(seconds) 秒")
     }
 
     /// 補錄會插在哪。只留靠近接點的那幾個字，長句才不會佔掉稿子的位置。
@@ -431,9 +431,9 @@ struct PatchRecorderView: View {
         let before: String? = target.before.map { $0.count > 10 ? "…\($0.suffix(10))" : $0 }
         let after: String? = target.after.map { $0.count > 10 ? "\($0.prefix(10))…" : $0 }
         switch (before, after) {
-        case let (before?, after?): return "會接在「\(before)」和「\(after)」中間，這兩句不用唸"
-        case let (before?, nil): return "會接在「\(before)」後面，那句不用唸"
-        case let (nil, after?): return "會接在「\(after)」前面，那句不用唸"
+        case let (before?, after?): return L("會接在「\(before)」和「\(after)」中間，這兩句不用唸")
+        case let (before?, nil): return L("會接在「\(before)」後面，那句不用唸")
+        case let (nil, after?): return L("會接在「\(after)」前面，那句不用唸")
         case (nil, nil): return nil
         }
     }
@@ -445,7 +445,7 @@ struct PatchRecorderView: View {
                 let seconds: Double = recorder.startedAt.map { context.date.timeIntervalSince($0) } ?? 0
                 HStack(spacing: 6) {
                     Circle().fill(Theme.record).frame(width: 8, height: 8)
-                    Text(String(format: "%.1f 秒", max(0, seconds)))
+                    Text(L("\(String(format: "%.1f", max(0, seconds))) 秒"))
                         .font(.headline.monospacedDigit())
                         .foregroundStyle(.white)
                 }
@@ -489,9 +489,9 @@ struct PatchRecorderView: View {
     private var wayOut: some View {
         HStack(spacing: 8) {
             if case .failed(_, canRetry: true) = take.split, case .done(let url) = recorder.phase {
-                wayOutButton("再分一次") { divide(url) }
+                wayOutButton(L("再分一次")) { divide(url) }
             }
-            wayOutButton("改成一處一處錄") { switchToSteps() }
+            wayOutButton(L("改成一處一處錄")) { switchToSteps() }
         }
     }
 
@@ -517,10 +517,11 @@ struct PatchRecorderView: View {
         case .failed(let message):
             return message
         case .ready:
-            let start: String = target.match.isLandscape ? "原片是橫的，手機橫拿再錄。" : ""
-            return start + "按一次紅色鍵，照順序一口氣唸完。每句中間停一下。"
+            return target.match.isLandscape
+                ? L("原片是橫的，手機橫拿再錄。按一次紅色鍵，照順序一口氣唸完。每句中間停一下。")
+                : L("按一次紅色鍵，照順序一口氣唸完。每句中間停一下。")
         case .recording:
-            return take.reading == targets.count ? "唸完了，按停。" : nil
+            return take.reading == targets.count ? L("唸完了，按停。") : nil
         case .done:
             return splitHint
         }
@@ -529,15 +530,18 @@ struct PatchRecorderView: View {
     private var splitHint: String {
         switch take.split {
         case .none, .working:
-            return "正在分成 \(targets.count) 處"
+            return L("正在分成 \(targets.count) 處")
         case .failed(let message, canRetry: _):
-            return message + "可以重錄，或改成一處一處錄。"
+            return L("\(message)可以重錄，或改成一處一處錄。")
         case .done(let ranges):
             let lost: [String] = ranges.indices.filter { ranges[$0] == nil }.map { "\($0 + 1)" }
-            if lost.isEmpty { return "分好了，每一處都會插回自己的位置。" }
-            if lost.count == ranges.count { return "一句都沒聽到。可以重錄，或改成一處一處錄。" }
-            return "第 \(lost.joined(separator: "、")) 句沒聽到。可以重錄，或先補另外 \(ranges.count - lost.count) 處，"
-                + (lost.count > 1 ? "這幾句" : "這句") + "會留在漏講清單裡。"
+            if lost.isEmpty { return L("分好了，每一處都會插回自己的位置。") }
+            if lost.count == ranges.count { return L("一句都沒聽到。可以重錄，或改成一處一處錄。") }
+            let places: String = lost.joined(separator: L("、"))
+            let rest: Int = ranges.count - lost.count
+            return lost.count > 1
+                ? L("第 \(places) 句沒聽到。可以重錄，或先補另外 \(rest) 處，這幾句會留在漏講清單裡。")
+                : L("第 \(places) 句沒聽到。可以重錄，或先補另外 \(rest) 處，這句會留在漏講清單裡。")
         }
     }
 
@@ -549,20 +553,22 @@ struct PatchRecorderView: View {
         case .preparing:
             return nil
         case .recording:
-            return prompt.isFinished ? "唸完了，按停。" : nil
+            return prompt.isFinished ? L("唸完了，按停。") : nil
         case .done:
-            return "錄好了。不滿意可以重錄，可以就按「\(isMany ? "留用" : "用這段")」。"
+            return isMany
+                ? L("錄好了。不滿意可以重錄，可以就按「留用」。")
+                : L("錄好了。不滿意可以重錄，可以就按「用這段」。")
         case .failed(let message):
             return message
         case .ready:
-            if progress.hasCurrent { return "這一處錄好了。想換掉就再錄一次。" }
+            if progress.hasCurrent { return L("這一處錄好了。想換掉就再錄一次。") }
             if isMany, !choseSteps, progress.kept.isEmpty {
-                return "現在不能用語音辨識，沒辦法自動分段，先一處一處錄。講上面那句，講完按停。"
+                return L("現在不能用語音辨識，沒辦法自動分段，先一處一處錄。講上面那句，講完按停。")
             }
-            if target.match.isLandscape { return "原片是橫的，手機橫拿再錄。講完按停。" }
-            if guideFace != nil { return "淡淡疊著的是剛剛那支影片。坐回一樣的位置，框線變綠就可以開始。" }
-            if target.reference != nil { return "淡淡疊著的是剛剛那支影片。坐回一樣的位置再開始。" }
-            return "講上面那句，講完按停。"
+            if target.match.isLandscape { return L("原片是橫的，手機橫拿再錄。講完按停。") }
+            if guideFace != nil { return L("淡淡疊著的是剛剛那支影片。坐回一樣的位置，框線變綠就可以開始。") }
+            if target.reference != nil { return L("淡淡疊著的是剛剛那支影片。坐回一樣的位置再開始。") }
+            return L("講上面那句，講完按停。")
         }
     }
 
@@ -583,7 +589,7 @@ struct PatchRecorderView: View {
         var canRetake = false
         if case .done = recorder.phase, take.split != .working { canRetake = true }
         return controlBar(canRetake: canRetake, retake: retakeAll,
-                          title: count > 0 ? "補這 \(count) 處" : "補進去", usable: count > 0, accept: handOver)
+                          title: count > 0 ? L("補這 \(count) 處") : L("補進去"), usable: count > 0, accept: handOver)
     }
 
     private var stepControls: some View {
@@ -593,7 +599,7 @@ struct PatchRecorderView: View {
         }()
         // 右邊那顆：剛錄好是「留用」（只補一處寫「用這段」）；沒在錄、前面已經留用幾處，就能先把那幾處補進去。
         let canHandOver: Bool = done == nil && recorder.phase != .recording && !progress.kept.isEmpty
-        let title: String = canHandOver ? "補這 \(progress.kept.count) 處" : (isMany ? "留用" : "用這段")
+        let title: String = canHandOver ? L("補這 \(progress.kept.count) 處") : (isMany ? L("留用") : L("用這段"))
         return controlBar(canRetake: done != nil, retake: { recorder.retake() },
                           title: title, usable: done != nil || canHandOver) {
             if let done { keepCurrent(done) } else { handOver() }

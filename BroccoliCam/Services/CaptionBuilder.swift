@@ -9,7 +9,7 @@ enum CaptionBuilder {
     typealias Clip = (url: URL, clip: CaptionClip, offset: Double, duration: Double)
 
     /// CaptionRecognition.engine 是這個字，代表這次沒有辨識。
-    static let noEngine = "沒有辨識"
+    static let noEngine = "沒有辨識" // i18n: 存檔，拿來比對
     /// 切段辨識時前後重疊幾秒。切點剛好在一個詞中間的話兩邊都會聽錯，重疊了就各取沒被切到的那邊。
     private static let overlap = 2.0
     /// 連續幾次失敗就不再試，多半是沒有網路或用完當天的次數。
@@ -17,7 +17,8 @@ enum CaptionBuilder {
 
     /// log 和 progress（0 到 1）在背景執行緒呼叫。錄完檢查聽過的段落直接拿來用，fresh 是一律重新辨識。
     /// hearings 是各段聽到的字，沒辨識的是 nil。
-    static func build(clips: [Clip], maxChars: Int, fresh: Bool = false, log: @escaping (String) -> Void,
+    static func build(clips: [Clip], maxChars: Int, fresh: Bool = false, language: SpokenLanguage = .current,
+                      log: @escaping (String) -> Void,
                       progress: @escaping (Double) -> Void) async throws
         -> (lines: [CaptionLine], recognition: CaptionRecognition, hearings: [TakeHearing?]) {
         guard !clips.isEmpty else { throw SubtitleError.nothingToWrite }
@@ -31,7 +32,7 @@ enum CaptionBuilder {
         // 全部聽過就不碰辨識，沒有網路也做得出來。
         let mustListen: Bool = remembered.count < clips.count
         if mustListen {
-            engine = try await Engine.prepare()
+            engine = try await Engine.prepare(language)
             if engine.isOff {
                 // 有稿子就照字數平均排時間，還是給得出字幕；沒稿子就真的做不了。
                 guard !remembered.isEmpty || clips.contains(where: { hasWords($0.clip.script) }) else {
@@ -83,7 +84,8 @@ enum CaptionBuilder {
 
             let outcome = CaptionAligner.lines(script: item.clip.script, words: hearing.words.map { $0.word },
                                                failed: hearing.failed, duration: item.duration, maxChars: maxChars,
-                                               boundaries: CaptionBreaker.wordBoundaries)
+                                               language: language,
+                                               boundaries: { CaptionBreaker.wordBoundaries($0, language: language) })
             // 幾乎沒聽到的不交出去，下次才會再聽。
             if outcome.heardLittle(words: hearing.words.count, duration: item.duration) { hearings[index] = nil }
             keyCount += outcome.keyCount
@@ -99,7 +101,7 @@ enum CaptionBuilder {
 
         guard hasAudio else { throw SubtitleError.noAudio }
         if keyCount > 0 { recognition.coverage = Double(hitCount) / Double(keyCount) }
-        let mean = confidences.isEmpty ? "沒給" : String(format: "%.2f", confidences.reduce(0, +) / Double(confidences.count))
+        let mean = confidences.isEmpty ? "沒給" : String(format: "%.2f", confidences.reduce(0, +) / Double(confidences.count)) // i18n: 除錯紀錄
         log("字幕辨識：\(recognition.engine)，\(wordCount) 個詞，平均信心 \(mean)，失敗 \(recognition.failedRanges.count) 處"
             + (lastError.map { "（\($0.localizedDescription)）" } ?? ""))
         guard lines.contains(where: { !$0.text.isEmpty }) else {
@@ -162,9 +164,9 @@ enum CaptionBuilder {
     }
 
     /// 只聽一支影片，不排字幕。聽不成就丟錯；只聽到一部分的，失敗的範圍會寫在裡面。
-    static func hear(_ url: URL, script: String) async throws -> TakeHearing {
+    static func hear(_ url: URL, script: String, language: SpokenLanguage = .current) async throws -> TakeHearing {
         guard canListenQuietly else { throw SubtitleError.notAuthorized }
-        let engine = try await Engine.prepare()
+        let engine = try await Engine.prepare(language)
         guard !engine.isOff else { throw SubtitleError.unavailable }
         guard let span = try await fileSpan(AVURLAsset(url: url)) else { throw SubtitleError.noAudio }
         let duration: Double = span.upperBound - span.lowerBound
@@ -244,7 +246,7 @@ enum CaptionBuilder {
     }
 
     private static func hasWords(_ script: String) -> Bool {
-        script.contains { SpokenKeys.key(for: $0) != nil }
+        script.contains { SpokenKeys.isSpoken($0) }
     }
 
     /// 這一段的秒數換成整支影片的秒數。
@@ -260,6 +262,7 @@ enum CaptionBuilder {
         return moved
     }
 
+    // i18n-off: 除錯紀錄
     private static func summary(_ outcome: CaptionAligner.Outcome, failures: Int) -> String {
         func count(_ status: CaptionStatus) -> Int { outcome.lines.filter { $0.status == status }.count }
         var text = "\(outcome.lines.count) 句，對上 \(outcome.hitCount)/\(outcome.keyCount) 字"
@@ -269,13 +272,14 @@ enum CaptionBuilder {
         if outcome.isSparse { text += "，幾乎沒聽到" }
         return text
     }
+    // i18n-on
 
     // MARK: - 引擎
 
     /// 這支手機現在有沒有引擎可以辨識。不問權限。
-    static func hasEngine() async -> Bool {
-        if SystemCaptionRecognizer() != nil { return true }
-        return await CaptionEngines.modern() != nil
+    static func hasEngine(language: SpokenLanguage = .current) async -> Bool {
+        if SystemCaptionRecognizer(language: language) != nil { return true }
+        return await CaptionEngines.modern(language: language) != nil
     }
 
     private enum Engine {
@@ -293,7 +297,7 @@ enum CaptionBuilder {
         }
 
         /// 沒有權限會丟 SubtitleError.notAuthorized。
-        static func prepare() async throws -> Engine {
+        static func prepare(_ language: SpokenLanguage) async throws -> Engine {
             #if targetEnvironment(simulator)
             if let scenario = FakeCaptionRecognizer.scenario {
                 let off = scenario.contains("offline") || scenario.contains("unavailable")
@@ -301,9 +305,9 @@ enum CaptionBuilder {
             }
             #endif
             guard await authorize() else { throw SubtitleError.notAuthorized }
-            let system: SystemCaptionRecognizer? = SystemCaptionRecognizer()
-            // 新引擎要查得到台灣中文、模型也裝好了才有；沒有就和以前一樣只用舊引擎。
-            if let modern = await CaptionEngines.modern() { return .modern(modern, fallback: system) }
+            let system: SystemCaptionRecognizer? = SystemCaptionRecognizer(language: language)
+            // 新引擎要查得到這種語言、模型也裝好了才有；沒有就和以前一樣只用舊引擎。
+            if let modern = await CaptionEngines.modern(language: language) { return .modern(modern, fallback: system) }
             if let system { return .system(system) }
             return .off
         }

@@ -134,7 +134,7 @@ final class ExportModel: ObservableObject {
                            sound: project.sound, soundStage: ExportSound.stage(for: project, log: log),
                            purpose: .export)
         } catch {
-            phase = .failed("沒有匯出成功：\(error.localizedDescription)")
+            phase = .failed(L("沒有匯出成功：\(error.localizedDescription)"))
         }
     }
 
@@ -233,7 +233,7 @@ final class ExportModel: ObservableObject {
             }
         case .failure(let error):
             if let known = error as? PhotoSaveError, case .denied = known {
-                phase = .photoFailed(denied: true, message: "沒有照片權限")
+                phase = .photoFailed(denied: true, message: L("沒有照片權限"))
             } else {
                 phase = .photoFailed(denied: false, message: error.localizedDescription)
             }
@@ -281,7 +281,7 @@ final class ExportModel: ObservableObject {
                     self.onOriginalSaved()
                 case .failure(let error):
                     if let known = error as? PhotoSaveError, case .denied = known {
-                        self.original = .failed("沒有照片權限")
+                        self.original = .failed(L("沒有照片權限"))
                     } else {
                         self.original = .failed(error.localizedDescription)
                     }

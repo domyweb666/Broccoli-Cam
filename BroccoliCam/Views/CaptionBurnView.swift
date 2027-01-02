@@ -43,7 +43,7 @@ struct CaptionBurnView: View {
             Text("正在燒字幕")
                 .font(.headline)
                 .foregroundStyle(.white)
-            CaptionWideButton(title: "取消", prominent: false) { model.cancelBurn() }
+            CaptionWideButton(title: L("取消"), prominent: false) { model.cancelBurn() }
                 .frame(maxWidth: 220)
         }
     }
@@ -59,10 +59,10 @@ struct CaptionBurnView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
             if canLower {
-                CaptionWideButton(title: "改 1080p 繼續", prominent: true) { model.continueAt1080() }
+                CaptionWideButton(title: L("改 1080p 繼續"), prominent: true) { model.continueAt1080() }
             }
-            CaptionWideButton(title: "照樣燒", prominent: !canLower) { model.keepBurning() }
-            CaptionWideButton(title: "取消", prominent: false) { model.cancelBurn() }
+            CaptionWideButton(title: L("照樣燒"), prominent: !canLower) { model.keepBurning() }
+            CaptionWideButton(title: L("取消"), prominent: false) { model.cancelBurn() }
         }
     }
 
@@ -78,11 +78,11 @@ struct CaptionBurnView: View {
                 .foregroundStyle(.white)
             photoStatus
                 .padding(.bottom, 10)
-            CaptionWideButton(title: "分享", icon: "square.and.arrow.up", prominent: true, action: onShare)
-            CaptionWideButton(title: "存到「檔案」", icon: "folder", prominent: false, action: onExport)
+            CaptionWideButton(title: L("分享"), icon: "square.and.arrow.up", prominent: true, action: onShare)
+            CaptionWideButton(title: L("存到「檔案」"), icon: "folder", prominent: false, action: onExport)
             originalButton
-            CaptionWideButton(title: "看 SRT", icon: "doc.text", prominent: false, action: onShowSRT)
-            CaptionWideButton(title: "完成", prominent: false, action: onDone)
+            CaptionWideButton(title: L("看 SRT"), icon: "doc.text", prominent: false, action: onShowSRT)
+            CaptionWideButton(title: L("完成"), prominent: false, action: onDone)
         }
     }
 
@@ -103,15 +103,15 @@ struct CaptionBurnView: View {
         case .failed(let message):
             VStack(spacing: 4) {
                 // 第一句先講東西還在（研究 21 改善 5）。
-                photoProblem("字幕版還在，沒存進照片：\(message)")
-                CaptionTextButton(title: "再存一次") { model.saveBurnedToPhotos() }
+                photoProblem(L("字幕版還在，沒存進照片：\(message)"))
+                CaptionTextButton(title: L("再存一次")) { model.saveBurnedToPhotos() }
             }
         case .denied:
             VStack(spacing: 4) {
-                photoProblem("字幕版還在，沒有照片權限存不進去")
+                photoProblem(L("字幕版還在，沒有照片權限存不進去"))
                 HStack(spacing: 8) {
-                    CaptionTextButton(title: "前往設定", action: openSettings)
-                    CaptionTextButton(title: "再存一次") { model.saveBurnedToPhotos() }
+                    CaptionTextButton(title: L("前往設定"), action: openSettings)
+                    CaptionTextButton(title: L("再存一次")) { model.saveBurnedToPhotos() }
                 }
             }
         }
@@ -138,9 +138,9 @@ struct CaptionBurnView: View {
             .disabled(model.originalPhoto == .saving || model.originalPhoto == .saved)
             switch model.originalPhoto {
             case .denied:
-                photoProblem("沒有照片權限，存不進去")
+                photoProblem(L("沒有照片權限，存不進去"))
             case .failed:
-                photoProblem("原片還在，沒存進照片")
+                photoProblem(L("原片還在，沒存進照片"))
             default:
                 EmptyView()
             }
@@ -149,11 +149,11 @@ struct CaptionBurnView: View {
 
     private var originalTitle: String {
         switch model.originalPhoto {
-        case .saving: return "儲存中…"
-        case .saved: return "原片已存到照片"
-        case .denied: return "前往設定"
-        case .failed: return "原片再存一次"
-        case .idle: return "原片儲存到照片"
+        case .saving: return L("儲存中…")
+        case .saved: return L("原片已存到照片")
+        case .denied: return L("前往設定")
+        case .failed: return L("原片再存一次")
+        case .idle: return L("原片儲存到照片")
         }
     }
 
@@ -178,8 +178,8 @@ struct CaptionBurnView: View {
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.8))
                 .multilineTextAlignment(.center)
-            CaptionWideButton(title: "再燒一次", prominent: true) { model.startBurn() }
-            CaptionWideButton(title: "回去校對", prominent: false) { model.dismissBurn() }
+            CaptionWideButton(title: L("再燒一次"), prominent: true) { model.startBurn() }
+            CaptionWideButton(title: L("回去校對"), prominent: false) { model.dismissBurn() }
         }
     }
 

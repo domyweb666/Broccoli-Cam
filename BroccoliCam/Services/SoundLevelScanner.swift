@@ -8,8 +8,8 @@ enum SoundScanError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noAudio: return "這支影片沒有聲音，找不到空白和停頓。"
-        case .unreadable(let reason): return "讀不到影片的聲音：\(reason)"
+        case .noAudio: return L("這支影片沒有聲音，找不到空白和停頓。")
+        case .unreadable(let reason): return L("讀不到影片的聲音：\(reason)")
         }
     }
 }
@@ -27,7 +27,7 @@ enum SoundLevelScanner {
 
     /// 掃一支影片（或排好的時間軸）。所有聲音軌都讀，同一格取最大聲的那一條、那一個聲道。
     static func scan(_ asset: AVAsset, window: Double = AutoCut.levelWindow) async throws -> SoundLevels {
-        guard window > 0 else { throw SoundScanError.unreadable("小窗長度不對") }
+        guard window > 0 else { throw SoundScanError.unreadable(L("小窗長度不對")) }
         let tracks: [AVAssetTrack] = try await asset.loadTracks(withMediaType: .audio)
         guard !tracks.isEmpty else { throw SoundScanError.noAudio }
         let length: CMTime = try await asset.load(.duration)
@@ -63,10 +63,10 @@ enum SoundLevelScanner {
         ]
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
         output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { throw SoundScanError.unreadable("不能讀這種聲音格式") }
+        guard reader.canAdd(output) else { throw SoundScanError.unreadable(L("不能讀這種聲音格式")) }
         reader.add(output)
         guard reader.startReading() else {
-            throw SoundScanError.unreadable(reader.error?.localizedDescription ?? "開不起來")
+            throw SoundScanError.unreadable(reader.error?.localizedDescription ?? L("開不起來"))
         }
         defer { if reader.status == .reading { reader.cancelReading() } }
 
@@ -81,7 +81,7 @@ enum SoundLevelScanner {
             accumulate(buffer, window: window, count: count, sums: &sums, frames: &frames)
         }
         if reader.status == .failed {
-            throw SoundScanError.unreadable(reader.error?.localizedDescription ?? "讀到一半失敗")
+            throw SoundScanError.unreadable(reader.error?.localizedDescription ?? L("讀到一半失敗"))
         }
 
         var levels = [Float](repeating: SoundLevels.silent, count: count)

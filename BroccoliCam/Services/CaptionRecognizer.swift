@@ -3,7 +3,7 @@ import Foundation
 import Speech
 
 struct CaptionRecognizerInfo {
-    /// 給人看的名字，例如「裝置端」「連網」。
+    /// 例如「裝置端」「連網」。存進專案、寫進除錯紀錄，畫面上看不到。
     let engine: String
     let onDevice: Bool
     /// 一次最多聽幾秒。nil 是不限。
@@ -29,9 +29,9 @@ enum CaptionRecognizerError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noSpeech, .maybeSilent: return "沒有聽到人聲。"
+        case .noSpeech, .maybeSilent: return L("沒有聽到人聲。")
         case .partial(_, let reason): return reason
-        case .timedOut: return "語音辨識等太久沒有回應。"
+        case .timedOut: return L("語音辨識等太久沒有回應。")
         case .cannotReadAudio(let reason): return reason
         }
     }
@@ -42,15 +42,15 @@ final class SystemCaptionRecognizer: CaptionRecognizing {
     let info: CaptionRecognizerInfo
     private let recognizer: SFSpeechRecognizer
 
-    /// 這支手機現在不能辨識中文就是 nil。
-    init?() {
-        guard let recognizer = SFSpeechRecognizer(locale: SpeechFollower.locale), recognizer.isAvailable else {
+    /// 這支手機現在不能辨識這種語言就是 nil。
+    init?(language: SpokenLanguage = .current) {
+        guard let recognizer = SFSpeechRecognizer(locale: language.locale), recognizer.isAvailable else {
             return nil
         }
         self.recognizer = recognizer
         let onDevice = recognizer.supportsOnDeviceRecognition
         // 連網辨識一次大約只吃一分鐘，裝置端沒有這個限制。
-        info = CaptionRecognizerInfo(engine: onDevice ? "裝置端" : "連網", onDevice: onDevice,
+        info = CaptionRecognizerInfo(engine: onDevice ? "裝置端" : "連網", onDevice: onDevice, // i18n: 存檔、除錯紀錄
                                      maxSeconds: onDevice ? nil : 50)
     }
 
@@ -103,7 +103,7 @@ final class SystemCaptionRecognizer: CaptionRecognizing {
     /// 把影片的一段聲音抽成 m4a，辨識只吃聲音檔。新引擎也用這個，兩邊的時間才會從同一個地方算起。
     static func exportAudio(_ asset: AVAsset, range: CMTimeRange) async throws -> URL {
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
-            throw CaptionRecognizerError.cannotReadAudio("無法抽出聲音")
+            throw CaptionRecognizerError.cannotReadAudio(L("無法抽出聲音"))
         }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("broccoli-audio-\(UUID().uuidString).m4a")
@@ -123,7 +123,7 @@ final class SystemCaptionRecognizer: CaptionRecognizing {
         guard session.status == .completed else {
             try? FileManager.default.removeItem(at: url)
             try Task.checkCancellation()
-            throw CaptionRecognizerError.cannotReadAudio(session.error?.localizedDescription ?? "無法抽出聲音")
+            throw CaptionRecognizerError.cannotReadAudio(session.error?.localizedDescription ?? L("無法抽出聲音"))
         }
         return url
     }
@@ -237,6 +237,7 @@ final class SystemCaptionRecognizer: CaptionRecognizing {
 }
 
 #if targetEnvironment(simulator)
+// i18n-off: 模擬器測試用的假辨識，講的是台灣國語
 /// 測試用：模擬器沒有中文辨識，照稿子編出聽到的字和時間。
 /// UserDefaults 的 debugFakeCaptions 寫情境，用逗號隔開：normal、missing（漏第二句）、extra（第一句後面多講）、
 /// repeat（第一句講兩次）、misheard（最後一句一半聽錯）、fail（後半辨識失敗）、silent（什麼都沒聽到）、
@@ -403,4 +404,5 @@ struct FakeCaptionRecognizer: CaptionRecognizing {
         return result
     }
 }
+// i18n-on
 #endif

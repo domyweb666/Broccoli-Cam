@@ -18,7 +18,7 @@ struct ScriptBackupSection: View {
     var body: some View {
         Section {
             ShareLink(item: file, preview: SharePreview(ScriptBackupFile.name)) {
-                SettingsRowLabel(title: "匯出稿子和範本", icon: "square.and.arrow.up.on.square")
+                SettingsRowLabel(title: L("匯出稿子和範本"), icon: "square.and.arrow.up.on.square")
             }
             importRow
         } header: {
@@ -37,7 +37,7 @@ struct ScriptBackupSection: View {
         Button {
             isPicking = true
         } label: {
-            SettingsRowLabel(title: isReading ? "匯入中…" : "匯入稿子和範本", icon: "square.and.arrow.down")
+            SettingsRowLabel(title: isReading ? L("匯入中…") : L("匯入稿子和範本"), icon: "square.and.arrow.down")
         }
         .disabled(isReading)
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.json]) { result in
@@ -79,21 +79,26 @@ struct ScriptBackupSection: View {
     }
 
     private static func success(scripts: Int, templates: Int) -> Notice {
-        var parts: [String] = []
-        if scripts > 0 { parts.append("\(scripts) 篇稿子") }
-        if templates > 0 { parts.append("\(templates) 份範本") }
-        guard !parts.isEmpty else {
-            return Notice(title: "沒有新的要加", message: "檔案裡的稿子和範本，這支手機都有了。")
+        guard scripts > 0 || templates > 0 else {
+            return Notice(title: L("沒有新的要加"), message: L("檔案裡的稿子和範本，這支手機都有了。"))
         }
-        return Notice(title: "匯入好了", message: "加了 \(parts.joined(separator: "、"))。")
+        let message: String
+        if templates <= 0 {
+            message = L("加了 \(scripts) 篇稿子。")
+        } else if scripts <= 0 {
+            message = L("加了 \(templates) 份範本。")
+        } else {
+            message = L("加了 \(scripts) 篇稿子、\(templates) 份範本。")
+        }
+        return Notice(title: L("匯入好了"), message: message)
     }
 
     private static func failure(_ error: ScriptBackup.ReadError) -> Notice {
         switch error {
         case .notBackup:
-            return Notice(title: "匯入失敗", message: "這個檔案打不開，或不是河馬相機匯出的檔案。")
+            return Notice(title: L("匯入失敗"), message: L("這個檔案打不開，或不是河馬相機匯出的檔案。"))
         case .tooNew:
-            return Notice(title: "匯入失敗", message: "這個檔案是新版河馬相機匯出的。先更新 App，再匯入一次。")
+            return Notice(title: L("匯入失敗"), message: L("這個檔案是新版河馬相機匯出的。先更新 App，再匯入一次。"))
         }
     }
 }

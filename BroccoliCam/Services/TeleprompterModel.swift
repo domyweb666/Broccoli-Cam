@@ -128,7 +128,7 @@ final class PromptLayout {
                 center: rect.minY + baseline - fontSize * 0.38,
                 // 分段線也不當跳轉的目的地，跳過去會停在一條線上。
                 isBlank: content.isEmpty || isDivider,
-                dividerLabel: isDivider ? "第 \(dividers + 1) 段" : nil
+                dividerLabel: isDivider ? L("第 \(dividers + 1) 段") : nil
             ))
             bottom = max(bottom, rect.maxY)
         }

@@ -128,6 +128,8 @@ enum CaptionRenderer {
     /// 這一張用什麼字型、什麼顏色。
     private struct Ink {
         let fontName: String
+        /// 缺字借別的字型時，要借哪種語言的字形。
+        let language: String
         let text: CGColor
         let mark: CGColor
         /// 底框的顏色，沒有底框是 nil。
@@ -139,6 +141,7 @@ enum CaptionRenderer {
 
         init(_ style: CaptionStyle) {
             fontName = CaptionFontStore.shared.usableName(style.font)
+            language = SpokenLanguage.current.textLanguage
             var fill: CaptionColor = .white
             var under: CGColor?
             switch style.look {
@@ -530,8 +533,7 @@ enum CaptionRenderer {
             kCTFontAttributeName as String: font,
             // 顏色由畫布決定。
             kCTForegroundColorFromContextAttributeName as String: true,
-            // 缺字借別的字型時，要借繁體的字形。
-            kCTLanguageAttributeName as String: "zh-Hant"
+            kCTLanguageAttributeName as String: ink.language
         ]
         guard let emphasis, NSMaxRange(emphasis) <= (text as NSString).length else {
             return CFAttributedStringCreate(kCFAllocatorDefault, text as CFString, attributes as CFDictionary)
@@ -540,7 +542,7 @@ enum CaptionRenderer {
         let marked = NSMutableAttributedString(string: text, attributes: [
             key(kCTFontAttributeName): font,
             key(kCTForegroundColorFromContextAttributeName): true,
-            key(kCTLanguageAttributeName): "zh-Hant"
+            key(kCTLanguageAttributeName): ink.language
         ])
         let big: CTFont = CTFontCreateWithName(ink.fontName as CFString, size * emphasisScale, nil)
         marked.addAttributes([

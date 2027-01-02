@@ -102,7 +102,7 @@ struct PatchTakeList: View {
     private func note(_ mark: Row.Mark) -> some View {
         switch mark {
         case .heard(let seconds):
-            Text(String(format: "%.1f 秒", seconds))
+            Text(L("\(String(format: "%.1f", seconds)) 秒"))
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(CutLook.text72)
         case .lost:

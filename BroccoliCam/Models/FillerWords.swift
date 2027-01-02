@@ -1,6 +1,7 @@
 import Foundation
 
 /// 口頭禪：從字幕每個詞的時間找出「嗯」「呃」「那個」「然後」「就是」，列出來給人挑要不要剪。純算術，不碰影片。
+/// 詞表在 SpokenLanguage。
 ///
 /// - 只列不剪：「那個人」「然後我們」是正常講話，機器分不出來，所以每一處都要使用者自己勾。
 /// - 勾了就是一條自己剪的剪法（reason = .manual、沒有 lineID），跟剪一句走同一套：救回、復原、匯出都不用另外做。
@@ -10,15 +11,6 @@ import Foundation
 /// - 句子外面單獨的一聲「嗯」對字幕時不會排成一句（CaptionAligner），句子裡找不到；
 ///   有整支聽到的字（Input.heard）才找得到。
 enum FillerWords {
-    // MARK: - 詞表
-
-    /// 句子裡的語助詞。連著的算一處。
-    static let sounds: Set<Character> = ["嗯", "呃", "ㄜ"]
-    /// 句子外面單獨出現才算的：「好啊」「對喔」的啊、喔是正常講話。跟對字幕時不算字數的那幾個一樣（CaptionAligner）。
-    static let looseSounds: Set<Character> = ["嗯", "呃", "ㄜ", "啊", "欸", "ㄟ", "喔", "哦", "唉"]
-    /// 常常是正常用詞的。長的排前面，「就是說」才不會被拆成「就是」。
-    static let phrases: [[Character]] = ["就是說", "那個", "然後", "就是"].map { Array($0) }
-
     // MARK: - 門檻
 
     /// 前後文各帶幾個字。
@@ -89,7 +81,7 @@ enum FillerWords {
     // MARK: - 偵測
 
     /// 找一次，回每一處（照時間排）。漏講的、沒辨識到的句子不找。
-    static func detect(_ input: Input) -> [Candidate] {
+    static func detect(_ input: Input, language: SpokenLanguage = .current) -> [Candidate] {
         let duration: Double = input.duration.isFinite ? max(0, input.duration) : 0
         guard duration > 0 else { return [] }
         // 有人在講話的範圍，剪的時候不能碰。漏講的不算（時間是猜的），沒辨識到的算（那裡可能有人在講）。
@@ -111,7 +103,7 @@ enum FillerWords {
 
         var found: [Candidate] = []
         for line in input.lines where line.isSpoken {
-            for hit in hits(in: line) {
+            for hit in hits(in: line, language: language) {
                 let own: EditTimeline.Span = EditTimeline.Span(start: line.words[hit.words.lowerBound].start,
                                                                end: line.words[hit.words.upperBound - 1].end)
                 guard let cut = cutSpan(for: own, among: speech, duration: duration) else { continue }
@@ -123,7 +115,7 @@ enum FillerWords {
         }
         for word in outside {
             let letters: [Character] = AutoCut.letters(word.text)
-            guard !letters.isEmpty, letters.allSatisfy({ looseSounds.contains($0) }) else { continue }
+            guard !letters.isEmpty, end(of: language.looseSounds, in: letters, from: 0) == letters.count else { continue }
             let own: EditTimeline.Span = EditTimeline.Span(start: word.start, end: word.end)
             guard let cut = cutSpan(for: own, among: speech, duration: duration) else { continue }
             found.append(Candidate(id: "loose-\(Int((word.start * 1000).rounded()))", kind: .sound,
@@ -145,7 +137,7 @@ enum FillerWords {
     }
 
     /// 一句裡的口頭禪。每個詞都要有時間、照時間排，不然整句跳過。
-    private static func hits(in line: CaptionLine) -> [Hit] {
+    private static func hits(in line: CaptionLine, language: SpokenLanguage) -> [Hit] {
         let words: [CaptionWord] = line.words
         guard !words.isEmpty, words.allSatisfy({ isTimed($0) }),
               zip(words, words.dropFirst()).allSatisfy({ pair in pair.0.start <= pair.1.start + AutoCut.tolerance })
@@ -162,12 +154,11 @@ enum FillerWords {
         var result: [Hit] = []
         var index: Int = 0
         while index < letters.count {
-            var stop: Int = index
+            var stop: Int = end(of: language.fillerSounds, in: letters, from: index)
             var kind: Kind = .sound
-            while stop < letters.count, sounds.contains(letters[stop]) { stop += 1 }
             if stop == index {
                 kind = .phrase
-                for phrase in phrases where stop == index {
+                for phrase in language.fillerPhrases where stop == index {
                     let end: Int = index + phrase.count
                     if end <= letters.count, Array(letters[index..<end]) == phrase { stop = end }
                 }
@@ -188,6 +179,18 @@ enum FillerWords {
             index = stop
         }
         return result
+    }
+
+    /// 從 start 開始連著的語助詞到哪裡為止。一個都沒有就是 start。
+    private static func end(of sounds: [[Character]], in letters: [Character], from start: Int) -> Int {
+        var stop: Int = start
+        while let sound = sounds.first(where: { begins($0, in: letters, at: stop) }) { stop += sound.count }
+        return stop
+    }
+
+    private static func begins(_ sound: [Character], in letters: [Character], at index: Int) -> Bool {
+        let end: Int = index + sound.count
+        return !sound.isEmpty && end <= letters.count && letters[index..<end].elementsEqual(sound)
     }
 
     /// 勾了要剪掉的範圍。算法照 AutoCut.manualCut：前面有空白就從開口前 pauseKeep 秒剪起（不早於前一個字講完再加

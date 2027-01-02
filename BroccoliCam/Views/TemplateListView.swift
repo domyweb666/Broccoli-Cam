@@ -72,7 +72,7 @@ struct TemplateListView: View {
                     }
                 }
             } header: {
-                header("我的範本")
+                header(L("我的範本"))
             }
             ForEach(TemplateCategory.allCases) { category in
                 Section {
@@ -186,14 +186,14 @@ struct TemplateListView: View {
     private func duplicate(_ entry: TemplateEntry) {
         let copied: UUID? = withAnimation { templates.duplicate(entry.ref) }
         guard let id = copied else { return }
-        undo = UndoNote("已複製到我的範本") {
+        undo = UndoNote(L("已複製到我的範本")) {
             withAnimation { templates.delete(id) }
         }
     }
 
     private func revert(_ entry: TemplateEntry) {
         guard case .builtin(let id) = entry.ref, let old = templates.revert(id) else { return }
-        undo = UndoNote("已還原成原本的") {
+        undo = UndoNote(L("已還原成原本的")) {
             templates.update(entry.ref, name: old.name, body: old.body)
         }
     }
@@ -208,8 +208,8 @@ struct TemplateListView: View {
     // MARK: - 刪除確認
 
     private var deleteTitle: String {
-        guard let entry = pendingDelete else { return "刪除這個範本？" }
-        return "刪除「\(entry.name.prefix(20))」？"
+        guard let entry = pendingDelete else { return L("刪除這個範本？") }
+        return L("刪除「\(String(entry.name.prefix(20)))」？")
     }
 
     private var deleteShown: Binding<Bool> {
@@ -393,6 +393,6 @@ private struct TemplateText: View {
 
     /// 旁白不唸底線符號，唸「空格」。
     private static func spoken(_ pieces: [TemplateLine.Piece]) -> String {
-        pieces.map { $0.isBlank ? "空格" : $0.text }.joined()
+        pieces.map { $0.isBlank ? L("空格") : $0.text }.joined()
     }
 }

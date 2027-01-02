@@ -72,7 +72,7 @@ final class SpeechActivityMonitor: ObservableObject {
     func refreshRoute() {
         let inputs = AVAudioSession.sharedInstance().currentRoute.inputs
         let text = inputs.map { "\($0.portName) [\($0.portType.rawValue)]" }.joined(separator: ", ")
-        route = text.isEmpty ? "無輸入" : text
+        route = text.isEmpty ? "無輸入" : text  // i18n: 只進紀錄和除錯資訊
     }
 
     /// 音量條上看得出差別：夾在 -60…0 之後差 levelStep 以上。

@@ -90,7 +90,7 @@ struct PolishedSoundStage: ExportSoundStage {
         if let cache, let hit = cache.load(duration: job.duration) {
             try files.copyItem(at: hit.url, to: job.output)
             progress(1)
-            log.write("匯出：聲音用完成頁處理好的那一份")
+            log.write("匯出：聲音用完成頁處理好的那一份")  // i18n: 紀錄
             return true
         }
         let sink = log
@@ -102,7 +102,7 @@ struct PolishedSoundStage: ExportSoundStage {
             do {
                 try cache.store(job.output, result: result, move: false)
             } catch {
-                log.write("聲音優化：處理好的聲音沒存進專案資料夾（下次要再算）：\(error.localizedDescription)")
+                log.write("聲音優化：處理好的聲音沒存進專案資料夾（下次要再算）：\(error.localizedDescription)")  // i18n: 紀錄
             }
         }
         return true

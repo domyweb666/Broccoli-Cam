@@ -1,6 +1,6 @@
 import Foundation
 
-/// 把文字轉成「比對用的音」序列：只留會唸出來的字，中文字轉成不帶聲調的拼音。
+/// 把文字轉成「比對用的音」序列：只留會唸出來的字，中文字轉成不帶聲調的拼音（怎麼轉在 SpokenLanguage）。
 /// 語音辨識常把字認成同音字（的／得、在／再），用音比對才對得上稿子。
 enum SpokenKeys {
     struct Key {
@@ -10,19 +10,20 @@ enum SpokenKeys {
         let utf16Offset: Int
     }
 
-    private static var cache: [Character: String] = [:]
-    /// 稿子寫 3、聽到三（或反過來）是同一個音。
-    private static let digits: [Character: String] = [
-        "0": "ling", "1": "yi", "2": "er", "3": "san", "4": "si",
-        "5": "wu", "6": "liu", "7": "qi", "8": "ba", "9": "jiu"
-    ]
+    /// 同一個字在不同語言是不同的音，鑰匙要帶語言。
+    private struct CacheKey: Hashable {
+        let language: String
+        let character: Character
+    }
+
+    private static var cache: [CacheKey: String] = [:]
     private static let lock = NSLock()
 
-    static func keys(of text: String) -> [Key] {
+    static func keys(of text: String, language: SpokenLanguage = .current) -> [Key] {
         var result: [Key] = []
         var offset = 0
         for character in text {
-            if let value = key(for: character) {
+            if let value = key(for: character, language: language) {
                 result.append(Key(value: value, utf16Offset: offset))
             }
             offset += character.utf16.count
@@ -30,29 +31,45 @@ enum SpokenKeys {
         return result
     }
 
+    /// 會唸出來的字（不是標點、空白）。哪一種語言都一樣。
+    static func isSpoken(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber
+    }
+
+    /// 有幾個會唸出來的字，也就是 keys 有幾個。
+    static func count(in text: String) -> Int {
+        text.reduce(0) { $0 + (isSpoken($1) ? 1 : 0) }
+    }
+
     /// 標點和空白回傳 nil。
-    static func key(for character: Character) -> String? {
-        guard character.isLetter || character.isNumber else { return nil }
-        if let digit = digits[character] { return digit }
+    static func key(for character: Character, language: SpokenLanguage = .current) -> String? {
+        guard isSpoken(character) else { return nil }
+        if let digit = language.digitSounds[character] { return digit }
         if character.isASCII {
             return String(character).lowercased()
         }
+        let place = CacheKey(language: language.id, character: character)
         lock.lock()
-        let cached = cache[character]
+        let cached = cache[place]
         lock.unlock()
         if let cached { return cached }
 
+        let value = language.sound(character)
+
+        lock.lock()
+        cache[place] = value
+        lock.unlock()
+        return value
+    }
+
+    /// 中文字轉成不帶聲調的拼音。
+    static func pinyin(_ character: Character) -> String {
         let source = String(character)
         let latin = source.applyingTransform(.mandarinToLatin, reverse: false) ?? source
         let plain = (latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin)
             .lowercased()
             .replacingOccurrences(of: " ", with: "")
-        let value = plain.isEmpty ? source : plain
-
-        lock.lock()
-        cache[character] = value
-        lock.unlock()
-        return value
+        return plain.isEmpty ? source : plain
     }
 }
 
@@ -68,11 +85,16 @@ final class SpokenScriptCache {
         let stops: [SpeechLead.Stop]
     }
 
+    /// 哪種語言、稿子全文。
+    private struct Key: Hashable {
+        let language: String
+        let text: String
+    }
+
     private let lock = NSLock()
-    /// 以稿子全文當 key。
-    private var entries: [String: Entry] = [:]
+    private var entries: [Key: Entry] = [:]
     /// 最近一次換稿要的那幾段。背景算好時已經換掉的就不留。
-    private var wanted: Set<String> = []
+    private var wanted: Set<Key> = []
     private let queue = DispatchQueue(label: "org.domyweb.broccolicam.spoken-keys", qos: .utility)
     /// 當下算的也會留著，太多就只留最近一次換稿要的。
     private static let limit = 24
@@ -80,8 +102,8 @@ final class SpokenScriptCache {
     private init() {}
 
     /// 換稿了：這幾段先在背景算好。不在這批裡的舊結果丟掉。
-    func prepare(_ texts: [String]) {
-        let next = Set(texts.filter { !$0.isEmpty })
+    func prepare(_ texts: [String], language: SpokenLanguage = .current) {
+        let next: Set<Key> = Set(texts.filter { !$0.isEmpty }.map { Key(language: language.id, text: $0) })
         lock.lock()
         wanted = next
         entries = entries.filter { next.contains($0.key) }
@@ -89,42 +111,43 @@ final class SpokenScriptCache {
         lock.unlock()
         guard !missing.isEmpty else { return }
         queue.async {
-            for text in missing {
+            for key in missing {
                 self.lock.lock()
-                let needed = self.wanted.contains(text) && self.entries[text] == nil
+                let needed = self.wanted.contains(key) && self.entries[key] == nil
                 self.lock.unlock()
                 guard needed else { continue }
-                let entry = Self.compute(text)
+                let entry = Self.compute(key.text, language: language)
                 self.lock.lock()
-                if self.wanted.contains(text) { self.entries[text] = entry }
+                if self.wanted.contains(key) { self.entries[key] = entry }
                 self.lock.unlock()
             }
         }
     }
 
     /// 這篇稿子的音和句子邊界。背景還沒算好就當下算。
-    func entry(for text: String) -> Entry {
+    func entry(for text: String, language: SpokenLanguage = .current) -> Entry {
+        let key = Key(language: language.id, text: text)
         lock.lock()
-        let known = entries[text]
+        let known = entries[key]
         lock.unlock()
         if let known { return known }
-        let entry = Self.compute(text)
+        let entry = Self.compute(text, language: language)
         lock.lock()
         if entries.count >= Self.limit {
             let keep = wanted
             entries = entries.filter { keep.contains($0.key) }
         }
-        entries[text] = entry
+        entries[key] = entry
         lock.unlock()
         return entry
     }
 
-    func keys(for text: String) -> [SpokenKeys.Key] {
-        entry(for: text).keys
+    func keys(for text: String, language: SpokenLanguage = .current) -> [SpokenKeys.Key] {
+        entry(for: text, language: language).keys
     }
 
-    private static func compute(_ text: String) -> Entry {
-        let keys = SpokenKeys.keys(of: text)
-        return Entry(keys: keys, stops: SpeechLead.sentenceStops(in: text, keys: keys))
+    private static func compute(_ text: String, language: SpokenLanguage) -> Entry {
+        let keys = SpokenKeys.keys(of: text, language: language)
+        return Entry(keys: keys, stops: SpeechLead.sentenceStops(in: text, keys: keys, language: language))
     }
 }

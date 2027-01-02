@@ -268,7 +268,7 @@ final class FinishModel: ObservableObject {
                 originalLength = project.unpatchedDuration
                 if previewLength <= 0 { previewLength = originalLength }
             } else {
-                problem = "這個專案這次讀不到，等一下再試。"
+                problem = L("這個專案這次讀不到，等一下再試。")
             }
         }
         sound.sync(project)
@@ -357,9 +357,9 @@ final class FinishModel: ObservableObject {
                 current.updatedAt = Date()
                 try await save(current, backup: true)
                 project = current
-                show("這支不加字幕了")
+                show(L("這支不加字幕了"))
             } catch {
-                problem = "沒有改成功：\(error.localizedDescription)"
+                problem = L("沒有改成功：\(error.localizedDescription)")
             }
             isBusy = false
         }
@@ -375,7 +375,7 @@ final class FinishModel: ObservableObject {
             try await save(current)
             project = current
         } catch {
-            problem = "字幕專案沒存成功：\(error.localizedDescription)"
+            problem = L("字幕專案沒存成功：\(error.localizedDescription)")
         }
     }
 
@@ -406,7 +406,7 @@ final class FinishModel: ObservableObject {
             project = current
             return current.id
         } catch {
-            problem = "「畫面」打不開：\(error.localizedDescription)"
+            problem = L("「畫面」打不開：\(error.localizedDescription)")
             return nil
         }
     }
@@ -437,7 +437,7 @@ final class FinishModel: ObservableObject {
             project = latest
             reloadPreview()
         } catch {
-            problem = "「我的風格」沒套上：\(error.localizedDescription)"
+            problem = L("「我的風格」沒套上：\(error.localizedDescription)")
         }
     }
 
@@ -481,7 +481,7 @@ final class FinishModel: ObservableObject {
                 sound.sync(current)
                 reloadPreview()
             } catch {
-                problem = "聲音設定沒存成功：\(error.localizedDescription)"
+                problem = L("聲音設定沒存成功：\(error.localizedDescription)")
             }
             isBusy = false
         }
@@ -559,7 +559,7 @@ final class FinishModel: ObservableObject {
                     levels = try await SoundLevelScanner.scan(current)
                 } catch {
                     if error is CancellationError || Task.isCancelled { throw CancellationError() }
-                    tidyLog("一鍵整理掃音量失敗：\(error.localizedDescription)")
+                    tidyLog("一鍵整理掃音量失敗：\(error.localizedDescription)")  // i18n: 紀錄
                     levels = nil
                 }
                 try Task.checkCancellation()
@@ -590,18 +590,18 @@ final class FinishModel: ObservableObject {
                 sound.sync(current)
                 let summary = current.cutSummary
                 if summary.isTooShort {
-                    show("剪完太短，這次整支沒剪")
+                    show(L("剪完太短，這次整支沒剪"))
                 } else if summary.count == 0 {
-                    show("沒有找到要剪的地方")
+                    show(L("沒有找到要剪的地方"))
                 }
-                tidyLog("一鍵整理：剪掉 \(summary.count) 處，聲音優化打開")
+                tidyLog("一鍵整理：剪掉 \(summary.count) 處，聲音優化打開")  // i18n: 紀錄
                 reloadPreview()
             } catch {
                 if held { tidyHold(false) }
                 tidy = .idle
                 if !(error is CancellationError), !Task.isCancelled {
-                    problem = "一鍵整理沒有做完：\(error.localizedDescription)"
-                    tidyLog("一鍵整理失敗：\(error.localizedDescription)")
+                    problem = L("一鍵整理沒有做完：\(error.localizedDescription)")
+                    tidyLog("一鍵整理失敗：\(error.localizedDescription)")  // i18n: 紀錄
                 }
                 // 對到一半的字幕可能已經存了，專案重讀一次。
                 project = await Self.existingProject(for: video)
@@ -652,7 +652,7 @@ final class FinishModel: ObservableObject {
                 sound.sync(current)
                 reloadPreview()
             } catch {
-                problem = "沒有復原成功：\(error.localizedDescription)"
+                problem = L("沒有復原成功：\(error.localizedDescription)")
             }
             isBusy = false
         }
@@ -828,7 +828,7 @@ final class FinishModel: ObservableObject {
             }
             project = current
             guard !current.lines.isEmpty else {
-                problem = "沒有對到字幕，找不到漏講的那句"
+                problem = L("沒有對到字幕，找不到漏講的那句")
                 return []
             }
             if known == nil { known = try await CaptionBridge.timeline(current) }
@@ -848,16 +848,16 @@ final class FinishModel: ObservableObject {
                 found.append(ids)
             }
             guard !found.isEmpty else {
-                problem = "字幕裡找不到這句漏講，可以到「剪輯」裡補錄"
+                problem = L("字幕裡找不到這句漏講，可以到「剪輯」裡補錄")
                 return []
             }
             let targets: [PatchTarget] = await PatchFlow.targets(project: current, groups: found, look: look)
-            if targets.isEmpty { problem = "補錄畫面打不開，再試一次" }
+            if targets.isEmpty { problem = L("補錄畫面打不開，再試一次") }
             isPatchScreenUp = !targets.isEmpty
             return targets
         } catch {
             if held { hold(false) }
-            problem = "補錄畫面打不開：\(error.localizedDescription)"
+            problem = L("補錄畫面打不開：\(error.localizedDescription)")
             log("補錄準備失敗：\(error.localizedDescription)")
             return []
         }
@@ -895,13 +895,13 @@ final class FinishModel: ObservableObject {
                 lightUp(made.snapshots.map(\.patch))
                 sound.sync(made.project)
                 reloadPreview()
-                show(made.snapshots.count > 1 ? "補好 \(made.snapshots.count) 處" : "補好了")
+                show(made.snapshots.count > 1 ? L("補好 \(made.snapshots.count) 處") : L("補好了"))
                 if let error = made.error {
-                    problem = "有 \(takes.count - made.snapshots.count) 處沒加進去：\(error.localizedDescription)"
+                    problem = L("有 \(takes.count - made.snapshots.count) 處沒加進去：\(error.localizedDescription)")
                     log("補錄有幾處沒加進去：\(error.localizedDescription)")
                 }
             } catch {
-                problem = "補錄沒加進去：\(error.localizedDescription)"
+                problem = L("補錄沒加進去：\(error.localizedDescription)")
                 log("補錄沒加進去：\(error.localizedDescription)")
             }
             isPatching = false
@@ -929,9 +929,9 @@ final class FinishModel: ObservableObject {
                 PatchFlow.discardFile(of: snapshot, unlessUsedBy: current)
                 sound.sync(current)
                 reloadPreview()
-                show("復原了")
+                show(L("復原了"))
             } catch {
-                problem = "沒有復原成功：\(error.localizedDescription)"
+                problem = L("沒有復原成功：\(error.localizedDescription)")
             }
             isPatching = false
         }

@@ -93,29 +93,29 @@ enum UpdateNoticeMetric {
     static let motion = Animation.smooth(duration: 0.25)
 }
 
-/// 這包畫面上的字
+/// 這包畫面上的字。L() 在 App/Localized.swift，這包搬到別款 app 時要一起帶過去
 enum UpdateNoticeText {
-    static let toggle = "產品更新"
-    static let updateTitle = "有新版本"
-    static let openStore = "前往 App Store"
-    static let later = "之後再說"
-    static let close = "關閉"
-    static let whatsNewTitle = "新功能"
-    static let gotIt = "知道了"
+    static let toggle = L("產品更新")
+    static let updateTitle = L("有新版本")
+    static let openStore = L("前往 App Store")
+    static let later = L("之後再說")
+    static let close = L("關閉")
+    static let whatsNewTitle = L("新功能")
+    static let gotIt = L("知道了")
 
     // 測試開關那一區
-    static let testTitle = "更新提示測試"
-    static let testUpdate = "模擬有新版本"
-    static let testWhatsNew = "模擬剛更新完"
-    static let testClear = "清除更新提示紀錄"
-    static let testCleared = "已清除"
-    static let testFooter = "只有測試版看得到這一區。"
+    static let testTitle = L("更新提示測試")
+    static let testUpdate = L("模擬有新版本")
+    static let testWhatsNew = L("模擬剛更新完")
+    static let testClear = L("清除更新提示紀錄")
+    static let testCleared = L("已清除")
+    static let testFooter = L("只有測試版看得到這一區。")
     static let sampleLines = [
-        "這一版還沒寫新功能，先放兩行示範文字。",
-        "寫好之後，這裡會換成真的內容。"
+        L("這一版還沒寫新功能，先放兩行示範文字。"),
+        L("寫好之後，這裡會換成真的內容。")
     ]
 
     static func updateBody(appName: String, version: String) -> String {
-        "\(appName) \(version) 可以更新了"
+        L("\(appName) \(version) 可以更新了")
     }
 }

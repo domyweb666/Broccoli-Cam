@@ -19,8 +19,8 @@ struct RecordedVideo: Identifiable {
     var script = ""
     /// 是不是橫式 16:9。
     var isLandscape = false
-    /// 這支影片有什麼要告訴使用者的（例如結尾沒存到）。
-    var notice: String?
+    /// 這支影片有什麼要告訴使用者的（例如結尾沒存到）。這是存檔用的中文原句，畫面上用 notice。
+    var savedNotice: String?
     /// 接成這支的各段檔名。單支是空的。
     var takes: [String] = []
     /// 接片時實際用的各段和裁切範圍，字幕逐段對時用。單支、或重開 App 救回來的是空的。
@@ -35,6 +35,9 @@ struct RecordedVideo: Identifiable {
     var isInPhotos = false
     /// 從素材頁打開的字幕專案。原片在專案的資料夾裡，不是剛錄好的那一支：不能重錄、不能丟掉，也不另外找專案。
     var projectID: UUID?
+
+    /// savedNotice 給人看的樣子。
+    var notice: String? { savedNotice.map(SavedNotice.shown) }
 
     /// 整支當成一段。
     var wholeSource: [CaptionSource] {
@@ -495,9 +498,8 @@ final class RecordingViewModel: ObservableObject {
     /// 素材頁最上面「上次編輯到一半・0:42」那一行。
     var resumeNotice: String? {
         guard canShowNotice, let file = resumeFile, unsavedVideos.contains(where: { $0.file == file }) else { return nil }
-        var text = "上次編輯到一半"
-        if let seconds = lengths[file] { text += "・" + ScriptSegments.formatDuration(seconds) }
-        return text
+        guard let seconds = lengths[file] else { return L("上次編輯到一半") }
+        return L("上次編輯到一半・\(ScriptSegments.formatDuration(seconds))")
     }
 
     /// 不想現在編輯。影片還在，設定裡的「上次沒存的影片」找得到；這次開 App 不再提醒。
@@ -512,12 +514,9 @@ final class RecordingViewModel: ObservableObject {
         guard !unsavedNoticeClosed, canShowNotice else { return nil }
         let list: [SavedVideo] = unsavedVideos.filter { $0.isInPhotos != true }
         guard !list.isEmpty else { return nil }
-        var text = "上次沒存 \(list.count) 支"
         let known: [Double] = list.compactMap { lengths[$0.file] }
-        if known.count == list.count {
-            text += "・" + ScriptSegments.formatDuration(known.reduce(0, +))
-        }
-        return text
+        guard known.count == list.count else { return L("上次沒存 \(list.count) 支") }
+        return L("上次沒存 \(list.count) 支・\(ScriptSegments.formatDuration(known.reduce(0, +)))")
     }
 
     /// 素材縮圖上的黃色數字：編輯到一半的和還沒存的一共幾支。按了關掉就不數。
@@ -541,7 +540,7 @@ final class RecordingViewModel: ObservableObject {
               let video = videos.first(where: { $0.file == file }) else { return }
         show(RecordedVideo(url: store.url(video.file), isStitched: video.isStitched,
                            script: video.script, isLandscape: video.isLandscape,
-                           notice: video.notice, takes: video.takes ?? [],
+                           savedNotice: video.notice, takes: video.takes ?? [],
                            firstSound: video.firstSound, lastSound: video.lastSound,
                            projectTakes: video.sources ?? video.takes ?? [],
                            isInPhotos: video.isInPhotos ?? false))
@@ -622,7 +621,7 @@ final class RecordingViewModel: ObservableObject {
         // 分段錄影關著（第十三輪起預設關）：使用者選了接著錄，就把分段打開，段落才放得回來。
         if !settings.segmentedRecording {
             settings.segmentedRecording = true
-            showNote("已打開分段錄影")
+            showNote(L("已打開分段錄影"))
             changed = true
         }
         if changed {
@@ -702,7 +701,7 @@ final class RecordingViewModel: ObservableObject {
         let file = video.url.lastPathComponent
         if !videos.contains(where: { $0.file == file }) {
             videos.append(SavedVideo(file: file, isStitched: video.isStitched, script: video.script,
-                                     isLandscape: video.isLandscape, notice: video.notice,
+                                     isLandscape: video.isLandscape, notice: video.savedNotice,
                                      takes: video.isStitched ? video.takes : nil, hearing: hearings[file],
                                      firstSound: video.firstSound, lastSound: video.lastSound,
                                      sources: video.isStitched ? video.takes : nil))
@@ -756,8 +755,8 @@ final class RecordingViewModel: ObservableObject {
         reviewTrash = []
         guard !ids.isEmpty else { return }
         let file: String? = trash.first(where: { ids.contains($0.id) && $0.video != nil })?.video?.file
-        var text = "已丟掉上一條"
-        if let file, let seconds = lengths[file] { text += " " + ScriptSegments.formatDuration(seconds) }
+        var text = L("已丟掉上一條")
+        if let file, let seconds = lengths[file] { text = L("已丟掉上一條 \(ScriptSegments.formatDuration(seconds))") }
         undo = UndoNote(text) { [weak self] in
             self?.undoDiscard(ids, reopen: file)
         }
@@ -796,7 +795,7 @@ final class RecordingViewModel: ObservableObject {
             return
         }
         guard next != declinedPieces else { return }
-        scriptChange = ScriptChange(count: recordedCount, action: "換稿")
+        scriptChange = ScriptChange(count: recordedCount, action: L("換稿"))
     }
 
     /// 全稿和提綱之間換（取代第十輪的換稿詢問）。已錄的先收著不刪；收著的那份剛好是要換過去的就放回來。
@@ -822,11 +821,11 @@ final class RecordingViewModel: ObservableObject {
         }
         persist()
         if let live {
-            undo = UndoNote("已錄的 \(live.count) 段先收起來") { [weak self] in
+            undo = UndoNote(L("已錄的 \(live.count) 段先收起來")) { [weak self] in
                 self?.switchBack(to: previous)
             }
         } else if back, let parked {
-            showNote("放回收著的 \(parked.count) 段")
+            showNote(L("放回收著的 \(parked.count) 段"))
         }
     }
 
@@ -983,8 +982,8 @@ final class RecordingViewModel: ObservableObject {
             // 分段錄影：每一段的擺法要一樣，不然接起來會有一段是倒的。
             if isSegmented, !takes.isEmpty, let first = takesLandscape, first != (lockedAngle != 0) {
                 orientationError = first
-                    ? "前面幾段是橫著錄的，請把手機橫放再錄這一段。"
-                    : "前面幾段是直著錄的，請把手機直放再錄這一段。"
+                    ? L("前面幾段是橫著錄的，請把手機橫放再錄這一段。")
+                    : L("前面幾段是直著錄的，請把手機直放再錄這一段。")
                 return
             }
             // 重點是靜止的，不用播。
@@ -1095,7 +1094,7 @@ final class RecordingViewModel: ObservableObject {
             return
         }
         guard fromHardware else { return }
-        let text = "已留用第 \(index + 1) 段"
+        let text = L("已留用第 \(index + 1) 段")
         undo = UndoNote(text) { [weak self] in
             self?.undoAccept(index: index, take: take, replacedID: replacedID, landscape: wasLandscape, angle: angle)
         }
@@ -1136,7 +1135,7 @@ final class RecordingViewModel: ObservableObject {
         persist()
         prompter.reset()
         guard let id else { return }
-        let text = "已收著第 \(index + 1) 段"
+        let text = L("已收著第 \(index + 1) 段")
         undo = UndoNote(text) { [weak self] in
             self?.undoRetake(id, index: index, angle: angle)
         }
@@ -1161,8 +1160,10 @@ final class RecordingViewModel: ObservableObject {
     func watchPending(inSheet: Bool) {
         guard let take = pending, phase == .idle, !isMerging, !restoring, !hasWindow else { return }
         if inSheet {
-            var title = "第 \(currentIndex + 1) 段"
-            if let seconds = pendingLength { title += "・" + ScriptSegments.formatDuration(seconds) }
+            var title = L("第 \(currentIndex + 1) 段")
+            if let seconds = pendingLength {
+                title = L("第 \(currentIndex + 1) 段・\(ScriptSegments.formatDuration(seconds))")
+            }
             checkPlayback = TakePlayback(url: take.url, title: title, issues: pendingCheck?.issues ?? [],
                                          time: 0, offersRetake: false)
         } else {
@@ -1220,7 +1221,7 @@ final class RecordingViewModel: ObservableObject {
         camera?.log("開始接片：\(clips.count) 段，裁靜音 \(trim ? "開" : "關")")
         Task {
             do {
-                guard self.store.flush() else { throw VideoStitchError.exportFailed("手機空間不夠") }
+                guard self.store.flush() else { throw VideoStitchError.exportFailed(L("手機空間不夠")) }
                 try await VideoStitcher.stitch(clips, to: output)
                 await MainActor.run {
                     self.isMerging = false
@@ -1382,9 +1383,9 @@ final class RecordingViewModel: ObservableObject {
     var currentCheckNote: String? {
         guard pending == nil, let take = takes[currentIndex],
               let check = checker.checks[take.url.lastPathComponent] else { return nil }
-        if check.isUnchecked { return "沒檢查到" }
+        if check.isUnchecked { return L("沒檢查到") }
         let unclear: Int = check.report?.unclear ?? 0
-        return unclear > 0 ? "辨識沒把握" : nil
+        return unclear > 0 ? L("辨識沒把握") : nil
     }
 
     /// 正在把聲音送出去檢查，而小卡沒有寫（已經留用、或接著錄的段落）。
@@ -1398,7 +1399,7 @@ final class RecordingViewModel: ObservableObject {
         guard let entry = pendingCheck else { return }
         // 原地播著的先收起來，改用播放視窗從那一處聽。
         watchingPending = false
-        openCheck(entry, title: "第 \(currentIndex + 1) 段", at: time)
+        openCheck(entry, title: L("第 \(currentIndex + 1) 段"), at: time)
     }
 
     /// 跳到那一段，打開第一處。
@@ -1407,7 +1408,7 @@ final class RecordingViewModel: ObservableObject {
               let check = checker.checks[take.url.lastPathComponent],
               let first = check.report?.issues.first else { return }
         step(index - currentIndex)
-        openCheck(TakeCheckEntry(title: nil, url: take.url, check: check), title: "第 \(index + 1) 段", at: first.time)
+        openCheck(TakeCheckEntry(title: nil, url: take.url, check: check), title: L("第 \(index + 1) 段"), at: first.time)
     }
 
     private func openCheck(_ entry: TakeCheckEntry, title: String, at time: Double) {
@@ -1436,7 +1437,7 @@ final class RecordingViewModel: ObservableObject {
         guard !isBusy, pending == nil,
               let index = takes.first(where: { $0.value.url.lastPathComponent == file })?.key else { return }
         step(index - currentIndex)
-        showNote("第 \(index + 1) 段")
+        showNote(L("第 \(index + 1) 段"))
     }
 
     // MARK: - 錄前檢查
@@ -1470,7 +1471,7 @@ final class RecordingViewModel: ObservableObject {
         camera.precheck(landscape: lockedAngle != 0) { [weak self] light, noise in
             guard let self, self.phase == .checking, self.precheckRun == run else { return }
             let issues = RecordPrecheck.issues(light: light, noise: noise)
-            let verdict: String = issues.isEmpty ? "沒問題" : issues.map(\.rawValue).joined(separator: "、")
+            let verdict: String = issues.isEmpty ? "沒問題" : issues.map(\.rawValue).joined(separator: "、")  // i18n: 紀錄
             self.camera?.log("錄前檢查 " + RecordPrecheck.note(light: light, noise: noise) + " → " + verdict)
             self.precheckFinished(issues, countdown: countdown, autoPrompt: autoPrompt)
         }
@@ -1596,7 +1597,7 @@ final class RecordingViewModel: ObservableObject {
             self.camera?.cancelStart(url)
             self.camera?.log("錄影未在 3 秒內開始")
             self.phase = .idle
-            self.recordingError = "相機沒有開始錄，請再試一次"
+            self.recordingError = L("相機沒有開始錄，請再試一次")
         }
     }
 
@@ -1711,18 +1712,18 @@ final class RecordingViewModel: ObservableObject {
         recordings.removeAll { $0.file == url.lastPathComponent }
         AchievementStore.shared.recordTake(url)
         var notes: [String] = []
-        if damaged { notes.append("結尾有一小段沒存到") }
+        if damaged { notes.append(SavedNotice.cutEnd) }
         // 錄到一半外接麥斷線，影片照常存，但後段是另一支麥克風收的，要講清楚。
         if let mic = camera?.takeMicNote(for: url) { notes.append(mic) }
         let notice: String? = notes.isEmpty ? nil : notes.joined(separator: "\n")
         if isSegmented {
             pending = SegmentTake(url: url, firstSound: firstSound, lastSound: lastSound)
-            recordingError = notice
+            recordingError = notice.map(SavedNotice.shown)
             persist()
         } else {
             // 一鏡到底不自動裁，有聲音的範圍只記下來，之後一鍵剪用。
             show(RecordedVideo(url: url, script: pieces.first?.captionScript ?? "", isLandscape: lockedAngle != 0,
-                               notice: notice, firstSound: firstSound, lastSound: lastSound))
+                               savedNotice: notice, firstSound: firstSound, lastSound: lastSound))
             // 跟隨會從目前讀到的位置開始，下一次重錄要從頭。
             prompter.reset()
         }
@@ -1767,11 +1768,11 @@ final class RecordingViewModel: ObservableObject {
     private func jumpSegment(forward: Bool) {
         let target = currentIndex + (forward ? 1 : -1)
         guard pieces.indices.contains(target) else {
-            showNote(forward ? "到結尾了" : "到開頭了")
+            showNote(forward ? L("到結尾了") : L("到開頭了"))
             return
         }
         step(forward ? 1 : -1)
-        showNote("第 \(currentIndex + 1) 段")
+        showNote(L("第 \(currentIndex + 1) 段"))
     }
 
     private func jumpParagraph(forward: Bool, starts: [Int], in text: String) {
@@ -1780,13 +1781,13 @@ final class RecordingViewModel: ObservableObject {
         let target: Int
         if forward {
             guard current + 1 < starts.count else {
-                showNote("到結尾了")
+                showNote(L("到結尾了"))
                 return
             }
             target = current + 1
         } else if current == 0 {
             moveReading(to: starts[0])
-            showNote("到開頭了")
+            showNote(L("到開頭了"))
             return
         } else {
             // 已經唸進這段了就先回這段開頭，還在開頭附近才到上一段。
@@ -1794,30 +1795,30 @@ final class RecordingViewModel: ObservableObject {
         }
         moveReading(to: starts[target])
         if currentIsPoint {
-            showNote("第 \(target + 1) 點")
+            showNote(L("第 \(target + 1) 點"))
             return
         }
         // 分段錄影裡的是「這一段裡的小段」，不要和分段列的第幾段混在一起。
-        showNote(isSegmented ? "第 \(target + 1) 小段" : "第 \(target + 1) 段")
+        showNote(isSegmented ? L("第 \(target + 1) 小段") : L("第 \(target + 1) 段"))
     }
 
     private func jumpLine(forward: Bool, in text: String) {
         let here = prompter.readingOffset(in: text)
         if forward {
             guard let next = prompter.nextLineStart(after: here, in: text) else {
-                showNote("到結尾了")
+                showNote(L("到結尾了"))
                 return
             }
             moveReading(to: next)
-            showNote("下一行")
+            showNote(L("下一行"))
         } else {
             guard let previous = prompter.previousLineStart(before: here, in: text) else {
                 moveReading(to: 0)
-                showNote("到開頭了")
+                showNote(L("到開頭了"))
                 return
             }
             moveReading(to: previous)
-            showNote("上一行")
+            showNote(L("上一行"))
         }
     }
 
@@ -1894,7 +1895,7 @@ final class RecordingViewModel: ObservableObject {
         guard prompter.isFollowing else {
             // 還是開不起來：維持固定速度，鈕回到跟丟的樣子。
             followLost = true
-            showNote("語音辨識現在不能用")
+            showNote(L("語音辨識現在不能用"))
             return
         }
         prompter.play()
@@ -1919,7 +1920,7 @@ final class RecordingViewModel: ObservableObject {
             return
         }
         if isAskingSpeech {
-            showNote("正在等語音辨識權限")
+            showNote(L("正在等語音辨識權限"))
             return
         }
         speechAskedAt = Date()
@@ -1934,7 +1935,7 @@ final class RecordingViewModel: ObservableObject {
                 self.syncChecks()
             } else {
                 if self.settings?.voiceFollow == true { self.settings?.voiceFollow = false }
-                self.showNote("沒有語音辨識權限")
+                self.showNote(L("沒有語音辨識權限"))
             }
         }
     }
@@ -1942,9 +1943,11 @@ final class RecordingViewModel: ObservableObject {
     private func logVoicePress() {
         let isOn: Bool = settings?.voiceFollow ?? false
         let asking: Bool = speechAskedAt != nil
+        // i18n-off: 紀錄
         var text = "按了語音跟隨：\(phase)，設定 \(isOn ? "開" : "關")"
         text += "，跟隨中 \(prompter.isFollowing ? "是" : "否")，提詞 \(prompter.isPlaying ? "播" : "停")"
         text += "，權限 \(SpeechFollower.authorizationText)，正在問 \(asking ? "是" : "否")"
+        // i18n-on
         camera?.log(text)
     }
 
@@ -1958,9 +1961,9 @@ final class RecordingViewModel: ObservableObject {
         settings?.voiceFollow = on
         applyVoiceFollowSetting()
         if on && phase == .recording && prompter.isPlaying && !prompter.isFollowing {
-            showNote("語音辨識現在不能用")
+            showNote(L("語音辨識現在不能用"))
         } else {
-            showNote(on ? "語音跟隨 開" : "語音跟隨 關")
+            showNote(on ? L("語音跟隨 開") : L("語音跟隨 關"))
         }
     }
 
@@ -2017,7 +2020,7 @@ final class RecordingViewModel: ObservableObject {
         heldByPause = false
         stopFollowing()
         if phase == .recording { followLost = true }
-        showNote("改回固定速度")
+        showNote(L("改回固定速度"))
     }
 
     private func recordingFailed(_ url: URL, _ reason: String) {

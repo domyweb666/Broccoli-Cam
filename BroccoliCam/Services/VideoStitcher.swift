@@ -9,10 +9,10 @@ enum VideoStitchError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .cannotCut: return "這支影片剪不起來，原片沒有動。"
-        case .noVideoTrack: return "有一段影片讀不到畫面。"
-        case .cannotExport: return "這支裝置無法輸出接好的影片。"
-        case .exportFailed(let reason): return "接片失敗：\(reason)"
+        case .cannotCut: return L("這支影片剪不起來，原片沒有動。")
+        case .noVideoTrack: return L("有一段影片讀不到畫面。")
+        case .cannotExport: return L("這支裝置無法輸出接好的影片。")
+        case .exportFailed(let reason): return L("接片失敗：\(reason)")
         }
     }
 }
@@ -194,7 +194,7 @@ enum VideoStitcher {
 
         guard session.status == .completed else {
             try? FileManager.default.removeItem(at: output)
-            throw VideoStitchError.exportFailed(session.error?.localizedDescription ?? "未知原因")
+            throw VideoStitchError.exportFailed(session.error?.localizedDescription ?? L("未知原因"))
         }
     }
 

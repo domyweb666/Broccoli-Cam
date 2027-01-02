@@ -68,11 +68,16 @@ struct CaptionLine: Codable, Equatable, Identifiable {
     /// 這句要不要推近：使用者自己選的。nil 是照規則（LookPlan）。
     var pushIn: Bool?
 
+    /// 併句時記在 doubtHeard 裡的字，會存進專案檔，不能改。給人看的時候才換成畫面的語言。
+    private static let unheard = "沒聽到" // i18n: 存檔
+
     /// 給人看的原因。
     var doubtNote: String? {
         guard doubt != nil, let doubtScript else { return nil }
-        guard let doubtHeard else { return "稿子 \(doubtScript)，沒聽到" }
-        return "稿子 \(doubtScript)，聽到 \(doubtHeard)"
+        guard let doubtHeard else { return L("稿子 \(doubtScript)，沒聽到") }
+        let shown: String = doubtHeard.components(separatedBy: "、")
+            .map { $0 == Self.unheard ? L("沒聽到") : $0 }.joined(separator: "、")
+        return L("稿子 \(doubtScript)，聽到 \(shown)")
     }
 
     /// 稿子寫的那幾個。併過的句子會有好幾個。
@@ -94,7 +99,7 @@ struct CaptionLine: Codable, Equatable, Identifiable {
     mutating func addDoubt(of other: CaptionLine) {
         guard let mine = doubtScript, let theirs = other.doubtScript else { return }
         if doubtHeard != nil || other.doubtHeard != nil {
-            doubtHeard = (doubtHeard ?? "沒聽到") + "、" + (other.doubtHeard ?? "沒聽到")
+            doubtHeard = (doubtHeard ?? Self.unheard) + "、" + (other.doubtHeard ?? Self.unheard)
         }
         doubtScript = mine + "、" + theirs
         if other.doubt == .number { doubt = .number }
@@ -145,12 +150,12 @@ struct CaptionStyle: Codable, Equatable {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .outline: return "白字黑邊"
-            case .box: return "白字黑底"
-            case .yellow: return "黃字黑邊"
-            case .lightBox: return "黑字白底"
-            case .shadow: return "白字陰影"
-            case .tint: return "彩色底"
+            case .outline: return L("白字黑邊")
+            case .box: return L("白字黑底")
+            case .yellow: return L("黃字黑邊")
+            case .lightBox: return L("黑字白底")
+            case .shadow: return L("白字陰影")
+            case .tint: return L("彩色底")
             }
         }
 
@@ -170,9 +175,9 @@ struct CaptionStyle: Codable, Equatable {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .small: return "小"
-            case .medium: return "中"
-            case .large: return "大"
+            case .small: return L("caption.size.small", "小")
+            case .medium: return L("caption.size.medium", "中")
+            case .large: return L("caption.size.large", "大")
             }
         }
 
@@ -192,9 +197,9 @@ struct CaptionStyle: Codable, Equatable {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .top: return "上"
-            case .middle: return "中"
-            case .bottom: return "下"
+            case .top: return L("caption.position.top", "上")
+            case .middle: return L("caption.position.middle", "中")
+            case .bottom: return L("caption.position.bottom", "下")
             }
         }
     }
@@ -225,11 +230,12 @@ struct CaptionStyle: Codable, Equatable {
     var textColor: CaptionColor?
     var markColor: CaptionColor?
     var boxColor: CaptionColor?
-    var font: CaptionFont = .pingfang
+    var font: CaptionFont = SpokenLanguage.current.defaultFont
 
     init(look: Look = .outline, scale: Double = 1, position: Position = .bottom,
          spot: Spot? = nil, width: Double = 1, emphasize: Bool = true, textColor: CaptionColor? = nil,
-         markColor: CaptionColor? = nil, boxColor: CaptionColor? = nil, font: CaptionFont = .pingfang) {
+         markColor: CaptionColor? = nil, boxColor: CaptionColor? = nil,
+         font: CaptionFont = SpokenLanguage.current.defaultFont) {
         self.look = look
         self.scale = Self.clampScale(scale)
         self.position = position
@@ -266,7 +272,7 @@ struct CaptionStyle: Codable, Equatable {
         return "\(look.rawValue)|\(String(format: "%.4f", scale))|\(place)|\(String(format: "%.4f", width))"
             + (emphasize ? "|em" : "")
             + "|\(textColor?.hex ?? "")|\(markColor?.hex ?? "")|\(boxColor?.hex ?? "")"
-            + "|\(CaptionFontStore.shared.usableName(font))"
+            + "|\(CaptionFontStore.shared.usableName(font))|\(SpokenLanguage.current.textLanguage)"
     }
 
     static func clampScale(_ value: Double) -> Double {
@@ -304,7 +310,7 @@ struct CaptionStyle: Codable, Equatable {
         let spot: Spot? = try? box.decode(Spot.self, forKey: .spot)
         let width: Double = (try? box.decode(Double.self, forKey: .width)) ?? 1
         let emphasize: Bool = (try? box.decode(Bool.self, forKey: .emphasize)) ?? true
-        // 顏色、字型是 12-29 加的：沒有這幾欄就照款式、用原本的字型。
+        // 顏色、字型是 12-29 加的：沒有這幾欄就照款式、用原本的字型（那時只有黑體，不跟著口播語言換）。
         self.init(look: look, scale: scale, position: position, spot: spot, width: width, emphasize: emphasize,
                   textColor: try? box.decode(CaptionColor.self, forKey: .textColor),
                   markColor: try? box.decode(CaptionColor.self, forKey: .markColor),
@@ -432,11 +438,11 @@ enum CaptionProblem: String {
 
     var label: String {
         switch self {
-        case .noNetwork: return "沒有網路，這次沒辨識到聲音"
-        case .unavailable: return "這支手機現在不能辨識中文，這次沒辨識到聲音"
-        case .timedOut: return "語音辨識沒有回應，這次沒辨識到聲音"
-        case .noSound: return "讀不到影片的聲音，這次沒辨識到"
-        case .failed: return "語音辨識失敗，這次沒辨識到聲音"
+        case .noNetwork: return L("沒有網路，這次沒辨識到聲音")
+        case .unavailable: return L("這支手機現在不能辨識中文，這次沒辨識到聲音")
+        case .timedOut: return L("語音辨識沒有回應，這次沒辨識到聲音")
+        case .noSound: return L("讀不到影片的聲音，這次沒辨識到")
+        case .failed: return L("語音辨識失敗，這次沒辨識到聲音")
         }
     }
 }

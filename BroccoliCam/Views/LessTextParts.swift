@@ -5,6 +5,7 @@ import UIKit
 ///
 /// 圖示一律傳 PartIcon，可以直接寫 SF Symbols 的名字；框裡一個字寫 `.word("字")`，重新錄影寫 `.redo`。
 /// 停用一律在外面加 `.disabled(...)`，零件自己會變淡。
+/// 字的參數都是 String，傳進來之前要包 `L("…")`（docs/多語施工規則.md）。
 ///
 /// - IconKey：48 點的圓形圖示鍵。label 是旁白念的整句，name 是按住跳出來的短名字（不給就用 label）。
 ///   `IconKey(icon: "arrow.uturn.backward", label: "復原") { model.undo() }`
@@ -383,11 +384,11 @@ enum ToolMark: Equatable {
     /// 旁白接在名字後面念的。
     var words: String {
         switch self {
-        case .todo: return "未完成"
-        case .count(let count): return "還有 \(count) 句要確認"
-        case .done: return "做好了"
-        case .working: return "處理中"
-        case .problem: return "有問題"
+        case .todo: return L("未完成")
+        case .count(let count): return L("還有 \(count) 句要確認")
+        case .done: return L("做好了")
+        case .working: return L("處理中")
+        case .problem: return L("有問題")
         }
     }
 }
@@ -422,7 +423,7 @@ struct ToolKey: View {
     private var spoken: String {
         if let label { return label }
         guard let mark else { return name }
-        return "\(name)，\(mark.words)"
+        return L("\(name)，\(mark.words)")
     }
 }
 
@@ -746,7 +747,7 @@ struct VideoTopRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            IconKey(icon: "chevron.left", label: backLabel, name: "返回", action: onBack)
+            IconKey(icon: "chevron.left", label: backLabel, name: L("返回"), action: onBack)
                 .disabled(isBackDisabled)
             Spacer(minLength: 0)
             trailing()
@@ -945,6 +946,7 @@ struct PlayerBar: View {
 // MARK: - 示範
 
 #if targetEnvironment(simulator)
+// i18n-off: 示範畫面，只有模擬器測試打得開
 /// 測試用（-debugDemoProject marks）：上半是設計圖「圖示上的記號」，按「畫面」打開半頁，裡面放其他零件。
 struct LessTextDemoView: View {
     @State private var showsParts = false
@@ -1054,4 +1056,5 @@ struct LessTextDemoView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
+// i18n-on
 #endif

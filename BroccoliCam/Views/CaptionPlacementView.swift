@@ -211,9 +211,9 @@ struct CaptionPlacementView: View {
 
     private var accessibilityPlace: String {
         let percent = Int((shown.scale * 100).rounded())
-        guard let spot = shown.spot else { return "\(shown.position.label)，字級 \(percent)%" }
+        guard let spot = shown.spot else { return L("\(shown.position.label)，字級 \(percent)%") }
         let height = Int((spot.y * 100).rounded())
-        return "距離上緣 \(height)%，字級 \(percent)%"
+        return L("距離上緣 \(height)%，字級 \(percent)%")
     }
 }
 

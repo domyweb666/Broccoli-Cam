@@ -16,7 +16,7 @@ enum UpdateNoticeSetup {
     static let config = UpdateNoticeConfig(
         bundleID: "org.domyweb.broccolicam",
         country: "tw",
-        appName: "河馬相機",
+        appName: AppInfo.name,
         keyPrefix: "updateNotice",
         currentVersion: UpdateNoticeConfig.bundleVersion,
         whatsNew: notes,

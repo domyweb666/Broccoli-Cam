@@ -134,8 +134,8 @@ struct FramingGuideView: View {
         lastLog = now
         let head = Self.headRect(in: size, fraction: fraction, scale: scale, topReserve: topReserve)
         let status: FramingStatus = FaceDetectionService.status(face: face, guide: head)
-        let raw: String = faces.faceRect.map { Self.describe($0) } ?? "無"
-        let verdict: String = status == .good ? "對準" : "沒對準"
+        let raw: String = faces.faceRect.map { Self.describe($0) } ?? "無" // i18n: 紀錄
+        let verdict: String = status == .good ? "對準" : "沒對準" // i18n: 紀錄
         onLog("橫放 \(Int(angle)) 度：原始臉框 \(raw)，換算後 \(Self.describe(face))，"
               + "頭 \(Self.describe(FaceDetectionService.head(from: face)))，"
               + "頭像框 \(Self.describe(head))，畫面 \(Int(size.width))×\(Int(size.height))，\(verdict)")

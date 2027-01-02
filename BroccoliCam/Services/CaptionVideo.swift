@@ -11,9 +11,9 @@ enum CaptionVideoError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noVideo: return "影片讀不到畫面。"
-        case .notPrepared: return "影片還沒準備好。"
-        case .cannotDraw: return "字幕畫不到畫面上。"
+        case .noVideo: return L("影片讀不到畫面。")
+        case .notPrepared: return L("影片還沒準備好。")
+        case .cannotDraw: return L("字幕畫不到畫面上。")
         }
     }
 }

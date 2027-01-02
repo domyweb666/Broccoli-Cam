@@ -181,7 +181,7 @@ final class TemplateLibrary: ObservableObject {
     @discardableResult
     func duplicate(_ ref: TemplateRef) -> UUID? {
         guard let source = entry(ref) else { return nil }
-        let copy = MyTemplate(name: "\(source.name.prefix(30)) 複本", body: source.body)
+        let copy = MyTemplate(name: L("\(String(source.name.prefix(30))) 複本"), body: source.body)
         var index = 0
         if case .mine(let id) = ref, let found = mine.firstIndex(where: { $0.id == id }) {
             index = found + 1
@@ -267,7 +267,7 @@ final class TemplateLibrary: ObservableObject {
     /// 檔案讀不到：擋住寫入，等手機解鎖或回前景再讀一次。
     private func waitForFile() {
         writingBlocked = true
-        errorMessage = "範本檔現在讀不到，等一下會再讀一次。"
+        errorMessage = L("範本檔現在讀不到，等一下會再讀一次。")
         guard retryObservers.isEmpty else { return }
         let names: [Notification.Name] = [
             UIApplication.protectedDataDidBecomeAvailableNotification,
@@ -302,10 +302,10 @@ final class TemplateLibrary: ObservableObject {
         let backup = fileURL.deletingLastPathComponent().appendingPathComponent(name)
         do {
             try FileManager.default.moveItem(at: fileURL, to: backup)
-            errorMessage = "範本檔打不開，原檔已留底。"
+            errorMessage = L("範本檔打不開，原檔已留底。")
         } catch {
             writingBlocked = true
-            errorMessage = "範本檔打不開，這次的修改不會存檔。"
+            errorMessage = L("範本檔打不開，這次的修改不會存檔。")
         }
     }
 
@@ -338,7 +338,7 @@ final class TemplateLibrary: ObservableObject {
     private func saveFinished(generation: Int, failure: String?) {
         if let failure {
             saveFailed = true
-            errorMessage = "範本沒存成功：\(failure)"
+            errorMessage = L("範本沒存成功：\(failure)")
             return
         }
         // 寫完之前又改了，那一次寫完才算存好。

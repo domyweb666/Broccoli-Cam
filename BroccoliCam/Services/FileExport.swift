@@ -34,7 +34,7 @@ enum FileExport {
         formatter.dateFormat = "yyyyMMdd-HHmm"
         let date = (try? source.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
         let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
-        let parts = ["河馬相機", label, formatter.string(from: date)].compactMap { $0 }
+        let parts = ["河馬相機", label, formatter.string(from: date)].compactMap { $0 }  // i18n: 檔名規則
         return parts.joined(separator: " ") + "." + ext
     }
 }

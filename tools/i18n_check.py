@@ -104,7 +104,7 @@ def scan(src):
                 if CJK.search(value):
                     ok = off or in_log or item[0] in line_ok or line_at(p) in line_ok
                     if not ok and top.name == "L":
-                        ok = before == "(" and nxt == ")"
+                        ok = before == "(" and nxt == ")"  # 逗號之後 before 也是 "("
                     elif not ok and top.name in SWIFTUI:
                         ok = before in "(?:" and nxt in "),:?"
                         if ok:

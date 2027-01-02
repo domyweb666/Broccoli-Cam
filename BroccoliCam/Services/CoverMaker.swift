@@ -257,7 +257,7 @@ final class CoverModel: ObservableObject {
             title = made.title
             let found = await CoverMaker.candidates(from: made)
             guard !found.isEmpty else {
-                phase = .failed("影片讀不到畫面")
+                phase = .failed(L("影片讀不到畫面"))
                 return
             }
             candidates = found
@@ -267,7 +267,7 @@ final class CoverModel: ObservableObject {
             let times = found.map { String(format: "%.1f", $0.time) }.joined(separator: "、")
             log("做封面：挑了 \(times) 秒" + (found.contains(where: \.hasFace) ? "（有臉）" : "（沒找到臉，照清晰度挑）"))
         } catch {
-            phase = .failed("影片讀不到畫面：\(error.localizedDescription)")
+            phase = .failed(L("影片讀不到畫面：\(error.localizedDescription)"))
             log("做封面失敗：\(error.localizedDescription)")
         }
     }
@@ -298,7 +298,7 @@ final class CoverModel: ObservableObject {
                     }
                 }
             } catch {
-                saving = .failed("封面做不出來：\(error.localizedDescription)")
+                saving = .failed(L("封面做不出來：\(error.localizedDescription)"))
             }
         }
     }

@@ -92,7 +92,7 @@ struct LookEditorView: View {
             ProgressView()
                 .controlSize(.large)
                 .tint(.white)
-            CaptionTextButton(title: "取消") { dismiss() }
+            CaptionTextButton(title: L("取消")) { dismiss() }
         }
     }
 
@@ -106,8 +106,8 @@ struct LookEditorView: View {
                 .font(.body)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-            CaptionWideButton(title: "再試一次", prominent: true) { model.retry() }
-            CaptionWideButton(title: "關閉", prominent: false) { dismiss() }
+            CaptionWideButton(title: L("再試一次"), prominent: true) { model.retry() }
+            CaptionWideButton(title: L("關閉"), prominent: false) { dismiss() }
         }
         .padding(24)
     }
@@ -137,7 +137,7 @@ struct LookEditorView: View {
 
     private var topBar: some View {
         HStack(spacing: 0) {
-            CaptionIconButton(icon: "xmark", label: "關掉", action: leave)
+            CaptionIconButton(icon: "xmark", label: L("關掉"), action: leave)
             Spacer(minLength: 4)
             Text("畫面")
                 .font(.headline)
@@ -146,7 +146,7 @@ struct LookEditorView: View {
                 .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
-            CaptionIconButton(icon: "arrow.uturn.backward", label: "復原") { model.undo() }
+            CaptionIconButton(icon: "arrow.uturn.backward", label: L("復原")) { model.undo() }
                 .disabled(!model.canUndo)
         }
         .padding(.horizontal, 8)
@@ -204,7 +204,7 @@ struct LookEditorView: View {
 
     private var bottomBar: some View {
         let isLoading: Bool = !model.loadingPictures.isEmpty
-        return CaptionWideButton(title: isLoading ? "圖片還在放進來" : "完成", prominent: true, busy: isLoading,
+        return CaptionWideButton(title: isLoading ? L("圖片還在放進來") : L("完成"), prominent: true, busy: isLoading,
                                  action: leave)
             .disabled(isLoading)
             .padding(.horizontal, 16)
@@ -235,8 +235,8 @@ struct LookEditorView: View {
 
     private var pushCard: some View {
         card {
-            toggleRow("自動推近", isOn: Binding(get: { model.project.visuals.pushIn }, set: { model.setPushIn($0) }))
-            small("剪掉的地方和重點句，畫面會稍微放大。")
+            toggleRow(L("自動推近"), isOn: Binding(get: { model.project.visuals.pushIn }, set: { model.setPushIn($0) }))
+            small(L("剪掉的地方和重點句，畫面會稍微放大。"))
             if model.project.visuals.pushIn {
                 Text(pushStatus)
                     .font(.footnote.weight(.semibold))
@@ -249,19 +249,20 @@ struct LookEditorView: View {
 
     private var pushStatus: String {
         let count: Int = model.plan.pushes.count
-        if count > 0 { return "現在有 \(count) 處" }
-        return model.rows.isEmpty ? "現在還沒有要放大的地方" : "現在還沒有要放大的地方，可以按下面句子旁邊的放大鏡自己加"
+        if count > 0 { return L("現在有 \(count) 處") }
+        return model.rows.isEmpty ? L("現在還沒有要放大的地方") : L("現在還沒有要放大的地方，可以按下面句子旁邊的放大鏡自己加")
     }
 
     private var openerCard: some View {
         let opener: OpenerCard = model.project.visuals.opener
         return card {
-            toggleRow("開場大標題", isOn: Binding(get: { model.project.visuals.opener.isOn }, set: { model.setOpener($0) }))
-            small("影片一開始用大字顯示 3 秒。")
+            toggleRow(L("開場大標題"),
+                      isOn: Binding(get: { model.project.visuals.opener.isOn }, set: { model.setOpener($0) }))
+            small(L("影片一開始用大字顯示 3 秒。"))
             if opener.isOn {
-                field("打一句標題", label: "大標題", text: \.opener.text, as: .title)
+                field(L("打一句標題"), label: L("大標題"), text: \.opener.text, as: .title)
                 if opener.shown == nil {
-                    warning("還沒打字，影片上不會出現。")
+                    warning(L("還沒打字，影片上不會出現。"))
                 }
             }
         }
@@ -270,13 +271,14 @@ struct LookEditorView: View {
     private var nameCard: some View {
         let tag: NameTag = model.project.visuals.nameTag
         return card {
-            toggleRow("人名條", isOn: Binding(get: { model.project.visuals.nameTag.isOn }, set: { model.setNameTag($0) }))
-            small("影片前面顯示 5 秒，讓大家知道你是誰。")
+            toggleRow(L("人名條"),
+                      isOn: Binding(get: { model.project.visuals.nameTag.isOn }, set: { model.setNameTag($0) }))
+            small(L("影片前面顯示 5 秒，讓大家知道你是誰。"))
             if tag.isOn {
-                field("名字", label: "名字", text: \.nameTag.name, as: .name)
-                field("身分，例如：國小老師", label: "身分", text: \.nameTag.role, as: .role)
+                field(L("名字"), label: L("名字"), text: \.nameTag.name, as: .name)
+                field(L("身分，例如：國小老師"), label: L("身分"), text: \.nameTag.role, as: .role)
                 if !tag.isShown {
-                    warning("還沒打名字，影片上不會出現。")
+                    warning(L("還沒打名字，影片上不會出現。"))
                 }
             }
         }
@@ -358,9 +360,9 @@ struct LookEditorView: View {
     }
 
     private var lineHelp: String {
-        let picture = "按圖片，講那一句的時候會放你選的圖。"
-        guard model.project.visuals.pushIn else { return "點句子，影片會跳到那裡。" + picture }
-        return "點句子，影片會跳到那裡。按放大鏡，可以選那一句要不要放大。" + picture
+        model.project.visuals.pushIn
+            ? L("點句子，影片會跳到那裡。按放大鏡，可以選那一句要不要放大。按圖片，講那一句的時候會放你選的圖。")
+            : L("點句子，影片會跳到那裡。按圖片，講那一句的時候會放你選的圖。")
     }
 
     private func lineRow(_ row: LookRow) -> some View {
@@ -388,9 +390,9 @@ struct LookEditorView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
-            small("所以這裡沒有句子，也沒辦法幫某一句配圖。開場大標題和人名條還是可以用，有剪過的話，自動推近也可以用。")
+            small(L("所以這裡沒有句子，也沒辦法幫某一句配圖。開場大標題和人名條還是可以用，有剪過的話，自動推近也可以用。"))
             if needsSpeechPermission {
-                CaptionTextButton(title: "前往設定") {
+                CaptionTextButton(title: L("前往設定")) {
                     guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                     UIApplication.shared.open(url)
                 }
@@ -404,15 +406,15 @@ struct LookEditorView: View {
     }
 
     private var noLinesTitle: String {
-        if model.isAllCut { return "這支影片的句子都剪掉了" }
-        return needsSpeechPermission ? "還沒有打開語音辨識，不知道你講了什麼" : "這支影片沒有聽到講話"
+        if model.isAllCut { return L("這支影片的句子都剪掉了") }
+        return needsSpeechPermission ? L("還沒有打開語音辨識，不知道你講了什麼") : L("這支影片沒有聽到講話")
     }
 
     // MARK: - 以後每支都這樣
 
     private var rememberSection: some View {
         VStack(spacing: 6) {
-            CaptionWideButton(title: model.isRemembered ? "記住了" : "以後每支都這樣",
+            CaptionWideButton(title: model.isRemembered ? L("記住了") : L("以後每支都這樣"),
                               icon: model.isRemembered ? "checkmark" : nil, prominent: false) {
                 typing = nil
                 model.remember(in: settings)
@@ -462,7 +464,7 @@ private struct LookTransport: View {
     var body: some View {
         HStack(spacing: 6) {
             CaptionIconButton(icon: model.isPlaying ? "pause.fill" : "play.fill",
-                              label: model.isPlaying ? "暫停" : "播放") {
+                              label: model.isPlaying ? L("暫停") : L("播放")) {
                 model.togglePlay()
             }
             Slider(value: position, in: 0...duration) { editing in
@@ -542,7 +544,7 @@ private struct LookLineRow: View {
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
                 if let picture = row.line.picture {
-                    Text("配圖・" + LookPictureMenu.label(picture.layout, isLandscape: isLandscape))
+                    Text(L("配圖・\(LookPictureMenu.label(picture.layout, isLandscape: isLandscape))"))
                         .font(.caption)
                         .foregroundStyle(CutLook.text72)
                 }
@@ -616,7 +618,7 @@ private struct LookPictureMenu: View {
 
     /// 橫式影片的小卡放在右邊（LookRenderer.cardFrame），名稱跟著換。
     static func label(_ layout: LinePicture.Layout, isLandscape: Bool) -> String {
-        layout == .card && isLandscape ? "右邊小卡" : layout.label
+        layout == .card && isLandscape ? L("右邊小卡") : layout.label
     }
 
     var body: some View {
@@ -639,7 +641,7 @@ private struct LookPictureMenu: View {
             thumbnail
         }
         .accessibilityLabel("這句的配圖")
-        .accessibilityValue(isMissing ? "圖片讀不到" : Self.label(picture.layout, isLandscape: isLandscape))
+        .accessibilityValue(isMissing ? L("圖片讀不到") : Self.label(picture.layout, isLandscape: isLandscape))
         .accessibilityHint(sentence)
         .task(id: url) {
             let made: UIImage? = await LookThumbnails.image(at: url)

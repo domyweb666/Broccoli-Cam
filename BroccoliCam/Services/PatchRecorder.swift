@@ -166,7 +166,7 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
         AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
             guard let self else { return }
             guard granted else {
-                DispatchQueue.main.async { self.phase = .failed("沒有相機權限，到設定打開才能補錄") }
+                DispatchQueue.main.async { self.phase = .failed(L("沒有相機權限，到設定打開才能補錄")) }
                 return
             }
             self.queue.async {
@@ -249,7 +249,7 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
         if match.isLandscape {
             turn = landscapeTurn()
             guard turn != 0 else {
-                show("原片是橫的，把手機橫過來再錄")
+                show(L("原片是橫的，把手機橫過來再錄"))
                 return
             }
         }
@@ -265,7 +265,7 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
             } catch {
                 self.log("補錄沒辦法開始：\(error.localizedDescription)")
                 DispatchQueue.main.async {
-                    self.phase = .failed("沒辦法開始錄：\(error.localizedDescription)")
+                    self.phase = .failed(L("沒辦法開始錄：\(error.localizedDescription)"))
                 }
             }
         }
@@ -301,7 +301,7 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
             try FileManager.default.moveItem(at: url, to: kept)
         } catch {
             log("補錄這段收不起來：\(error.localizedDescription)")
-            show("這段沒收好，再按一次")
+            show(L("這段沒收好，再按一次"))
             return nil
         }
         phase = .ready
@@ -373,7 +373,7 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
                     self.phase = .done(url)
                 case .failed(let message):
                     self.log("補錄沒錄成：\(message)")
-                    self.phase = .failed("這段沒錄成功，關掉再補錄一次")
+                    self.phase = .failed(L("這段沒錄成功，關掉再補錄一次"))
                 }
             }
         }
@@ -438,7 +438,7 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
               let cameraInput = try? AVCaptureDeviceInput(device: camera),
               session.canAddInput(cameraInput) else {
             session.commitConfiguration()
-            return "前鏡頭打不開"
+            return L("前鏡頭打不開")
         }
         session.addInput(cameraInput)
         device = camera
@@ -450,7 +450,7 @@ final class PatchRecorder: NSObject, ObservableObject, AVCaptureAudioDataOutputS
         }
         guard session.canAddOutput(videoOutput) else {
             session.commitConfiguration()
-            return "沒辦法錄影"
+            return L("沒辦法錄影")
         }
         session.addOutput(videoOutput)
         videoOutput.automaticallyConfiguresOutputBufferDimensions = false

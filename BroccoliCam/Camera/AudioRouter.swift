@@ -40,8 +40,8 @@ enum MicChannelMode: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .mono: return "合成單聲道"
-        case .stereo: return "立體聲（左右分開）"
+        case .mono: return L("合成單聲道")
+        case .stereo: return L("立體聲（左右分開）")
         }
     }
 }
@@ -67,12 +67,12 @@ enum MicKind: Equatable {
 
     var label: String {
         switch self {
-        case .builtIn: return "手機麥克風"
-        case .usb: return "USB 麥克風"
-        case .wired: return "有線麥克風"
-        case .bluetooth: return "藍牙麥克風"
-        case .other: return "外接麥克風"
-        case .none: return "沒有麥克風"
+        case .builtIn: return L("手機麥克風")
+        case .usb: return L("USB 麥克風")
+        case .wired: return L("有線麥克風")
+        case .bluetooth: return L("藍牙麥克風")
+        case .other: return L("外接麥克風")
+        case .none: return L("沒有麥克風")
         }
     }
 
@@ -107,9 +107,9 @@ enum WindNoiseState: Equatable {
 
     var label: String {
         switch self {
-        case .on: return "開"
-        case .off: return "關"
-        case .unavailable: return "不支援"
+        case .on: return L("開")
+        case .off: return L("關")
+        case .unavailable: return L("不支援")
         }
     }
 }
@@ -142,18 +142,22 @@ struct MicRoute: Equatable {
     /// 主畫面那一小行。手機麥克風不寫，外接的才寫。
     var badge: String? {
         guard kind.isExternal else { return nil }
-        if isPhoneQuality { return "藍牙・音質較差" }
-        return recordsStereo ? "\(name)・立體聲" : name
+        if isPhoneQuality { return L("藍牙・音質較差") }
+        return recordsStereo ? L("\(name)・立體聲") : name
     }
 
     /// 給人看的一句。
     var summary: String {
-        guard kind != .none else { return "沒有麥克風" }
+        guard kind != .none else { return L("沒有麥克風") }
         let rate = sampleRate > 0 ? String(format: "%.0f kHz", sampleRate / 1000) : "—"
-        var text = "\(name)（\(kind.label)，\(inputChannels) 聲道，\(rate)）"
-        if let builtInSource { text += "，\(builtInSource)" }
-        if recordsStereo { text += "，錄成立體聲" }
-        return text
+        if let builtInSource {
+            return recordsStereo
+                ? L("\(name)（\(kind.label)，\(inputChannels) 聲道，\(rate)），\(builtInSource)，錄成立體聲")
+                : L("\(name)（\(kind.label)，\(inputChannels) 聲道，\(rate)），\(builtInSource)")
+        }
+        return recordsStereo
+            ? L("\(name)（\(kind.label)，\(inputChannels) 聲道，\(rate)），錄成立體聲")
+            : L("\(name)（\(kind.label)，\(inputChannels) 聲道，\(rate)）")
     }
 }
 
@@ -193,11 +197,11 @@ final class AudioRouter {
         do {
             if session.category != .playAndRecord || session.mode != .videoRecording || session.categoryOptions != options {
                 try session.setCategory(.playAndRecord, mode: .videoRecording, options: options)
-                onLog?("音訊設成錄影用\(preferences.allowsBluetooth ? "（可用藍牙麥）" : "")")
+                onLog?("音訊設成錄影用\(preferences.allowsBluetooth ? "（可用藍牙麥）" : "")")  // i18n: 紀錄
             }
             try session.setActive(true)
         } catch {
-            onLog?("音訊設定失敗：\(error.localizedDescription)")
+            onLog?("音訊設定失敗：\(error.localizedDescription)")  // i18n: 紀錄
         }
     }
 
@@ -246,9 +250,9 @@ final class AudioRouter {
         if session.preferredInput?.uid != target.uid {
             do {
                 try session.setPreferredInput(target)
-                onLog?("改用麥克風：\(target.portName)")
+                onLog?("改用麥克風：\(target.portName)")  // i18n: 紀錄
             } catch {
-                onLog?("換麥克風失敗：\(error.localizedDescription)")
+                onLog?("換麥克風失敗：\(error.localizedDescription)")  // i18n: 紀錄
             }
         }
         applyChannels()
@@ -265,15 +269,15 @@ final class AudioRouter {
             if builtIn.preferredDataSource != nil {
                 do {
                     try builtIn.setPreferredDataSource(nil)
-                    onLog?("手機麥克風交還系統挑")
+                    onLog?("手機麥克風交還系統挑")  // i18n: 紀錄
                 } catch {
-                    onLog?("手機麥克風交還系統挑失敗：\(error.localizedDescription)")
+                    onLog?("手機麥克風交還系統挑失敗：\(error.localizedDescription)")  // i18n: 紀錄
                 }
             }
             return
         }
         guard let front = builtIn.dataSources?.first(where: { $0.orientation == .front }) else {
-            onLog?("找不到正面的手機麥克風：\(Self.describeSources(builtIn))")
+            onLog?("找不到正面的手機麥克風：\(Self.describeSources(builtIn))")  // i18n: 紀錄
             return
         }
         let wantsCardioid = front.supportedPolarPatterns?.contains(.cardioid) ?? false
@@ -285,9 +289,9 @@ final class AudioRouter {
                 try front.setPreferredPolarPattern(.cardioid)
             }
             try builtIn.setPreferredDataSource(front)
-            onLog?("手機麥克風改用正面\(wantsCardioid ? "、心形指向" : "（不支援心形指向）")")
+            onLog?("手機麥克風改用正面\(wantsCardioid ? "、心形指向" : "（不支援心形指向）")")  // i18n: 紀錄
         } catch {
-            onLog?("指定正面麥克風失敗：\(error.localizedDescription)")
+            onLog?("指定正面麥克風失敗：\(error.localizedDescription)")  // i18n: 紀錄
         }
     }
 
@@ -297,36 +301,36 @@ final class AudioRouter {
             let patterns = (source.supportedPolarPatterns ?? []).map(patternLabel).joined(separator: "／")
             return "\(orientationLabel(source.orientation))[\(patterns)]"
         }
-        return list.isEmpty ? "沒有可選的方向" : list.joined(separator: " ")
+        return list.isEmpty ? "沒有可選的方向" : list.joined(separator: " ")  // i18n: 只進紀錄
     }
 
     private static func orientationLabel(_ orientation: AVAudioSession.Orientation?) -> String {
         switch orientation {
-        case .front?: return "正面"
-        case .back?: return "背面"
-        case .top?: return "頂部"
-        case .bottom?: return "底部"
-        case .left?: return "左側"
-        case .right?: return "右側"
-        default: return "未標方向"
+        case .front?: return L("正面")
+        case .back?: return L("背面")
+        case .top?: return L("頂部")
+        case .bottom?: return L("底部")
+        case .left?: return L("左側")
+        case .right?: return L("右側")
+        default: return L("未標方向")
         }
     }
 
     private static func patternLabel(_ pattern: AVAudioSession.PolarPattern?) -> String {
         switch pattern {
-        case .cardioid?: return "心形指向"
-        case .omnidirectional?: return "全指向"
-        case .subcardioid?: return "次心形指向"
-        case .stereo?: return "立體聲"
-        case nil: return "系統預設指向"
-        default: return pattern?.rawValue ?? "未知"
+        case .cardioid?: return L("心形指向")
+        case .omnidirectional?: return L("全指向")
+        case .subcardioid?: return L("次心形指向")
+        case .stereo?: return L("立體聲")
+        case nil: return L("系統預設指向")
+        default: return pattern?.rawValue ?? L("未知")
         }
     }
 
     /// 手機麥克風現在實際用的方向與指向。
     private var builtInSourceText: String? {
         guard let current = session.currentRoute.inputs.first, current.portType == .builtInMic else { return nil }
-        guard let source = current.selectedDataSource else { return "系統挑的麥克風" }
+        guard let source = current.selectedDataSource else { return L("系統挑的麥克風") }
         return "\(Self.orientationLabel(source.orientation))・\(Self.patternLabel(source.selectedPolarPattern))"
     }
 
@@ -337,9 +341,9 @@ final class AudioRouter {
         guard session.preferredInputNumberOfChannels != wanted else { return }
         do {
             try session.setPreferredInputNumberOfChannels(wanted)
-            onLog?("收音聲道設成 \(wanted)")
+            onLog?("收音聲道設成 \(wanted)")  // i18n: 紀錄
         } catch {
-            onLog?("設聲道數失敗：\(error.localizedDescription)")
+            onLog?("設聲道數失敗：\(error.localizedDescription)")  // i18n: 紀錄
         }
     }
 
@@ -375,7 +379,7 @@ final class AudioRouter {
     func snapshot(waitingFor: String?) -> MicRoute {
         let current = session.currentRoute.inputs.first
         var route = MicRoute()
-        route.name = current?.portName ?? "沒有麥克風"
+        route.name = current?.portName ?? L("沒有麥克風")
         route.kind = current.map { MicKind($0.portType) } ?? .none
         route.inputChannels = current == nil ? 0 : session.inputNumberOfChannels
         route.sampleRate = session.sampleRate

@@ -23,6 +23,20 @@ final class LocalizedTests: XCTestCase {
         XCTAssertEqual(L("測試「\(name)」刪掉了"), "測試「我的 100% 稿子 %@」刪掉了")
     }
 
+    /// 另外給鑰匙的，沒填表要顯示中文，不能把鑰匙露出來。
+    func testKeyedSentenceShowsChinese() {
+        XCTAssertEqual(CaptionStyle.Size.medium.label, "中")
+        XCTAssertEqual(CaptionStyle.Position.middle.label, "中")
+    }
+
+    /// 存進清單的是中文原句，顯示時才換；認不得的照原樣。
+    func testSavedNoticeReadsOldSentences() {
+        let changed = SavedNotice.micChanged(from: "iPhone 麥克風", to: SavedNotice.noMic)
+        XCTAssertEqual(changed, "錄到一半麥克風從「iPhone 麥克風」換成「沒有麥克風」，後面那段的音質會不一樣。")
+        let saved = SavedNotice.cutEnd + "\n" + changed + "\n以前的別句"
+        XCTAssertEqual(SavedNotice.shown(saved), saved)
+    }
+
     func testAppRunsInChineseOnly() {
         XCTAssertEqual(AppLanguage.code, AppLanguage.source)
     }

@@ -67,7 +67,7 @@ struct RemoteSettingsView: View {
 
     private var testResult: String {
         guard lastKey != nil else { return "" }
-        return testAction?.label ?? "沒有對應"
+        return testAction?.label ?? L("沒有對應")
     }
 
     private var jumpSection: some View {

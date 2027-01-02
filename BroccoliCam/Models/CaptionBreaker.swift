@@ -3,6 +3,7 @@ import NaturalLanguage
 
 /// 把一句話斷成一行一行的字幕。稿子和聽到的字用同一套。
 /// 順序：句號問號一定斷，其餘在「停頓 → 逗號頓號 → 詞界」裡挑代價最小的切法。
+/// 哪些是句號、逗號、語助詞，看講哪種語言（SpokenLanguage）。
 enum CaptionBreaker {
     /// 停這麼久（秒），一行放得下也切開。
     static let longPause = 0.8
@@ -39,21 +40,6 @@ enum CaptionBreaker {
         }
     }
 
-    private static let strongMarks: Set<Character> = ["。", "！", "？", "；", "!", "?", ";", "…", "⋯", "\n"]
-    private static let weakMarks: Set<Character> = ["，", "、", "：", "—", "─", ",", ":"]
-    private static let closers: Set<Character> = ["」", "』", "）", "》", "〉", "】", ")", "]", "}", "\u{201D}", "\u{2019}",
-                                                  "%", "％", "℃", "°", "～"]
-    private static let openers: Set<Character> = ["「", "『", "（", "《", "〈", "【", "(", "[", "{", "\u{201C}", "\u{2018}",
-                                                  "$", "＄"]
-    /// 不放在句首的語助詞。
-    private static let particles: Set<Character> = ["的", "了", "嗎", "呢", "吧", "啊", "啦", "嘛", "喔", "呀", "耶"]
-
-    /// 後面還有話的字，盡量不放在行尾（「都很忙卻｜覺得」）。
-    private static let clinging: Set<Character> = [
-        "我", "你", "他", "她", "它", "這", "那", "每", "一", "卻", "但", "和", "跟", "與", "就", "也", "都", "很",
-        "在", "是", "把", "被", "讓", "給", "從", "對", "不", "沒", "要", "會"
-    ]
-
     // MARK: - 切句
 
     static func glyphs(of text: String) -> [Glyph] {
@@ -63,7 +49,7 @@ enum CaptionBreaker {
         var result: [Glyph] = []
         var count = 0
         for character in normalized {
-            if SpokenKeys.key(for: character) != nil {
+            if SpokenKeys.isSpoken(character) {
                 result.append(Glyph(character: character, key: count))
                 count += 1
             } else {
@@ -74,7 +60,9 @@ enum CaptionBreaker {
     }
 
     /// 照句號、問號、換行切。沒有字可以唸的（單獨一個符號）丟掉。
-    static func sentences(_ glyphs: [Glyph]) -> [[Glyph]] {
+    static func sentences(_ glyphs: [Glyph], language: SpokenLanguage = .current) -> [[Glyph]] {
+        let strongMarks: Set<Character> = language.sentenceMarks
+        let closers: Set<Character> = language.closers
         var result: [[Glyph]] = []
         var current: [Glyph] = []
         func flush() {
@@ -101,7 +89,8 @@ enum CaptionBreaker {
     }
 
     /// 句子裡再照逗號頓號切成小段，回傳每一小段蓋到的音。對時用，不影響斷行。
-    static func clauses(_ sentence: [Glyph]) -> [Range<Int>] {
+    static func clauses(_ sentence: [Glyph], language: SpokenLanguage = .current) -> [Range<Int>] {
+        let weakMarks: Set<Character> = language.pauseMarks
         var result: [Range<Int>] = []
         var first: Int?
         var last = 0
@@ -113,7 +102,7 @@ enum CaptionBreaker {
             }
             let previous: Character? = index > 0 ? sentence[index - 1].character : nil
             let next: Character? = index + 1 < sentence.count ? sentence[index + 1].character : nil
-            if isWeak(glyph.character, previous: previous, next: next), let lower = first {
+            if isWeak(glyph.character, previous: previous, next: next, marks: weakMarks), let lower = first {
                 result.append(lower..<(last + 1))
                 first = nil
             }
@@ -132,8 +121,9 @@ enum CaptionBreaker {
     }
 
     /// 半形逗號冒號夾在英數中間（1,000、10:30、https:）不算停頓。
-    private static func isWeak(_ character: Character, previous: Character?, next: Character?) -> Bool {
-        guard weakMarks.contains(character) else { return false }
+    private static func isWeak(_ character: Character, previous: Character?, next: Character?,
+                               marks: Set<Character>) -> Bool {
+        guard marks.contains(character) else { return false }
         guard character.isASCII, let previous, let next else { return true }
         let inside = previous.isASCII && !previous.isWhitespace && next.isASCII && !next.isWhitespace
         return !inside
@@ -157,9 +147,10 @@ enum CaptionBreaker {
 
     /// times 是每個音的時間，不知道的是 nil。forced 裡的音前面一定要換行。
     static func lines(_ sentence: [Glyph], maxChars: Int, times: [Span?], forced: Set<Int>,
-                      boundaries: (String) -> Set<Int>) -> [Line] {
+                      language: SpokenLanguage = .current, boundaries: (String) -> Set<Int>) -> [Line] {
         let limit = Double(max(4, maxChars))
-        let atoms = self.atoms(sentence, limit: limit, boundaries: boundaries)
+        let clinging: Set<Character> = language.clinging
+        let atoms = self.atoms(sentence, limit: limit, language: language, boundaries: boundaries)
         guard !atoms.isEmpty else { return [] }
         let count = atoms.count
 
@@ -176,7 +167,7 @@ enum CaptionBreaker {
         if count > 1 {
             for index in 1..<count {
                 jointCost[index] = mustBreak[index]
-                    ? 0 : cost(between: atoms[index - 1], and: atoms[index], times: times)
+                    ? 0 : cost(between: atoms[index - 1], and: atoms[index], times: times, clinging: clinging)
             }
         }
 
@@ -228,7 +219,8 @@ enum CaptionBreaker {
         return cuts.reversed().map { line(from: Array(atoms[$0])) }
     }
 
-    private static func cost(between left: Atom, and right: Atom, times: [Span?]) -> Double {
+    private static func cost(between left: Atom, and right: Atom, times: [Span?],
+                             clinging: Set<Character>) -> Double {
         var gap = 0.0
         if let last = left.lastKey, let first = right.firstKey, let from = times[last], let to = times[first] {
             gap = to.start - from.end
@@ -263,7 +255,12 @@ enum CaptionBreaker {
         String(glyphs.map { $0.character })
     }
 
-    private static func atoms(_ sentence: [Glyph], limit: Double, boundaries: (String) -> Set<Int>) -> [Atom] {
+    private static func atoms(_ sentence: [Glyph], limit: Double, language: SpokenLanguage,
+                              boundaries: (String) -> Set<Int>) -> [Atom] {
+        let weakMarks: Set<Character> = language.pauseMarks
+        let closers: Set<Character> = language.closers
+        let openers: Set<Character> = language.openers
+        let particles: Set<Character> = language.particles
         let cuts = boundaries(text(of: sentence))
         var result: [Atom] = []
         for (index, glyph) in sentence.enumerated() {
@@ -275,7 +272,7 @@ enum CaptionBreaker {
                 if tail >= 0, result[tail].after == .none { result[tail].after = .space }
                 continue
             }
-            if isWeak(character, previous: previous, next: next) {
+            if isWeak(character, previous: previous, next: next, marks: weakMarks) {
                 if tail >= 0 { result[tail].after = .weak }
                 continue
             }
@@ -297,7 +294,8 @@ enum CaptionBreaker {
                 result.append(Atom(glyphs: [glyph], width: width))
                 continue
             }
-            let glued = isCloser || isGlued(character, after: previous, at: index, cuts: cuts)
+            let glued = isCloser || isGlued(character, after: previous, at: index, cuts: cuts,
+                                            openers: openers, particles: particles)
             let bothASCII = character.isASCII && (previous?.isASCII ?? false)
             // 詞界給得太長（斷詞失靈），超過一行就硬切；英數不切。
             let overflow = result[tail].width + width > limit && !bothASCII && !isCloser
@@ -313,7 +311,7 @@ enum CaptionBreaker {
 
     /// 這個字要黏著前一個字，不可以當一行的開頭。
     private static func isGlued(_ character: Character, after previous: Character?, at index: Int,
-                                cuts: Set<Int>) -> Bool {
+                                cuts: Set<Int>, openers: Set<Character>, particles: Set<Character>) -> Bool {
         guard let previous else { return false }
         if previous.isASCII && character.isASCII { return true }
         if openers.contains(previous) { return true }
@@ -323,8 +321,8 @@ enum CaptionBreaker {
         return particles.contains(character) && cuts.contains(index + 1)
     }
 
-    static func isParticle(_ character: Character) -> Bool {
-        particles.contains(character)
+    static func isParticle(_ character: Character, language: SpokenLanguage = .current) -> Bool {
+        language.particles.contains(character)
     }
 
     // MARK: - 詞界
@@ -335,15 +333,19 @@ enum CaptionBreaker {
 
     /// 系統斷詞。回傳可以切的位置（第幾個字之前），頭尾也算。
     static func wordBoundaries(_ text: String) -> Set<Int> {
+        wordBoundaries(text, language: .current)
+    }
+
+    static func wordBoundaries(_ text: String, language: SpokenLanguage) -> Set<Int> {
         tokenizerLock.withLock {
-            cutPoints(of: text, using: tokenizer)
+            cutPoints(of: text, using: tokenizer, language: language.tokenizerLanguage)
         }
     }
 
     /// 每次都先換字再設語言，和每次新建一個的設定順序一樣。
-    private static func cutPoints(of text: String, using tokenizer: NLTokenizer) -> Set<Int> {
+    private static func cutPoints(of text: String, using tokenizer: NLTokenizer, language: NLLanguage) -> Set<Int> {
         tokenizer.string = text
-        tokenizer.setLanguage(.traditionalChinese)
+        tokenizer.setLanguage(language)
         var cuts: Set<Int> = [0, text.count]
         var cursor = text.startIndex
         var offset = 0

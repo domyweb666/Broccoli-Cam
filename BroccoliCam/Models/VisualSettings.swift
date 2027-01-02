@@ -39,7 +39,7 @@ struct CaptionColor: Codable, Equatable, Hashable {
     init(from decoder: Decoder) throws {
         let text = try decoder.singleValueContainer().decode(String.self)
         guard let made = CaptionColor(hex: text) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "顏色讀不懂"))
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "顏色讀不懂"))  // i18n: 除錯
         }
         self = made
     }
@@ -58,7 +58,7 @@ struct LinePicture: Codable, Equatable {
         /// 上方一張卡片，人還看得到。
         case card
         var id: String { rawValue }
-        var label: String { self == .full ? "全螢幕" : "上方小卡" }
+        var label: String { self == .full ? L("全螢幕") : L("上方小卡") }
     }
 
     /// 專案資料夾裡的檔名，開頭一定是 filePrefix。

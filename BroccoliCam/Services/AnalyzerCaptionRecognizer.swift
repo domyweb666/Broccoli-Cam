@@ -33,10 +33,11 @@ enum CaptionEngines {
         return full.contains("Hant") && full.contains("TW")
     }
 
-    /// 新引擎要這支手機能跑、對得到台灣中文、模型也裝好了才用，少一樣就用舊引擎。
-    static func usesModern(forcesLegacy: Bool, isAvailable: Bool, matched: Locale?, isInstalled: Bool) -> Bool {
+    /// 新引擎要這支手機能跑、對得到要的語言、模型也裝好了才用，少一樣就用舊引擎。
+    static func usesModern(forcesLegacy: Bool, isAvailable: Bool, matched: Locale?, isInstalled: Bool,
+                           language: SpokenLanguage = .current) -> Bool {
         guard !forcesLegacy, isAvailable, isInstalled, let matched else { return false }
-        return isTaiwanMandarin(matched)
+        return language.matchesRecognizer(matched)
     }
 
     /// 新引擎聽完要不要用舊引擎重聽。一個字都沒有也重聽：分不出是真的沒人講話，還是新引擎沒作用。
@@ -44,12 +45,12 @@ enum CaptionEngines {
         failed || wordCount == 0
     }
 
-    /// 這支手機現在能用的新引擎。系統太舊、不支援台灣中文、模型還沒裝好都是 nil。
-    static func modern() async -> CaptionRecognizing? {
+    /// 這支手機現在能用的新引擎。系統太舊、不支援這種語言、模型還沒裝好都是 nil。
+    static func modern(language: SpokenLanguage = .current) async -> CaptionRecognizing? {
         guard !forcesLegacy else { return nil }
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            return await AnalyzerCaptionRecognizer.make()
+            return await AnalyzerCaptionRecognizer.make(language: language)
         }
         #endif
         return nil
@@ -91,7 +92,7 @@ enum CaptionEngines {
         var result: [String] = []
         var canJoin = false
         for (index, character) in characters.enumerated() {
-            if SpokenKeys.key(for: character) != nil {
+            if SpokenKeys.isSpoken(character) {
                 if canJoin, character.isASCII, !result.isEmpty {
                     result[result.count - 1].append(character)
                 } else {
@@ -122,7 +123,7 @@ enum CaptionEngines {
     /// 一段時間照每個詞有幾個音分下去。
     private static func spread(_ pieces: [String], over time: ClosedRange<Double>, confidence: Double?,
                                limit: Double) -> [HeardWord] {
-        let counts: [Int] = pieces.map { max(1, SpokenKeys.keys(of: $0).count) }
+        let counts: [Int] = pieces.map { max(1, SpokenKeys.count(in: $0)) }
         let total: Int = counts.reduce(0, +)
         guard total > 0 else { return [] }
         let each: Double = (time.upperBound - time.lowerBound) / Double(total)
@@ -147,7 +148,7 @@ enum CaptionEngines {
 /// 支不支援台灣中文要到手機上才查得出來，所以只能用 make() 拿；拿不到、或聽到一半失敗，外面會退回舊引擎。
 @available(iOS 26.0, *)
 final class AnalyzerCaptionRecognizer: CaptionRecognizing {
-    let info = CaptionRecognizerInfo(engine: "裝置端新引擎", onDevice: true, maxSeconds: nil)
+    let info = CaptionRecognizerInfo(engine: "裝置端新引擎", onDevice: true, maxSeconds: nil) // i18n: 存檔、除錯紀錄
     private let locale: Locale
 
     private init(locale: Locale) {
@@ -155,20 +156,20 @@ final class AnalyzerCaptionRecognizer: CaptionRecognizing {
     }
 
     /// 查這支手機能不能用。模型還沒裝就先在背景請系統下載，這一次回 nil（用舊引擎），裝好之後才會換過來。
-    static func make() async -> AnalyzerCaptionRecognizer? {
+    static func make(language: SpokenLanguage) async -> AnalyzerCaptionRecognizer? {
         let isAvailable: Bool = SpeechTranscriber.isAvailable
         var matched: Locale?
         if isAvailable {
-            matched = await SpeechTranscriber.supportedLocale(equivalentTo: SpeechFollower.locale)
+            matched = await SpeechTranscriber.supportedLocale(equivalentTo: language.locale)
         }
         var isInstalled = false
-        if let found = matched, CaptionEngines.isTaiwanMandarin(found) {
+        if let found = matched, language.matchesRecognizer(found) {
             let status: AssetInventory.Status = await AssetInventory.status(forModules: [module(found)])
             isInstalled = status == .installed
             if status == .supported { startDownload(found) }
         }
         guard CaptionEngines.usesModern(forcesLegacy: false, isAvailable: isAvailable, matched: matched,
-                                        isInstalled: isInstalled), let locale = matched else { return nil }
+                                        isInstalled: isInstalled, language: language), let locale = matched else { return nil }
         return AnalyzerCaptionRecognizer(locale: locale)
     }
 

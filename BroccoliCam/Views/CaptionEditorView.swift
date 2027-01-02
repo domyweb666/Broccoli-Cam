@@ -214,7 +214,7 @@ struct CaptionEditorView: View {
             ProgressView()
                 .controlSize(.large)
                 .tint(.white)
-            CaptionTextButton(title: "取消") { dismiss() }
+            CaptionTextButton(title: L("取消")) { dismiss() }
         }
     }
 
@@ -227,7 +227,7 @@ struct CaptionEditorView: View {
             if sendsAudioOut {
                 CaptionNetworkLine()
             }
-            CaptionWideButton(title: "取消", prominent: false) {
+            CaptionWideButton(title: L("取消"), prominent: false) {
                 if model.isFirstRecognition {
                     dismiss()
                 } else {
@@ -249,11 +249,11 @@ struct CaptionEditorView: View {
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
             if message == CaptionEditorError.notAuthorized.localizedDescription {
-                CaptionWideButton(title: "前往設定", prominent: true, action: openSettings)
+                CaptionWideButton(title: L("前往設定"), prominent: true, action: openSettings)
             } else {
-                CaptionWideButton(title: "再試一次", prominent: true) { model.retry() }
+                CaptionWideButton(title: L("再試一次"), prominent: true) { model.retry() }
             }
-            CaptionWideButton(title: "關閉", prominent: false) { dismiss() }
+            CaptionWideButton(title: L("關閉"), prominent: false) { dismiss() }
         }
         .padding(24)
     }
@@ -297,7 +297,7 @@ struct CaptionEditorView: View {
                     Text(message)
                         .font(.subheadline)
                         .foregroundStyle(.yellow)
-                    CaptionTextButton(title: "重新載入") { model.reloadPlayer() }
+                    CaptionTextButton(title: L("重新載入")) { model.reloadPlayer() }
                 }
             }
         }
@@ -318,7 +318,7 @@ struct CaptionEditorView: View {
     }
 
     private var undoKey: some View {
-        IconKey(icon: "arrow.uturn.backward", label: "復原") { model.undo() }
+        IconKey(icon: "arrow.uturn.backward", label: L("復原")) { model.undo() }
             .disabled(!canUndo)
     }
 
@@ -374,10 +374,10 @@ struct CaptionEditorView: View {
     }
 
     private var fullTopRow: some View {
-        VideoTopRow(backLabel: edit == nil ? Self.leaveLabel : "回上一步，改的字會留著", onBack: backFromFull) {
+        VideoTopRow(backLabel: edit == nil ? Self.leaveLabel : L("回上一步，改的字會留著"), onBack: backFromFull) {
             undoKey
             if edit == nil {
-                IconKey(icon: "list.bullet", label: "看全部句子", name: "全部句子") {
+                IconKey(icon: "list.bullet", label: L("看全部句子"), name: L("全部句子")) {
                     listFromOne = true
                     model.open(.all)
                 }
@@ -385,7 +385,7 @@ struct CaptionEditorView: View {
         }
     }
 
-    private static let leaveLabel = "回上一頁，字幕會自己存好"
+    private static let leaveLabel = L("回上一頁，字幕會自己存好")
 
     private func backFromFull() {
         if edit == nil {
@@ -443,25 +443,25 @@ struct CaptionEditorView: View {
         if model.needsLook(line), let choice = line.choice {
             VStack(spacing: 16) {
                 HStack(spacing: 10) {
-                    CaptionChoiceKey(words: choice.script, icon: "doc.text", source: "稿子") {
+                    CaptionChoiceKey(words: choice.script, icon: "doc.text", source: L("稿子")) {
                         take(line.text, for: line)
                     }
-                    CaptionChoiceKey(words: choice.heard, icon: "ear", source: "聽到") {
+                    CaptionChoiceKey(words: choice.heard, icon: "ear", source: L("聽到")) {
                         take(choice.heardText, for: line)
                     }
                 }
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 HStack(spacing: 10) {
-                    CaptionBigKey(title: "再聽一次", icon: "arrow.counterclockwise", isSmall: true) { model.replay() }
-                    CaptionBigKey(title: "改字", icon: "pencil", isSmall: true) { startEdit(line) }
+                    CaptionBigKey(title: L("再聽一次"), icon: "arrow.counterclockwise", isSmall: true) { model.replay() }
+                    CaptionBigKey(title: L("改字"), icon: "pencil", isSmall: true) { startEdit(line) }
                 }
             }
         } else {
             HStack(spacing: 10) {
-                CaptionBigKey(icon: "arrow.counterclockwise", label: "再聽一次") { model.replay() }
+                CaptionBigKey(icon: "arrow.counterclockwise", label: L("再聽一次")) { model.replay() }
                     .frame(width: 72)
-                CaptionBigKey(title: "改字", icon: "pencil") { startEdit(line) }
-                CaptionBigKey(title: "對", icon: "checkmark", isPrimary: true) { accept(line) }
+                CaptionBigKey(title: L("改字"), icon: "pencil") { startEdit(line) }
+                CaptionBigKey(title: L("對"), icon: "checkmark", isPrimary: true) { accept(line) }
             }
         }
     }
@@ -698,7 +698,7 @@ struct CaptionEditorView: View {
                 undoKey
             }
             // 不用 textformat：中文系統會把它畫成「格式」兩個字。
-            IconKey(icon: "paintpalette", label: "樣式") { panel = .style }
+            IconKey(icon: "paintpalette", label: L("樣式")) { panel = .style }
                 .disabled(panel == .shift || model.isPicking || edit != nil)
             moreMenu
         }
@@ -710,8 +710,8 @@ struct CaptionEditorView: View {
     }
 
     private var allBackLabel: String {
-        if edit != nil { return "回上一步，改的字會留著" }
-        return backsToStep ? "回上一步" : Self.leaveLabel
+        if edit != nil { return L("回上一步，改的字會留著") }
+        return backsToStep ? L("回上一步") : Self.leaveLabel
     }
 
     private func backFromAll() {
@@ -734,7 +734,7 @@ struct CaptionEditorView: View {
 
     private var menuTitle: String {
         let count = model.project.pendingCount
-        return count > 0 ? "還有 \(count) 句要確認" : "\(model.shownCount) 句字幕"
+        return count > 0 ? L("還有 \(count) 句要確認") : L("\(model.shownCount) 句字幕")
     }
 
     private var moreMenu: some View {
@@ -791,7 +791,7 @@ struct CaptionEditorView: View {
                 Text("沒有聽到可以做字幕的話")
                     .font(.headline)
                     .foregroundStyle(.white.opacity(0.8))
-                CaptionTextButton(title: "重新對字幕") { model.recognizeAgain() }
+                CaptionTextButton(title: L("重新對字幕")) { model.recognizeAgain() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -805,7 +805,7 @@ struct CaptionEditorView: View {
     private var stylePage: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
-                VideoTopRow(backLabel: "回上一步", onBack: { panel = .none }) { undoKey }
+                VideoTopRow(backLabel: L("回上一步"), onBack: { panel = .none }) { undoKey }
                 CaptionPlayerSurface(player: model.player)
                     .accessibilityHidden(true)
                     .overlay {
@@ -818,7 +818,7 @@ struct CaptionEditorView: View {
                 banners
                 styleControls
                 bar {
-                    CaptionWideButton(title: "完成", prominent: true) { panel = .none }
+                    CaptionWideButton(title: L("完成"), prominent: true) { panel = .none }
                 }
             }
         }
@@ -834,9 +834,9 @@ struct CaptionEditorView: View {
                 CaptionStylePicker(style: styleBinding)
                     .padding(.top, 8)
                 // 新的字幕專案用設定裡的預設樣式；想沿用這次調好的，按這裡存成預設。
-                CaptionTextButton(title: "以後的新字幕都用這個樣式") {
+                CaptionTextButton(title: L("以後的新字幕都用這個樣式")) {
                     settings.captionStyle = model.project.style
-                    model.show("新的字幕專案會用這個樣式")
+                    model.show(L("新的字幕專案會用這個樣式"))
                 }
                 .disabled(settings.captionStyle == model.project.style)
                 .opacity(settings.captionStyle == model.project.style ? 0.4 : 1)
@@ -911,7 +911,7 @@ struct CaptionEditorView: View {
     private var burnButtons: some View {
         let count = model.project.pendingCount
         if count > 0 {
-            CaptionWideButton(title: "還差 \(count) 句", trailingIcon: "chevron.down", prominent: false) {
+            CaptionWideButton(title: L("還差 \(count) 句"), trailingIcon: "chevron.down", prominent: false) {
                 hideKeyboard()
                 DispatchQueue.main.async {
                     model.stepPending(forward: true)
@@ -919,8 +919,8 @@ struct CaptionEditorView: View {
             }
             .accessibilityLabel("還差 \(count) 句，跳到下一句要確認的")
         } else if isBurnedClean {
-            CaptionWideButton(title: "分享", icon: "square.and.arrow.up", prominent: true, action: shareBurned)
-            CaptionWideButton(title: "存到「檔案」", icon: "folder", prominent: false, action: exportBurned)
+            CaptionWideButton(title: L("分享"), icon: "square.and.arrow.up", prominent: true, action: shareBurned)
+            CaptionWideButton(title: L("存到「檔案」"), icon: "folder", prominent: false, action: exportBurned)
         } else {
             CaptionWideButton(title: burnTitle, prominent: true, action: burn)
                 .disabled(!model.project.canBurn)
@@ -948,9 +948,9 @@ struct CaptionEditorView: View {
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.72))
             HStack(spacing: 10) {
-                CaptionWideButton(title: "取消", prominent: false) { model.cancelPicking() }
+                CaptionWideButton(title: L("取消"), prominent: false) { model.cancelPicking() }
                     .frame(maxWidth: 120)
-                CaptionWideButton(title: "確認這 \(model.picked.count) 句", icon: "checkmark", prominent: true) {
+                CaptionWideButton(title: L("確認這 \(model.picked.count) 句"), icon: "checkmark", prominent: true) {
                     model.confirmPicked()
                 }
             }
@@ -975,51 +975,51 @@ struct CaptionEditorView: View {
     private var originalRow: OutputStatusRow {
         switch model.originalPhoto {
         case .idle:
-            return OutputStatusRow(label: "原片", value: "還沒存", actionTitle: "儲存到照片",
-                                   actionLabel: "原片儲存到照片") { model.saveOriginal() }
+            return OutputStatusRow(label: L("原片"), value: L("還沒存"), actionTitle: L("儲存到照片"),
+                                   actionLabel: L("原片儲存到照片")) { model.saveOriginal() }
         case .saving:
-            return OutputStatusRow(label: "原片", value: "儲存中…", busy: true)
+            return OutputStatusRow(label: L("原片"), value: L("儲存中…"), busy: true)
         case .saved:
-            return OutputStatusRow(label: "原片", value: "已存到照片", done: true)
+            return OutputStatusRow(label: L("原片"), value: L("已存到照片"), done: true)
         case .denied:
-            return OutputStatusRow(label: "原片", value: "沒有照片權限，存不進去", tone: .yellow,
-                                   actionTitle: "前往設定", action: openSettings)
+            return OutputStatusRow(label: L("原片"), value: L("沒有照片權限，存不進去"), tone: .yellow,
+                                   actionTitle: L("前往設定"), action: openSettings)
         case .failed:
-            return OutputStatusRow(label: "原片", value: "原片還在，沒存進照片", tone: .yellow,
-                                   actionTitle: "再存一次", actionLabel: "原片再存一次到照片") { model.saveOriginal() }
+            return OutputStatusRow(label: L("原片"), value: L("原片還在，沒存進照片"), tone: .yellow,
+                                   actionTitle: L("再存一次"), actionLabel: L("原片再存一次到照片")) { model.saveOriginal() }
         }
     }
 
     private var captionedRow: OutputStatusRow {
         guard model.burnedURL != nil else {
-            return OutputStatusRow(label: "字幕版", value: "還沒做")
+            return OutputStatusRow(label: L("字幕版"), value: L("還沒做"))
         }
         switch model.burnPhoto {
         case .saved:
             if model.project.isBurnStale {
-                return OutputStatusRow(label: "字幕版", value: "已燒好・照片裡是改之前的版本",
+                return OutputStatusRow(label: L("字幕版"), value: L("已燒好・照片裡是改之前的版本"),
                                        tone: .white.opacity(0.72))
             }
-            return OutputStatusRow(label: "字幕版", value: "已燒好・已存到照片", done: true)
+            return OutputStatusRow(label: L("字幕版"), value: L("已燒好・已存到照片"), done: true)
         case .saving:
-            return OutputStatusRow(label: "字幕版", value: "已燒好・儲存中…", busy: true)
+            return OutputStatusRow(label: L("字幕版"), value: L("已燒好・儲存中…"), busy: true)
         case .denied:
-            return OutputStatusRow(label: "字幕版", value: "已燒好・沒有照片權限", tone: .yellow,
-                                   actionTitle: "前往設定", action: openSettings)
+            return OutputStatusRow(label: L("字幕版"), value: L("已燒好・沒有照片權限"), tone: .yellow,
+                                   actionTitle: L("前往設定"), action: openSettings)
         case .failed:
-            return OutputStatusRow(label: "字幕版", value: "已燒好・沒存進照片", tone: .yellow,
-                                   actionTitle: "再存一次", actionLabel: "字幕版再存一次到照片", action: saveBurned)
+            return OutputStatusRow(label: L("字幕版"), value: L("已燒好・沒存進照片"), tone: .yellow,
+                                   actionTitle: L("再存一次"), actionLabel: L("字幕版再存一次到照片"), action: saveBurned)
         case .idle:
             // 這次沒經手存照片（例如從字幕清單打開），不知道照片裡有沒有，只寫燒好了。
-            return OutputStatusRow(label: "字幕版", value: model.project.isBurnStale ? "已燒好・之後改過字幕" : "已燒好")
+            return OutputStatusRow(label: L("字幕版"), value: model.project.isBurnStale ? L("已燒好・之後改過字幕") : L("已燒好"))
         }
     }
 
     private var burnTitle: String {
         let count = model.project.pendingCount
-        if count > 0 { return "還差 \(count) 句" }
-        if !model.project.canBurn { return "沒有要燒的句子" }
-        return model.project.burnedFile == nil ? "燒錄" : "重新燒錄"
+        if count > 0 { return L("還差 \(count) 句") }
+        if !model.project.canBurn { return L("沒有要燒的句子") }
+        return model.project.burnedFile == nil ? L("燒錄") : L("重新燒錄")
     }
 
     @ViewBuilder
@@ -1040,7 +1040,7 @@ struct CaptionEditorView: View {
                 .frame(minWidth: 84)
             CaptionChip(title: "＋0.1", selected: false) { model.shift(by: 0.1) }
                 .accessibilityLabel("全部晚 0.1 秒")
-            CaptionChip(title: "完成", selected: true) {
+            CaptionChip(title: L("完成"), selected: true) {
                 model.endShift()
                 panel = .none
             }
@@ -1049,7 +1049,8 @@ struct CaptionEditorView: View {
 
     private var shiftText: String {
         let offset = model.shiftOffset ?? 0
-        return String(format: "%+.1f 秒", offset == 0 ? 0 : offset)
+        let shown: String = String(format: "%+.1f", offset == 0 ? 0 : offset)
+        return L("\(shown) 秒")
     }
 
     @ViewBuilder
@@ -1151,11 +1152,11 @@ struct CaptionEditorView: View {
         model.pause()
         Task { @MainActor in
             do {
-                let prepared = try await FileExport.prepare(url, label: "字幕版")
+                let prepared = try await FileExport.prepare(url, label: "字幕版") // i18n: 檔名的一部分
                 exportPrepared = prepared
                 sheet = .files(prepared)
             } catch {
-                model.show("沒辦法存到檔案：\(error.localizedDescription)")
+                model.show(L("沒辦法存到檔案：\(error.localizedDescription)"))
             }
         }
     }
@@ -1560,9 +1561,9 @@ private struct CaptionLineRow: View {
                     words
                 }
                 if isTyping {
-                    roundKey("checkmark", label: "改好了", action: actions.finish)
+                    roundKey("checkmark", label: L("改好了"), action: actions.finish)
                 } else if isSplitting {
-                    roundKey("arrow.left.and.line.vertical.and.arrow.right", label: "從這裡拆開", action: actions.cut)
+                    roundKey("arrow.left.and.line.vertical.and.arrow.right", label: L("從這裡拆開"), action: actions.cut)
                 } else if isExpanded {
                     editKey
                 } else if !needsLook && !isGone {
@@ -1676,15 +1677,15 @@ private struct CaptionLineRow: View {
 
     private var spokenState: String {
         if isGone { return "" }
-        return needsLook ? "要確認" : "已確認"
+        return needsLook ? L("要確認") : L("已確認")
     }
 
     /// 為什麼不會出現；點開的黃句寫為什麼要看，數字或關鍵的字不一樣就寫兩邊各是什麼。
     private var note: String? {
         if line.isHidden {
-            return line.status == .missing ? "沒講到，不會出現在影片上" : "隱藏了，不會出現在影片上"
+            return line.status == .missing ? L("沒講到，不會出現在影片上") : L("隱藏了，不會出現在影片上")
         }
-        if isCut { return "剪掉了，不會出現在影片上" }
+        if isCut { return L("剪掉了，不會出現在影片上") }
         guard needsLook, isExpanded else { return nil }
         return [statusText, line.doubtNote ?? ""].filter { !$0.isEmpty }.joined(separator: "・")
     }
@@ -1692,11 +1693,11 @@ private struct CaptionLineRow: View {
     private var statusText: String {
         switch line.status {
         case .matched: return ""
-        case .uncertain: return "對不太上"
-        case .missing: return "沒講到"
-        case .extra: return "稿子沒有"
-        case .heard: return "聽出來的"
-        case .unrecognized: return "沒辨識到"
+        case .uncertain: return L("對不太上")
+        case .missing: return L("沒講到")
+        case .extra: return L("稿子沒有")
+        case .heard: return L("聽出來的")
+        case .unrecognized: return L("沒辨識到")
         }
     }
 
@@ -1717,26 +1718,26 @@ private struct CaptionLineRow: View {
     private var expanded: some View {
         if needsLook, line.status == .uncertain,
            let scriptText = line.scriptText, let heardText = line.heardText, scriptText != heardText {
-            choice("用稿子的", scriptText)
-            choice("用聽到的", heardText)
+            choice(L("用稿子的"), scriptText)
+            choice(L("用聽到的"), heardText)
         }
         let words: [String] = emphasizes ? CaptionEmphasis.choices(in: line.text) : []
         CaptionToolRow {
-            CaptionToolKey("拆開", action: { actions.split(line) }) {
+            CaptionToolKey(L("拆開"), action: { actions.split(line) }) {
                 PartIconView("arrow.left.and.line.vertical.and.arrow.right", size: 24)
             }
-            CaptionToolKey("併下句", action: { model.mergeNext(line.id) }) {
+            CaptionToolKey(L("併下句"), action: { model.mergeNext(line.id) }) {
                 PartIconView("arrow.down.to.line", size: 24)
             }
             .disabled(!canMerge)
-            CaptionToolKey(line.isHidden ? "顯示" : "隱藏", action: { model.toggleHidden(line.id) }) {
+            CaptionToolKey(line.isHidden ? L("顯示") : L("隱藏"), action: { model.toggleHidden(line.id) }) {
                 PartIconView(.symbol(line.isHidden ? "eye" : "eye.slash"), size: 24)
             }
-            CaptionToolKey("時間", isOn: tool == .time, action: { toggle(.time) }) {
+            CaptionToolKey(L("時間"), isOn: tool == .time, action: { toggle(.time) }) {
                 PartIconView("clock", size: 24)
             }
             if !words.isEmpty {
-                CaptionToolKey("放大字", isOn: tool == .emphasis, action: { toggle(.emphasis) }) {
+                CaptionToolKey(L("放大字"), isOn: tool == .emphasis, action: { toggle(.emphasis) }) {
                     BigLetterIcon()
                 }
             }
@@ -1747,7 +1748,7 @@ private struct CaptionLineRow: View {
             emphasisPicker(words)
         }
         if needsLook {
-            WideKey("對", icon: "checkmark", height: 52) { actions.confirm(line) }
+            WideKey(L("對"), icon: "checkmark", height: 52) { actions.confirm(line) }
         }
     }
 
@@ -1779,15 +1780,15 @@ private struct CaptionLineRow: View {
 
     private var timeRow: some View {
         HStack(spacing: 0) {
-            nudgeKey("minus", "早 0.1 秒出現", by: -0.1)
+            nudgeKey("minus", L("早 0.1 秒出現"), by: -0.1)
             Spacer(minLength: 4)
-            Text(isCut ? "剪掉了" : CaptionTime.text(start))
+            Text(isCut ? L("剪掉了") : CaptionTime.text(start))
                 .font(.callout.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .accessibilityLabel(isCut ? "剪掉了" : "從 \(CaptionTime.text(start)) 到 \(CaptionTime.text(end))")
             Spacer(minLength: 4)
-            nudgeKey("plus", "晚 0.1 秒出現", by: 0.1)
+            nudgeKey("plus", L("晚 0.1 秒出現"), by: 0.1)
         }
         .frame(minHeight: 48)
         .background(CutLook.sheetKey, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -1811,11 +1812,11 @@ private struct CaptionLineRow: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(choices, id: \.self) { word in
-                    emphasisChip(word, selected: emphasis == word, label: "放大「\(word)」") {
+                    emphasisChip(word, selected: emphasis == word, label: L("放大「\(word)」")) {
                         model.setEmphasis(word, of: line.id)
                     }
                 }
-                emphasisChip("不放大", selected: emphasis == nil, label: "這句不放大") {
+                emphasisChip(L("不放大"), selected: emphasis == nil, label: L("這句不放大")) {
                     model.setEmphasis("", of: line.id)
                 }
                 // 自己選過才有得改回去。
@@ -1988,7 +1989,7 @@ private struct CaptionSRTView: View {
             do {
                 file = try makeFile()
             } catch {
-                problem = "SRT 檔寫不出來：\(error.localizedDescription)"
+                problem = L("SRT 檔寫不出來：\(error.localizedDescription)")
             }
         }
     }

@@ -114,7 +114,7 @@ struct LookPanel: View {
                 camera.cancelLookTransition()
                 settings.lookEnabled.toggle()
             } label: {
-                PanelPill(title: settings.lookEnabled ? "優化 開" : "優化 關", isOn: settings.lookEnabled)
+                PanelPill(title: settings.lookEnabled ? L("優化 開") : L("優化 關"), isOn: settings.lookEnabled)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(settings.lookEnabled ? .isSelected : [])
@@ -125,7 +125,7 @@ struct LookPanel: View {
 
             // 回 0 叫「歸零」，回上一步叫「復原」（40-decisions #12）。跟「按住比對」拉開距離，不再貼著 8pt。
             Button(action: reset) {
-                PanelPill(title: "歸零", isOn: false)
+                PanelPill(title: L("歸零"), isOn: false)
             }
             .buttonStyle(.plain)
             .padding(.leading, 12)
@@ -209,7 +209,7 @@ struct LookPanel: View {
             guard current == attempt, analyzing else { return }
             analyzing = false
             guard let result else {
-                note = "現在沒有畫面"
+                note = L("現在沒有畫面")
                 return
             }
             // 結果回來時手指還按著滑桿的話，畫面上看的是 draft，以它當舊的樣子。
@@ -233,7 +233,7 @@ struct LookPanel: View {
             note = Self.noteText(result)
             // 蓋掉了手調的數值才出復原條；本來全是 0 就沒有東西要找回來。
             if Self.changedCount(before) > 0, before != params {
-                undo = UndoNote("已套用一鍵優化") {
+                undo = UndoNote(L("已套用一鍵優化")) {
                     putBack(before, enabled: wasEnabled)
                 }
             }
@@ -242,7 +242,7 @@ struct LookPanel: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
             guard current == attempt, analyzing else { return }
             analyzing = false
-            note = "現在沒有畫面"
+            note = L("現在沒有畫面")
         }
     }
 
@@ -266,7 +266,7 @@ struct LookPanel: View {
         note = nil
         let count: Int = Self.changedCount(before)
         guard count > 0 || wasEnabled else { return }
-        undo = UndoNote(count > 0 ? "已歸零 \(count) 項" : "已歸零") {
+        undo = UndoNote(count > 0 ? L("已歸零 \(count) 項") : L("已歸零")) {
             putBack(before, enabled: wasEnabled)
         }
     }
@@ -291,8 +291,8 @@ struct LookPanel: View {
 
     private static func noteText(_ result: LookResult) -> String? {
         var parts: [String] = []
-        if !result.hasFace { parts.append("沒看到臉，用整個畫面判斷") }
-        if result.stillTooDark { parts.append("請靠近光源") }
+        if !result.hasFace { parts.append(L("沒看到臉，用整個畫面判斷")) }
+        if result.stillTooDark { parts.append(L("請靠近光源")) }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 }
@@ -316,16 +316,16 @@ private enum LookItem: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .exposure: return "曝光"
-        case .temperature: return "色溫"
-        case .tint: return "色調"
-        case .highlights: return "亮部"
-        case .shadows: return "暗部"
-        case .contrast: return "對比"
-        case .vibrance: return "自然飽和度"
-        case .denoise: return "降噪"
-        case .sharpen: return "銳利"
-        case .smooth: return "柔膚"
+        case .exposure: return L("曝光")
+        case .temperature: return L("色溫")
+        case .tint: return L("色調")
+        case .highlights: return L("亮部")
+        case .shadows: return L("暗部")
+        case .contrast: return L("對比")
+        case .vibrance: return L("自然飽和度")
+        case .denoise: return L("降噪")
+        case .sharpen: return L("銳利")
+        case .smooth: return L("柔膚")
         }
     }
 
@@ -439,7 +439,7 @@ private struct CompareButton: View {
     @GestureState private var pressing = false
 
     var body: some View {
-        PanelPill(title: "按住比對", isOn: pressing)
+        PanelPill(title: L("按住比對"), isOn: pressing)
             .opacity(isEnabled ? 1 : 0.35)
             .gesture(
                 DragGesture(minimumDistance: 0)

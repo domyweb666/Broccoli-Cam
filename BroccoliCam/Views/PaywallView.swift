@@ -204,12 +204,12 @@ struct PassView: View {
                 .padding(.horizontal, 16)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
-                item("剪輯", icon: "scissors", detail: "一鍵整理、剪一剪、口頭禪")
-                item("補錄", icon: "mic")
-                item("聲音優化", icon: "waveform")
-                item("字幕", icon: "captions.bubble", detail: "燒進影片、SRT 字幕檔")
-                item("畫面", icon: "photo.on.rectangle.angled", detail: "推近、配圖、大標題、人名條")
-                item("封面", icon: "photo", isLast: true)
+                item(L("剪輯"), icon: "scissors", detail: L("一鍵整理、剪一剪、口頭禪"))
+                item(L("補錄"), icon: "mic")
+                item(L("聲音優化"), icon: "waveform")
+                item(L("字幕"), icon: "captions.bubble", detail: L("燒進影片、SRT 字幕檔"))
+                item(L("畫面"), icon: "photo.on.rectangle.angled", detail: L("推近、配圖、大標題、人名條"))
+                item(L("封面"), icon: "photo", isLast: true)
             }
             .background(CutLook.sheet, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
@@ -323,7 +323,7 @@ private struct PassBuyButton: View {
     var body: some View {
         switch store.shelf {
         case .loading:
-            WideKey("買斷", busy: true) {}
+            WideKey(L("買斷"), busy: true) {}
                 .disabled(true)
         case .ready(let price):
             WideKey(title ?? PassText.buy(price), busy: store.isBuying, action: action)
@@ -454,10 +454,10 @@ private struct PassSavingsCard: View {
 
     var body: some View {
         TileRow {
-            card("\(savings.cuts) 處", icon: "scissors", caption: "幫你剪掉",
-                 spoken: "剪掉停住和重講的地方，\(savings.cuts) 處")
-            card(CutTime.length(Double(savings.seconds)), icon: "film", caption: "影片變短",
-                 spoken: "影片變短了這麼多，\(savings.timeText)")
+            card(L("\(savings.cuts) 處"), icon: "scissors", caption: L("幫你剪掉"),
+                 spoken: L("剪掉停住和重講的地方，\(savings.cuts) 處"))
+            card(CutTime.length(Double(savings.seconds)), icon: "film", caption: L("影片變短"),
+                 spoken: L("影片變短了這麼多，\(savings.timeText)"))
         }
     }
 

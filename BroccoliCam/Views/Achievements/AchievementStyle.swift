@@ -63,69 +63,69 @@ enum AchievementMotion {
 
 /// 成就畫面上的字。
 enum AchievementText {
-    static let title = "成就"
+    static let title = L("成就")
     static let secretName = "？？？"
-    static let secretCondition = "先不說。碰到了就知道。"
-    static let newTag = "新"
-    static let notYet = "還沒拿到"
-    static let close = "關閉"
-    static let done = "完成"
-    static let hintGot = "拖著轉轉看，光會跟著走"
-    static let hintLocked = "可以拿起來轉轉看"
-    static let hintHoles = "邊邊的小孔全部亮起來就拿到了"
-    /// 日期章最下面兩個字，也接在日期後面
-    static let got = "拿到"
-    static let bannerOneHint = "點一下拿起來看"
-    static let bannerManyHint = "點一下去看"
+    static let secretCondition = L("先不說。碰到了就知道。")
+    static let newTag = L("新")
+    static let notYet = L("還沒拿到")
+    static let close = L("關閉")
+    static let done = L("完成")
+    static let hintGot = L("拖著轉轉看，光會跟著走")
+    static let hintLocked = L("可以拿起來轉轉看")
+    static let hintHoles = L("邊邊的小孔全部亮起來就拿到了")
+    /// 日期章最下面兩個字
+    static let got = L("拿到")
+    static let bannerOneHint = L("點一下拿起來看")
+    static let bannerManyHint = L("點一下去看")
     /// 設定頁成就卡底下那一列
-    static let allTitle = "所有成就"
+    static let allTitle = L("所有成就")
     /// 設定頁成就卡：一張都還沒拿到時寫的
-    static let firstHint = "錄完第一段，就會拿到第一張郵票。"
+    static let firstHint = L("錄完第一段，就會拿到第一張郵票。")
 
     /// 成就頁：最上面的「下一個」、只要做一次的那張清單
-    static let next = "下一個"
-    static let onceTitle = "做過一次就拿到"
+    static let next = L("下一個")
+    static let onceTitle = L("做過一次就拿到")
 
     /// 「還差 2 天」
     static func left(_ count: Int, _ unit: String) -> String {
-        "還差 \(count) \(unit)"
+        L("還差 \(count) \(unit)")
     }
 
     /// 「就拿到「熟面孔」：有錄影的日子，加起來 7 天」
     static func reward(_ achievement: Achievement) -> String {
-        "就拿到「\(achievement.title)」：\(achievement.detail)"
+        L("就拿到「\(achievement.title)」：\(achievement.detail)")
     }
 
     /// 「5／7 天，還差 2 天」
     static func progress(_ value: Int, of achievement: Achievement) -> String {
         let rest: Int = AchievementRules.remaining(value: value, goal: achievement.goal)
-        return "\(count(value, of: achievement.goal)) \(achievement.unit)，\(left(rest, achievement.unit))"
+        return L("\(count(value, of: achievement.goal)) \(achievement.unit)，\(left(rest, achievement.unit))")
     }
 
     /// 全部拿到之後，最上面改寫累計數字。
     static func allDone(_ total: Int) -> String {
-        "\(total) 個都拿到了"
+        L("\(total) 個都拿到了")
     }
 
     static func recordedTotal(_ count: Int) -> String {
-        "錄了 \(count) 段"
+        L("錄了 \(count) 段")
     }
 
     static func otherTotals(days: Int, exports: Int) -> String {
-        "有錄影的日子 \(days) 天，存進照片 \(exports) 次"
+        L("有錄影的日子 \(days) 天，存進照片 \(exports) 次")
     }
 
     /// 「4／12 張」
     static func score(_ got: Int, of total: Int) -> String {
-        "\(got)／\(total) 張"
+        L("\(got)／\(total) 張")
     }
 
     /// 拿到那一條的大字：一張寫名稱，好幾張寫張數。
     static func bannerTitle(_ achievements: [Achievement]) -> String {
         if achievements.count == 1, let one = achievements.first {
-            return "拿到新郵票：\(one.title)"
+            return L("拿到新郵票：\(one.title)")
         }
-        return "拿到 \(achievements.count) 張新郵票"
+        return L("拿到 \(achievements.count) 張新郵票")
     }
 
     /// 秘密的沒拿到時不說名稱。
@@ -140,22 +140,21 @@ enum AchievementText {
     /// 語音朗讀用。progress 是還沒拿到的累積型數到多少。
     static func spoken(_ achievement: Achievement, date: Date?, progress: Int?) -> String {
         if let date {
-            return "\(achievement.title)，已拿到，\(date.formatted(date: .long, time: .omitted))"
+            return L("\(achievement.title)，已拿到，\(date.formatted(date: .long, time: .omitted))")
         }
         if achievement.secret {
-            return "秘密郵票，還沒拿到"
+            return L("秘密郵票，還沒拿到")
         }
-        var text = "\(achievement.title)，還沒拿到，\(achievement.detail)"
         if let progress {
-            text += "，" + spokenProgress(progress, of: achievement)
+            return L("\(achievement.title)，還沒拿到，\(achievement.detail)，\(spokenProgress(progress, of: achievement))")
         }
-        return text
+        return L("\(achievement.title)，還沒拿到，\(achievement.detail)")
     }
 
     /// 「已經 5 天，還差 2 天」：斜線唸出來聽不懂，換個說法。
     static func spokenProgress(_ value: Int, of achievement: Achievement) -> String {
         let rest: Int = AchievementRules.remaining(value: value, goal: achievement.goal)
-        return "已經 \(value) \(achievement.unit)，\(left(rest, achievement.unit))"
+        return L("已經 \(value) \(achievement.unit)，\(left(rest, achievement.unit))")
     }
 
     /// 存檔裡的「2026-12-05」寫成「12/5」。
@@ -169,9 +168,9 @@ enum AchievementText {
     static func spokenDays(_ keys: [String]) -> String {
         let names: [String] = keys.map { key in
             let parts: [Int] = key.split(separator: "-").compactMap { Int($0) }
-            return parts.count == 3 ? "\(parts[1]) 月 \(parts[2]) 日" : key
+            return parts.count == 3 ? L("\(parts[1]) 月 \(parts[2]) 日") : key
         }
-        return names.joined(separator: "、")
+        return names.joined(separator: L("、"))
     }
 
     /// 「2026/12/13」
@@ -193,7 +192,7 @@ enum AchievementText {
 
     /// 「12/13 拿到」
     static func gotOn(_ date: Date) -> String {
-        shortDay(date) + " " + got
+        L("\(shortDay(date)) 拿到")
     }
 
     /// 「6／20」：沒拿到的累積型給原始數字。

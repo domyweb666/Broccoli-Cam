@@ -58,7 +58,7 @@ enum MaterialsFolder {
     /// 手機裡的那個資料夾（不一定已經建好）。
     private static var localPlace: Place {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return Place(url: documents.appendingPathComponent("成品", isDirectory: true), isCloud: false)
+        return Place(url: documents.appendingPathComponent("成品", isDirectory: true), isCloud: false)  // i18n: 資料夾名，改了會找不到舊的
     }
 
     /// 另存一份。設定關著就不存（evenIfOff 給示範模式用，關著也存）。結果在主執行緒回呼：存到哪（沒存是 nil）。
@@ -192,7 +192,7 @@ enum MaterialsFolder {
 
     static func fileStem(_ date: Date) -> String {
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-        return String(format: "河馬相機 %04d-%02d-%02d %02d.%02d.%02d",
+        return String(format: "河馬相機 %04d-%02d-%02d %02d.%02d.%02d",  // i18n: 檔名規則
                       parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
                       parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0)
     }

@@ -55,7 +55,7 @@ struct ModePicker: View {
 
     private var promptGroup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: "提詞")
+            SectionLabel(title: L("提詞"))
             TileRow {
                 ForEach(PromptAmount.allCases) { amount in
                     let selected: Bool = settings.promptAmount == amount
@@ -74,7 +74,7 @@ struct ModePicker: View {
     private var guideGroup: some View {
         VStack(alignment: .leading, spacing: 10) {
             if dragging == nil {
-                SectionLabel(title: "構圖線")
+                SectionLabel(title: L("構圖線"))
                 TileRow {
                     ForEach([GuideStyle.off, .grid, .head]) { style in
                         let selected: Bool = settings.guideStyle == style
@@ -89,10 +89,10 @@ struct ModePicker: View {
             if settings.guideStyle != .off {
                 VStack(spacing: 12) {
                     if dragging != .size {
-                        guideSlider(.opacity, title: "濃淡", value: $settings.guideOpacity, range: 0.2...1)
+                        guideSlider(.opacity, title: L("濃淡"), value: $settings.guideOpacity, range: 0.2...1)
                     }
                     if settings.guideStyle == .head && dragging != .opacity {
-                        guideSlider(.size, title: "頭像框大小", value: $settings.guideScale, range: 0.7...1.4)
+                        guideSlider(.size, title: L("頭像框大小"), value: $settings.guideScale, range: 0.7...1.4)
                     }
                 }
                 .foregroundStyle(Color.white)
@@ -128,14 +128,14 @@ struct ModePicker: View {
     /// 「自己」「有人聽」二選一，加一顆「自己黑屏」。黑屏存的還是 hideSelf（40-decisions #12），換大類時不動它。
     private var seeGroup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: "錄的時候看到")
+            SectionLabel(title: L("錄的時候看到"))
             TileRow {
-                seeTile("自己", listens: false)
-                seeTile("有人聽", listens: true)
+                seeTile(L("自己"), listens: false)
+                seeTile(L("有人聽"), listens: true)
             }
-            ModeSwitch(title: "自己黑屏", systemImage: "eye.slash", isOn: $settings.hideSelf,
-                       spokenOn: "錄的時候看不到自己", spokenOff: "錄的時候看得到自己",
-                       hint: "臉跑出畫面會淡回來提醒你")
+            ModeSwitch(title: L("自己黑屏"), systemImage: "eye.slash", isOn: $settings.hideSelf,
+                       spokenOn: L("錄的時候看不到自己"), spokenOff: L("錄的時候看得到自己"),
+                       hint: L("臉跑出畫面會淡回來提醒你"))
             if settings.hasListener {
                 listenerRow
                 listenerDetail
@@ -151,16 +151,16 @@ struct ModePicker: View {
         switch (listens, dark) {
         case (false, false):
             kind = .me
-            result = "錄的時候只看到自己"
+            result = L("錄的時候只看到自己")
         case (false, true):
             kind = .black
-            result = "錄的時候全黑，提詞照樣看得到"
+            result = L("錄的時候全黑，提詞照樣看得到")
         case (true, false):
             kind = .both
-            result = "錄的時候看到聆聽者和自己"
+            result = L("錄的時候看到聆聽者和自己")
         case (true, true):
             kind = .listener
-            result = "錄的時候只看到聆聽者"
+            result = L("錄的時候只看到聆聽者")
         }
         return TileKey(title, isOn: selected) {
             settings.hasListener = listens
@@ -175,10 +175,10 @@ struct ModePicker: View {
     private var listenerRow: some View {
         TileRow {
             if CompanionAssets.available.count > 1 {
-                optionKey("換人", systemImage: "person.wave.2", option: .person)
+                optionKey(L("換人"), systemImage: "person.wave.2", option: .person)
             }
-            optionKey("擺法", systemImage: "rectangle.portrait", option: .layout)
-            optionKey("反應", systemImage: "face.smiling", option: .reaction)
+            optionKey(L("擺法"), systemImage: "rectangle.portrait", option: .layout)
+            optionKey(L("反應"), systemImage: "face.smiling", option: .reaction)
         }
     }
 
@@ -212,8 +212,8 @@ struct ModePicker: View {
         case .layout?:
             layoutPicker
         case .reaction?:
-            ModeSwitch(title: "即時反應", systemImage: "face.smiling", isOn: $settings.instantReaction,
-                       spokenOn: "聆聽者會跟著你的停頓和音量點頭、抬眉", spokenOff: "聆聽者自己隨意點頭")
+            ModeSwitch(title: L("即時反應"), systemImage: "face.smiling", isOn: $settings.instantReaction,
+                       spokenOn: L("聆聽者會跟著你的停頓和音量點頭、抬眉"), spokenOff: L("聆聽者自己隨意點頭"))
         case nil:
             EmptyView()
         }
@@ -240,7 +240,7 @@ struct ModePicker: View {
         let usable: Bool = !settings.usesPrompter || Self.worksWithPrompter(layout)
         // 選取框畫在實際生效的那顆，不畫在變灰、按不了的那顆上。
         let selected: Bool = effectiveLayout == layout
-        let hint: String = usable ? "" : "有稿時字要貼著鏡頭，只能用視訊通話或對位再開講"
+        let hint: String = usable ? "" : L("有稿時字要貼著鏡頭，只能用視訊通話或對位再開講")
         return Button {
             settings.companionLayout = layout
         } label: {
@@ -309,7 +309,7 @@ private struct ModeSwitch: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(title)，\(isOn ? "開著" : "關著")，\(isOn ? spokenOn : spokenOff)")
+        .accessibilityLabel("\(title)，\(isOn ? L("開著") : L("關著"))，\(isOn ? spokenOn : spokenOff)")
         .accessibilityHint(hint)
         .accessibilityAction { isOn.toggle() }
     }

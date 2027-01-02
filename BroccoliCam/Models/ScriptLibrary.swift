@@ -37,7 +37,7 @@ struct ScriptItem: Identifiable, Codable, Equatable {
     static func displayTitle(title: String, body: String) -> String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        return firstContentLine(body) ?? "未命名"
+        return firstContentLine(body) ?? L("未命名")
     }
 
     static func shareText(title: String, body: String) -> String {
@@ -186,7 +186,7 @@ final class ScriptLibrary: ObservableObject {
         commitDrafts()
         guard let index = items.firstIndex(where: { $0.id == id }) else { return nil }
         let source = items[index]
-        let copy = ScriptItem(title: "\(source.displayTitle.prefix(30)) 複本", body: source.body)
+        let copy = ScriptItem(title: L("\(String(source.displayTitle.prefix(30))) 複本"), body: source.body)
         items.insert(copy, at: index + 1)
         finishStructuralChange()
         return copy.id
@@ -332,7 +332,7 @@ final class ScriptLibrary: ObservableObject {
     /// 檔案讀不到：擋住寫入，等手機解鎖或回前景再讀一次。
     private func waitForFile() {
         writingBlocked = true
-        errorMessage = "腳本檔現在讀不到，等一下會再讀一次。"
+        errorMessage = L("腳本檔現在讀不到，等一下會再讀一次。")
         guard retryObservers.isEmpty else { return }
         let names: [Notification.Name] = [
             UIApplication.protectedDataDidBecomeAvailableNotification,
@@ -416,10 +416,10 @@ final class ScriptLibrary: ObservableObject {
         let backup = fileURL.deletingLastPathComponent().appendingPathComponent(name)
         do {
             try FileManager.default.moveItem(at: fileURL, to: backup)
-            errorMessage = "腳本檔打不開，原檔已留底。"
+            errorMessage = L("腳本檔打不開，原檔已留底。")
         } catch {
             writingBlocked = true
-            errorMessage = "腳本檔打不開，這次的修改不會存檔。"
+            errorMessage = L("腳本檔打不開，這次的修改不會存檔。")
         }
     }
 
@@ -464,7 +464,7 @@ final class ScriptLibrary: ObservableObject {
     private func saveFinished(generation: Int, failure: String?) {
         if let failure {
             saveFailed = true
-            errorMessage = "腳本沒存成功：\(failure)"
+            errorMessage = L("腳本沒存成功：\(failure)")
             return
         }
         // 寫完之前又改了、又排了一次存檔，那一次寫完才算存好。

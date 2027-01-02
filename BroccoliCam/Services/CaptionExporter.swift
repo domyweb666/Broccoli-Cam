@@ -15,24 +15,24 @@ enum CaptionBurnError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .cannotRead: return "原片讀不出來，燒不了。"
-        case .cannotWrite: return "檔案寫不進去。"
-        case .noSpace: return "手機空間不夠，請清出空間再燒一次。"
-        case .noSound: return "聲音沒辦法寫進影片。"
-        case .stoppedBySystem: return "被系統停掉了，請重燒。原片沒有動。"
-        case .broken: return "燒出來的檔案不完整，請再燒一次。"
+        case .cannotRead: return L("原片讀不出來，燒不了。")
+        case .cannotWrite: return L("檔案寫不進去。")
+        case .noSpace: return L("手機空間不夠，請清出空間再燒一次。")
+        case .noSound: return L("聲音沒辦法寫進影片。")
+        case .stoppedBySystem: return L("被系統停掉了，請重燒。原片沒有動。")
+        case .broken: return L("燒出來的檔案不完整，請再燒一次。")
         }
     }
 
     /// 匯出頁用的說法。errorDescription 是燒錄頁的（「燒」），內容一樣、只換動詞。
     var exportDescription: String {
         switch self {
-        case .cannotRead: return "原片讀不出來，匯出不了。"
-        case .cannotWrite: return "檔案寫不進去。"
-        case .noSpace: return "手機空間不夠，請清出空間再匯出一次。"
-        case .noSound: return "聲音沒辦法寫進影片。"
-        case .stoppedBySystem: return "被系統停掉了，請再匯出一次。原片沒有動。"
-        case .broken: return "匯出的檔案不完整，請再匯出一次。"
+        case .cannotRead: return L("原片讀不出來，匯出不了。")
+        case .cannotWrite: return L("檔案寫不進去。")
+        case .noSpace: return L("手機空間不夠，請清出空間再匯出一次。")
+        case .noSound: return L("聲音沒辦法寫進影片。")
+        case .stoppedBySystem: return L("被系統停掉了，請再匯出一次。原片沒有動。")
+        case .broken: return L("匯出的檔案不完整，請再匯出一次。")
         }
     }
 
@@ -183,7 +183,7 @@ final class CaptionExporter: ObservableObject {
         queued = nil
         idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
-        let keeper = CaptionBurnKeeper(title: purpose == .burn ? "燒字幕" : "匯出影片") { [weak self] in
+        let keeper = CaptionBurnKeeper(title: purpose == .burn ? L("燒字幕") : L("匯出影片")) { [weak self] in
             self?.stopBySystem()
         }
         self.keeper = keeper
@@ -454,8 +454,9 @@ final class CaptionExporter: ObservableObject {
         if code == .operationInterrupted || code == .mediaServicesWereReset || wentToBackground {
             return CaptionBurnError.stoppedBySystem.message(for: purpose)
         }
-        let verb: String = purpose == .burn ? "燒" : "匯出"
-        return "沒有\(verb)成功：\(error.localizedDescription)"
+        return purpose == .burn
+            ? L("沒有燒成功：\(error.localizedDescription)")
+            : L("沒有匯出成功：\(error.localizedDescription)")
     }
 
     private static func isOutOfSpace(_ error: NSError) -> Bool {
@@ -1068,7 +1069,7 @@ private final class CaptionContinuedTask: CaptionContinuedBurn {
         }
         // 沒登記成功還送出去會閃退。
         guard registered else { return nil }
-        let request = BGContinuedProcessingTaskRequest(identifier: name, title: title, subtitle: "正在輸出影片")
+        let request = BGContinuedProcessingTaskRequest(identifier: name, title: title, subtitle: L("正在輸出影片"))
         request.strategy = .fail
         do {
             try BGTaskScheduler.shared.submit(request)

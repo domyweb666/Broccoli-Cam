@@ -222,12 +222,12 @@ struct SettingsView: View {
     /// 文字大小在主畫面的「更多」調，這裡不放。
     private var promptSection: some View {
         Section {
-            LabeledSlider(title: "速度", value: $settings.speed, range: 8...120, step: 2,
+            LabeledSlider(title: L("速度"), value: $settings.speed, range: 8...120, step: 2,
                           display: "\(Int(settings.speed))")
-            LabeledSlider(title: "底色深淺", value: $settings.promptBackground, range: 0...0.9, step: 0.05,
+            LabeledSlider(title: L("底色深淺"), value: $settings.promptBackground, range: 0...0.9, step: 0.05,
                           display: Self.percent(settings.promptBackground))
-            LabeledSlider(title: "語速（估算時長用）", value: $settings.speechRate, range: 150...320, step: 10,
-                          display: "\(Int(settings.speechRate)) 字／分")
+            LabeledSlider(title: L("語速（估算時長用）"), value: $settings.speechRate, range: 150...320, step: 10,
+                          display: L("\(Int(settings.speechRate)) 字／分"))
             Toggle("開始錄影時自動開始提詞", isOn: $settings.autoStartPrompter)
             Toggle("停頓時提詞等我", isOn: $settings.waitOnPause)
             // 照稿子裡的分段線一段一段錄；關著是一鏡到底（預設）。字太長會折成兩行，只寫四個字。
@@ -360,8 +360,8 @@ struct SettingsView: View {
     }
 
     private var micOptions: [MicOption] {
-        var list = [MicOption(id: MicChoice.automatic.storage, label: "自動（有外接就用外接）"),
-                    MicOption(id: MicChoice.builtIn.storage, label: "手機麥克風")]
+        var list = [MicOption(id: MicChoice.automatic.storage, label: L("自動（有外接就用外接）")),
+                    MicOption(id: MicChoice.builtIn.storage, label: L("手機麥克風"))]
         let external = camera.micRoute.available.filter { $0.kind != .builtIn }
         for port in external {
             list.append(MicOption(id: MicChoice.port(uid: port.id, name: port.name).storage, label: port.name))
@@ -369,38 +369,38 @@ struct SettingsView: View {
         // 指定過、現在沒接上的那支也列出來，選單才對得上。
         if case .port(let uid, let name) = MicChoice(storage: settings.micChoice),
            !external.contains(where: { $0.id == uid }) {
-            list.append(MicOption(id: settings.micChoice, label: "\(name)（沒接上，先自動挑）"))
+            list.append(MicOption(id: settings.micChoice, label: L("\(name)（沒接上，先自動挑）")))
         }
         return list
     }
 
     private var micFooter: String {
         let route = camera.micRoute
-        var lines = ["現在：\(route.summary)"]
+        var lines = [L("現在：\(route.summary)")]
         if let waiting = route.waitingFor {
-            lines.append("「\(waiting)」這段錄完就會換過去。")
+            lines.append(L("「\(waiting)」這段錄完就會換過去。"))
         }
         if route.isPhoneQuality {
-            lines.append("藍牙麥克風走電話用的通道，聲音只有電話音質、會比較悶。DJI Mic Mini、Mic 3 要好音質，請把 USB-C 接收器插在手機上。")
+            lines.append(L("藍牙麥克風走電話用的通道，聲音只有電話音質、會比較悶。DJI Mic Mini、Mic 3 要好音質，請把 USB-C 接收器插在手機上。"))
         } else if settings.bluetoothMic {
-            lines.append("藍牙麥克風（DJI 直連手機、AirPods）是電話音質，比 USB-C 接收器差。")
+            lines.append(L("藍牙麥克風（DJI 直連手機、AirPods）是電話音質，比 USB-C 接收器差。"))
         } else {
-            lines.append("藍牙麥克風關著：戴 AirPods、DJI 用藍牙直連時，還是用手機麥克風收音。")
+            lines.append(L("藍牙麥克風關著：戴 AirPods、DJI 用藍牙直連時，還是用手機麥克風收音。"))
         }
         if settings.micChannelMode == .stereo {
-            lines.append("立體聲：兩支發射器各錄在左、右聲道。只有一支發射器時請選合成單聲道，不然只有一邊耳朵有聲音。")
+            lines.append(L("立體聲：兩支發射器各錄在左、右聲道。只有一支發射器時請選合成單聲道，不然只有一邊耳朵有聲音。"))
         }
         if settings.frontMic {
-            lines.append("手機麥克風收前方：用手機正面那支麥克風，收你講話這一側，背後的聲音會小一點。外接麥不受影響。")
+            lines.append(L("手機麥克風收前方：用手機正面那支麥克風，收你講話這一側，背後的聲音會小一點。外接麥不受影響。"))
         }
         if #available(iOS 18.0, *) {
             if route.windNoise == .unavailable && route.kind != .none {
-                lines.append("消除風聲：現在這支麥克風不支援。")
+                lines.append(L("消除風聲：現在這支麥克風不支援。"))
             } else if settings.windNoiseRemoval {
-                lines.append("消除風聲：錄的時候就處理掉，錄完拿不回原本的風聲。")
+                lines.append(L("消除風聲：錄的時候就處理掉，錄完拿不回原本的風聲。"))
             }
         }
-        lines.append("麥克風模式由系統管，按一下會打開系統選單，選了只對河馬相機有效。要 iOS 26 以上，有些手機選不了。")
+        lines.append(L("麥克風模式由系統管，按一下會打開系統選單，選了只對河馬相機有效。要 iOS 26 以上，有些手機選不了。"))
         return lines.joined(separator: "\n")
     }
 
@@ -420,12 +420,12 @@ struct SettingsView: View {
         Section {
             // 以語音為主：字照實際講的字，稿子只拿來對時間、校正錯字。多半的句子就不用再一句句確認。
             Toggle("字幕照我實際講的字", isOn: $settings.captionsFollowSpeech)
-            LabeledSlider(title: "直式一行字數", value: $settings.captionCharsPortrait, range: 6...16, step: 1,
-                          display: "\(Int(settings.captionCharsPortrait)) 字")
-            LabeledSlider(title: "橫式一行字數", value: $settings.captionCharsLandscape, range: 8...24, step: 1,
-                          display: "\(Int(settings.captionCharsLandscape)) 字")
-            LabeledSlider(title: "SRT 每行最多字數", value: $settings.subtitleMaxChars, range: 8...20, step: 1,
-                          display: "\(Int(settings.subtitleMaxChars)) 字")
+            LabeledSlider(title: L("直式一行字數"), value: $settings.captionCharsPortrait, range: 6...16, step: 1,
+                          display: L("\(Int(settings.captionCharsPortrait)) 字"))
+            LabeledSlider(title: L("橫式一行字數"), value: $settings.captionCharsLandscape, range: 8...24, step: 1,
+                          display: L("\(Int(settings.captionCharsLandscape)) 字"))
+            LabeledSlider(title: L("SRT 每行最多字數"), value: $settings.subtitleMaxChars, range: 8...20, step: 1,
+                          display: L("\(Int(settings.subtitleMaxChars)) 字"))
         } header: {
             Text("字幕")
         } footer: {

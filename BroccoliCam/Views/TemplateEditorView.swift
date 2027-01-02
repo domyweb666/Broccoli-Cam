@@ -161,10 +161,10 @@ struct TemplateEditorView: View {
     private var insertRow: some View {
         HStack(spacing: 20) {
             Spacer(minLength: 0)
-            insertButton("插入提示", systemImage: "parentheses") {
+            insertButton(L("插入提示"), systemImage: "parentheses") {
                 insert("（）", caret: 1)
             }
-            insertButton("插入空格", systemImage: "underline") {
+            insertButton(L("插入空格"), systemImage: "underline") {
                 insert("＿＿", caret: 2)
             }
         }

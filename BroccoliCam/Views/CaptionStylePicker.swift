@@ -16,9 +16,9 @@ struct CaptionStylePicker: View {
             fontRow
             emphasisRow
             if style.emphasize { markColorRow }
-            resetButton("顏色字型回到預設", isDefault: isDefaultInk) { resetInk() }
+            resetButton(L("顏色字型回到預設"), isDefault: isDefaultInk) { resetInk() }
             sizeRow
-            CaptionSliderRow(title: "字級", value: scaleBinding, range: CaptionStyle.scaleRange,
+            CaptionSliderRow(title: L("字級"), value: scaleBinding, range: CaptionStyle.scaleRange,
                              display: Self.percent(style.scale))
             positionRow
             if style.spot != nil {
@@ -27,9 +27,9 @@ struct CaptionStylePicker: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            CaptionSliderRow(title: "字幕框寬度", value: widthBinding, range: CaptionStyle.widthRange,
+            CaptionSliderRow(title: L("字幕框寬度"), value: widthBinding, range: CaptionStyle.widthRange,
                              display: Self.percent(style.width))
-            resetButton("位置大小回到預設", isDefault: isDefaultLayout) { style.resetLayout() }
+            resetButton(L("位置大小回到預設"), isDefault: isDefaultLayout) { style.resetLayout() }
         }
         .task { await shelf.open(current: style.font) }
         .onDisappear { shelf.leave() }
@@ -133,17 +133,17 @@ struct CaptionStylePicker: View {
     // MARK: - 顏色
 
     private var textColorRow: some View {
-        CaptionColorRow(title: "字的顏色", swatches: isOnLight ? CaptionSwatch.deep : CaptionSwatch.bright,
+        CaptionColorRow(title: L("字的顏色"), swatches: isOnLight ? CaptionSwatch.deep : CaptionSwatch.bright,
                         fallback: lookTextColor, color: $style.textColor)
     }
 
     private var markColorRow: some View {
-        CaptionColorRow(title: "重點字顏色", swatches: isOnLight ? CaptionSwatch.deep : CaptionSwatch.bright,
+        CaptionColorRow(title: L("重點字顏色"), swatches: isOnLight ? CaptionSwatch.deep : CaptionSwatch.bright,
                         fallback: CaptionStyle.defaultMark, color: $style.markColor)
     }
 
     private var boxColorRow: some View {
-        CaptionColorRow(title: "底色", swatches: CaptionSwatch.boxes, fallback: CaptionStyle.defaultTint,
+        CaptionColorRow(title: L("底色"), swatches: CaptionSwatch.boxes, fallback: CaptionStyle.defaultTint,
                         color: $style.boxColor)
     }
 
@@ -196,7 +196,7 @@ struct CaptionStylePicker: View {
         let selected = style.font == font
         let isReady = shelf.ready.contains(font)
         let isLoading = shelf.loading == font
-        let state: String = isLoading ? "下載中" : (isReady ? "" : "還沒下載")
+        let state: String = isLoading ? L("下載中") : (isReady ? "" : L("還沒下載"))
         // 已經能用的字型，名字就用那個字型寫。
         let face: Font = isReady
             ? .custom(CaptionFontStore.shared.usableName(font), size: 18, relativeTo: .headline) : .headline
@@ -252,9 +252,10 @@ struct CaptionStylePicker: View {
     }
 
     private var emphasisNote: String {
-        guard style.emphasize else { return "字幕每個字一樣大。" }
-        let paint: String = style.markColor == nil ? "換成綠色" : "換成你選的顏色"
-        return "每句挑一個數字或常講到的詞，放大、\(paint)。點句子可以自己換。"
+        guard style.emphasize else { return L("字幕每個字一樣大。") }
+        return style.markColor == nil
+            ? L("每句挑一個數字或常講到的詞，放大、換成綠色。點句子可以自己換。")
+            : L("每句挑一個數字或常講到的詞，放大、換成你選的顏色。點句子可以自己換。")
     }
 
     // MARK: - 大小、位置
@@ -344,7 +345,9 @@ private struct CaptionLookSample: View {
     private static let canvas = CGSize(width: 600, height: 600)
 
     var body: some View {
-        if let drawn = CaptionRenderer.preview(text: "看重點", emphasis: "重點", style: style, canvas: Self.canvas) {
+        // 翻譯時「重點」要是「看重點」裡的一截，不然樣本沒有放大的字。
+        if let drawn = CaptionRenderer.preview(text: L("看重點"), emphasis: L("重點"), style: style,
+                                               canvas: Self.canvas) {
             Image(decorative: drawn.image, scale: 3)
         } else {
             Color.clear
@@ -358,7 +361,8 @@ private struct CaptionLookSample: View {
 private struct CaptionSwatch: Identifiable {
     let name: String
     let color: CaptionColor
-    var id: String { name }
+    /// 名字會跟著語言換，不拿來認。同一排裡沒有重複的顏色。
+    var id: String { color.hex }
 
     init(_ name: String, _ color: CaptionColor) {
         self.name = name
@@ -372,21 +376,24 @@ private struct CaptionSwatch: Identifiable {
 
     /// 疊在影片或深色底上的字。
     static let bright: [CaptionSwatch] = [
-        CaptionSwatch("白", .white), CaptionSwatch("黃", hex: "#FFDB29"), CaptionSwatch("橘", hex: "#FF9F45"),
-        CaptionSwatch("粉紅", hex: "#FF8FB1"), CaptionSwatch("綠", CaptionStyle.defaultMark), CaptionSwatch("藍", hex: "#5BC0FF"),
-        CaptionSwatch("黑", hex: "#1A1A1A")
+        CaptionSwatch(L("白"), .white), CaptionSwatch(L("黃"), hex: "#FFDB29"),
+        CaptionSwatch(L("橘"), hex: "#FF9F45"), CaptionSwatch(L("粉紅"), hex: "#FF8FB1"),
+        CaptionSwatch(L("綠"), CaptionStyle.defaultMark), CaptionSwatch(L("藍"), hex: "#5BC0FF"),
+        CaptionSwatch(L("黑"), hex: "#1A1A1A")
     ]
     /// 疊在淺色底上的字。
     static let deep: [CaptionSwatch] = [
-        CaptionSwatch("黑", hex: "#1A1A1A"), CaptionSwatch("紅", hex: "#C62828"), CaptionSwatch("深橘", hex: "#B8500A"),
-        CaptionSwatch("深綠", hex: "#1B7A43"), CaptionSwatch("深藍", hex: "#1A56C4"), CaptionSwatch("紫", hex: "#6D3FC0"),
-        CaptionSwatch("咖啡", CaptionStyle.defaultTint)
+        CaptionSwatch(L("黑"), hex: "#1A1A1A"), CaptionSwatch(L("紅"), hex: "#C62828"),
+        CaptionSwatch(L("深橘"), hex: "#B8500A"), CaptionSwatch(L("深綠"), hex: "#1B7A43"),
+        CaptionSwatch(L("深藍"), hex: "#1A56C4"), CaptionSwatch(L("紫"), hex: "#6D3FC0"),
+        CaptionSwatch(L("咖啡"), CaptionStyle.defaultTint)
     ]
     /// 彩色底的底色。
     static let boxes: [CaptionSwatch] = [
-        CaptionSwatch("咖啡", CaptionStyle.defaultTint), CaptionSwatch("黑", hex: "#1A1A1A"), CaptionSwatch("深藍", hex: "#1F3A5F"),
-        CaptionSwatch("深綠", hex: "#1F5D43"), CaptionSwatch("紅", hex: "#C62828"), CaptionSwatch("黃", hex: "#FFDB29"),
-        CaptionSwatch("奶油", hex: "#F8EAD2")
+        CaptionSwatch(L("咖啡"), CaptionStyle.defaultTint), CaptionSwatch(L("黑"), hex: "#1A1A1A"),
+        CaptionSwatch(L("深藍"), hex: "#1F3A5F"), CaptionSwatch(L("深綠"), hex: "#1F5D43"),
+        CaptionSwatch(L("紅"), hex: "#C62828"), CaptionSwatch(L("黃"), hex: "#FFDB29"),
+        CaptionSwatch(L("奶油"), hex: "#F8EAD2")
     ]
 }
 
@@ -404,7 +411,7 @@ private struct CaptionColorRow: View {
     }
     /// 選了，但不是色票裡的。
     private var isCustom: Bool { color != nil && picked == nil }
-    private var status: String { picked?.name ?? (isCustom ? "自己選的" : "") }
+    private var status: String { picked?.name ?? (isCustom ? L("自己選的") : "") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -475,7 +482,7 @@ private struct CaptionColorRow: View {
     }
 
     private var well: some View {
-        ColorPicker("\(title)，自己選", selection: wellBinding, supportsOpacity: false)
+        ColorPicker(L("\(title)，自己選"), selection: wellBinding, supportsOpacity: false)
             .labelsHidden()
             .overlay {
                 if isCustom { ring.allowsHitTesting(false) }

@@ -127,9 +127,9 @@ struct ExportView: View {
     }
 
     private var topRow: some View {
-        VideoTopRow(backLabel: "回去再改", onBack: { dismiss() }) {
+        VideoTopRow(backLabel: L("回去再改"), onBack: { dismiss() }) {
             IconKey(icon: playback.isPlaying ? "pause.fill" : "play.fill",
-                    label: playback.isPlaying ? "暫停" : "播放", action: togglePlay)
+                    label: playback.isPlaying ? L("暫停") : L("播放"), action: togglePlay)
         }
     }
 
@@ -172,11 +172,11 @@ struct ExportView: View {
         let percent = Int((min(1, max(0, fraction)) * 100).rounded())
         return VStack(spacing: 0) {
             // 剛買好的不用再按一次，直接在這裡接著存。
-            Text(model.ticket.justBought ? PassText.boughtTitle : "正在匯出")
+            Text(model.ticket.justBought ? PassText.boughtTitle : L("正在匯出"))
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-            Text(model.ticket.justBought ? PassText.boughtBody : "剪輯、聲音、字幕一次做進去")
+            Text(model.ticket.justBought ? PassText.boughtBody : L("剪輯、聲音、字幕一次做進去"))
                 .font(.subheadline)
                 .foregroundStyle(CutLook.text72)
                 .multilineTextAlignment(.center)
@@ -194,7 +194,7 @@ struct ExportView: View {
                 .foregroundStyle(CutLook.text60)
                 .multilineTextAlignment(.center)
                 .padding(.top, 20)
-            CaptionTextButton(title: "取消") { model.cancel() }
+            CaptionTextButton(title: L("取消")) { model.cancel() }
                 .padding(.top, 20)
                 .disabled(model.ticket.isPlain || fraction >= 1)
         }
@@ -213,10 +213,10 @@ struct ExportView: View {
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 10)
             if canLower {
-                WideKey("改 1080p 繼續") { model.continueAt1080() }
+                WideKey(L("改 1080p 繼續")) { model.continueAt1080() }
             }
-            WideKey("照樣匯出", isPrimary: !canLower) { model.keepGoing() }
-            WideKey("取消", isPrimary: false) { model.cancel() }
+            WideKey(L("照樣匯出"), isPrimary: !canLower) { model.keepGoing() }
+            WideKey(L("取消"), isPrimary: false) { model.cancel() }
         }
     }
 
@@ -240,14 +240,14 @@ struct ExportView: View {
             .accessibilityAddTraits([.isHeader, .isStaticText])
             .padding(.bottom, 24)
             problems
-            WideKey("分享", icon: "square.and.arrow.up", action: share)
+            WideKey(L("分享"), icon: "square.and.arrow.up", action: share)
             TileRow {
                 // 做封面：從成品挑三格、加標題，存一張圖到照片。
-                TileKey("做封面", icon: "photo.on.rectangle") {
+                TileKey(L("做封面"), icon: "photo.on.rectangle") {
                     pausePlayback()
                     makingCover = true
                 }
-                TileKey(model.ticket.isFromMaterials ? "回素材頁" : "再錄一支",
+                TileKey(model.ticket.isFromMaterials ? L("回素材頁") : L("再錄一支"),
                         icon: model.ticket.isFromMaterials ? "square.stack.3d.up" : "video") {
                     onAgain()
                     dismiss()
@@ -255,7 +255,7 @@ struct ExportView: View {
             }
             TileRow {
                 originalKey
-                smallKey("存到「檔案」", action: saveToFiles)
+                smallKey(L("存到「檔案」"), action: saveToFiles)
             }
         }
     }
@@ -264,7 +264,7 @@ struct ExportView: View {
     @ViewBuilder
     private var problems: some View {
         if case .failed(let problem) = model.original {
-            problemText("原片沒存成功：\(problem)")
+            problemText(L("原片沒存成功：\(problem)"))
         }
         if let fileProblem {
             problemText(fileProblem)
@@ -298,7 +298,7 @@ struct ExportView: View {
                 .accessibilityLabel(PassText.originalSaved)
                 .accessibilityAddTraits(.isStaticText)
         case .idle, .failed:
-            smallKey("存原片") { model.saveOriginal() }
+            smallKey(L("存原片")) { model.saveOriginal() }
                 .accessibilityLabel("存原片到照片")
         }
     }
@@ -325,7 +325,7 @@ struct ExportView: View {
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-            Text(message ?? "沒有照片權限")
+            Text(message ?? L("沒有照片權限"))
                 .font(.subheadline)
                 .foregroundStyle(CutLook.text72)
                 .multilineTextAlignment(.center)
@@ -333,12 +333,12 @@ struct ExportView: View {
                 .padding(.vertical, 10)
             problems
             if message == nil {
-                WideKey("前往設定", action: openSettings)
+                WideKey(L("前往設定"), action: openSettings)
             } else {
-                WideKey("再存一次") { model.retrySave() }
+                WideKey(L("再存一次")) { model.retrySave() }
             }
-            WideKey("存到「檔案」", icon: "folder", isPrimary: false, action: saveToFiles)
-            WideKey("分享", icon: "square.and.arrow.up", isPrimary: false, action: share)
+            WideKey(L("存到「檔案」"), icon: "folder", isPrimary: false, action: saveToFiles)
+            WideKey(L("分享"), icon: "square.and.arrow.up", isPrimary: false, action: share)
         }
     }
 
@@ -351,9 +351,9 @@ struct ExportView: View {
 
     private var statusCard: some View {
         VStack(spacing: 0) {
-            statusRow("成品", "留在 App 裡")
+            statusRow(L("成品"), L("留在 App 裡"))
             Divider().overlay(CutLook.fill12)
-            statusRow("原片", model.original == .saved ? "已存到照片" : "留在 App 裡")
+            statusRow(L("原片"), model.original == .saved ? L("已存到照片") : L("留在 App 裡"))
         }
         .background(CutLook.sheet, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
@@ -386,8 +386,8 @@ struct ExportView: View {
                 .foregroundStyle(CutLook.text72)
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 10)
-            WideKey("再匯出一次") { model.retry() }
-            WideKey("回去再改", isPrimary: false) { dismiss() }
+            WideKey(L("再匯出一次")) { model.retry() }
+            WideKey(L("回去再改"), isPrimary: false) { dismiss() }
         }
     }
 
@@ -410,14 +410,14 @@ struct ExportView: View {
         guard let output = model.output, fileTarget == nil else { return }
         pausePlayback()
         fileProblem = nil
-        let label: String? = model.ticket.isPlain ? nil : "成品"
+        let label: String? = model.ticket.isPlain ? nil : "成品" // i18n: 檔名的一部分
         Task { @MainActor in
             do {
                 let prepared = try await FileExport.prepare(output, label: label)
                 filePrepared = prepared
                 fileTarget = ExportFile(url: prepared)
             } catch {
-                fileProblem = "沒辦法存到檔案：\(error.localizedDescription)"
+                fileProblem = L("沒辦法存到檔案：\(error.localizedDescription)")
             }
         }
     }

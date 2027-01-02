@@ -131,10 +131,10 @@ enum VoiceState: Equatable {
     /// 旁白念的名字（30-prototype-spec A4 第 6 項）。
     var accessibilityLabel: String {
         switch self {
-        case .off: return "跟讀，關著"
-        case .on: return "跟讀，正在跟"
-        case .lost: return "跟讀跟丟了，點一下從目前這行重新聽"
-        case .noPermission: return "跟讀沒有權限，點了開系統設定"
+        case .off: return L("跟讀，關著")
+        case .on: return L("跟讀，正在跟")
+        case .lost: return L("跟讀跟丟了，點一下從目前這行重新聽")
+        case .noPermission: return L("跟讀沒有權限，點了開系統設定")
         }
     }
 }
@@ -170,7 +170,7 @@ struct VoiceKey: View {
     let action: () -> Void
 
     var body: some View {
-        IconKey(icon: .symbol(state.symbol), label: state.accessibilityLabel, name: "跟讀",
+        IconKey(icon: .symbol(state.symbol), label: state.accessibilityLabel, name: L("跟讀"),
                 isOn: state == .on, tint: tint, action: action)
             .overlay {
                 if state == .lost {
@@ -214,15 +214,15 @@ struct PromptKeys: View {
             if isOpen {
                 // 錄影中不能回開頭：按到整篇跳回去，這條多半要重錄（研究 21 改善 7）。
                 if tools.rewinds && !tools.isBusy {
-                    IconKey(icon: "arrow.up.to.line", label: "回開頭", action: tools.onRewind)
+                    IconKey(icon: "arrow.up.to.line", label: L("回開頭"), action: tools.onRewind)
                 }
                 if tools.jumps {
-                    IconKey(icon: "chevron.up", label: "往上跳") { tools.onJump(false) }
-                    IconKey(icon: "chevron.down", label: "往下跳") { tools.onJump(true) }
+                    IconKey(icon: "chevron.up", label: L("往上跳")) { tools.onJump(false) }
+                    IconKey(icon: "chevron.down", label: L("往下跳")) { tools.onJump(true) }
                 }
                 if tools.scrolls {
                     IconKey(icon: prompter.isPlaying ? "pause.fill" : "play.fill",
-                            label: prompter.isPlaying ? "暫停" : "試捲", action: tools.onPlay)
+                            label: prompter.isPlaying ? L("暫停") : L("試捲"), action: tools.onPlay)
                 }
             }
             // 沒在錄的時候，跟讀在右邊那排。
@@ -278,13 +278,13 @@ struct MoreTools: View {
             if tools.hasPrompt {
                 TileRow {
                     if tools.scrolls {
-                        key(prompter.isPlaying ? "暫停" : "試捲", prompter.isPlaying ? "pause.fill" : "play.fill",
+                        key(prompter.isPlaying ? L("暫停") : L("試捲"), prompter.isPlaying ? "pause.fill" : "play.fill",
                             action: tools.onPlay)
                     }
                     if tools.rewinds {
-                        key("回開頭", "arrow.up.to.line", action: tools.onRewind)
+                        key(L("回開頭"), "arrow.up.to.line", action: tools.onRewind)
                     }
-                    key("字框", "rectangle.dashed", action: tools.onAdjust)
+                    key(L("字框"), "rectangle.dashed", action: tools.onAdjust)
                         .accessibilityLabel("調整提詞框位置和大小")
                         .disabled(!tools.canAdjust)
                 }
@@ -295,9 +295,9 @@ struct MoreTools: View {
             }
             TileRow {
                 if let onWarmup {
-                    key("暖身", "mouth", action: onWarmup)
+                    key(L("暖身"), "mouth", action: onWarmup)
                 }
-                key("橫著拍", "rectangle", action: onSideways)
+                key(L("橫著拍"), "rectangle", action: onSideways)
             }
         }
         .padding(.bottom, 12)
@@ -331,7 +331,7 @@ struct MaterialsThumbKey: View {
     private static let side: CGFloat = 48
 
     var body: some View {
-        HoldNameButton(name: "素材", label: label, action: action) {
+        HoldNameButton(name: L("素材"), label: label, action: action) {
             picture
                 .frame(width: Self.side, height: Self.side)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -518,12 +518,12 @@ struct FontSizeRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            sizeButton("A−", label: "字變小", delta: -step)
+            sizeButton("A−", label: L("字變小"), delta: -step)
             Slider(value: $fontSize, in: Self.range, step: 1)
                 .tint(Theme.accent)
                 .accessibilityLabel("字級")
                 .accessibilityValue("\(Int(fontSize))")
-            sizeButton("A＋", label: "字變大", delta: step)
+            sizeButton("A＋", label: L("字變大"), delta: step)
         }
     }
 
@@ -667,8 +667,8 @@ struct PromptFrameEditor: View {
     /// 怎麼操作。框下面放得下就放下面，不然放上面。
     private var hint: some View {
         let text: String = listener
-            ? "拖上面的把手上下移動，拖右下角改大小\n有人聽時字要貼著鏡頭，只能放在上半部"
-            : "拖上面的把手移動，拖右下角改大小"
+            ? L("拖上面的把手上下移動，拖右下角改大小\n有人聽時字要貼著鏡頭，只能放在上半部")
+            : L("拖上面的把手移動，拖右下角改大小")
         let below: Bool = rect.maxY + 70 < size.height
         let y: CGFloat = below ? rect.maxY + 40 : max(24, rect.minY - 40)
         return Text(text)

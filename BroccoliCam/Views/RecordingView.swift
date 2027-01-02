@@ -291,7 +291,7 @@ struct RecordingView: View {
             }
             .disabled(viewModel.isBusy)
             Spacer(minLength: 0)
-            HomeKey(name: "腳本", label: "腳本") {
+            HomeKey(name: L("腳本"), label: L("腳本")) {
                 showScript = true
             } glyph: {
                 Image(systemName: "doc.text")
@@ -304,7 +304,7 @@ struct RecordingView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
-            HomeKey(name: "拍攝模式", label: ModeWords.name(settings)) {
+            HomeKey(name: L("拍攝模式"), label: ModeWords.name(settings)) {
                 showModes = true
             } glyph: {
                 ModeGlyph()
@@ -312,7 +312,7 @@ struct RecordingView: View {
             .disabled(viewModel.isBusy || viewModel.pending != nil)
             .accessibilityHint("打開拍攝模式選單")
             Spacer(minLength: 0)
-            HomeKey(name: "設定", label: "設定") {
+            HomeKey(name: L("設定"), label: L("設定")) {
                 showSettings = true
             } glyph: {
                 Image(systemName: "slider.horizontal.3")
@@ -347,20 +347,20 @@ struct RecordingView: View {
 
     private var materialsLabel: String {
         let count: Int = viewModel.waitingCount
-        guard count > 0 else { return "素材" }
-        return viewModel.unsavedNotice == nil ? "素材，上次編輯到一半" : "素材，有 \(count) 支還沒存"
+        guard count > 0 else { return L("素材") }
+        return viewModel.unsavedNotice == nil ? L("素材，上次編輯到一半") : L("素材，有 \(count) 支還沒存")
     }
 
     /// 素材頁最上面那一條：編輯到一半的優先，其次是上次沒存的。要做的事等素材頁收起來才做，完成頁才開得出來。
     private var materialsNotice: MaterialsNotice? {
         if let text = viewModel.resumeNotice, let file = viewModel.resumeFile {
-            return MaterialsNotice(text: text, actionTitle: "接著編輯", onAction: {
+            return MaterialsNotice(text: text, actionTitle: L("接著編輯"), onAction: {
                 afterSheet = .open(file)
                 libraryPage = nil
             }, onClose: { viewModel.closeResumeNotice() })
         }
         if let text = viewModel.unsavedNotice {
-            return MaterialsNotice(text: text, actionTitle: "處理", onAction: {
+            return MaterialsNotice(text: text, actionTitle: L("處理"), onAction: {
                 afterSheet = .unsaved
                 libraryPage = nil
             }, onClose: { viewModel.unsavedNoticeClosed = true })
@@ -381,11 +381,11 @@ struct RecordingView: View {
             if promptTools.showsVoice {
                 VoiceKey(state: voiceState) { voiceTapped() }
             }
-            IconKey(icon: "wand.and.stars", label: "一鍵優化", name: "優化", isOn: settings.lookEnabled) {
+            IconKey(icon: "wand.and.stars", label: L("一鍵優化"), name: L("優化"), isOn: settings.lookEnabled) {
                 showLook = true
             }
             .accessibilityValue(settings.lookEnabled ? "開" : "關")
-            IconKey(icon: "ellipsis", label: "更多") {
+            IconKey(icon: "ellipsis", label: L("更多")) {
                 showMore = true
             }
         }
@@ -495,7 +495,7 @@ struct RecordingView: View {
     @ViewBuilder
     private var inlinePlayback: some View {
         if viewModel.watchingPending, viewModel.pending != nil {
-            SegmentInlinePlayer(player: segmentPlayer, title: "第 \(viewModel.currentIndex + 1) 段") {
+            SegmentInlinePlayer(player: segmentPlayer, title: L("第 \(viewModel.currentIndex + 1) 段")) {
                 viewModel.stopWatching()
             }
             .padding(.horizontal, 10)
@@ -931,10 +931,10 @@ struct RecordingView: View {
     /// 出現、消失、前後景。
     private var lifecycleObserved: some View {
         layout
-            .halfSheet(isPresented: $showModes, title: "拍攝模式", isPeeking: guideDragging != nil) {
+            .halfSheet(isPresented: $showModes, title: L("拍攝模式"), isPeeking: guideDragging != nil) {
                 ModePicker(dragging: $guideDragging)
             }
-            .halfSheet(isPresented: $showMore, title: "更多") {
+            .halfSheet(isPresented: $showMore, title: L("更多")) {
                 moreTools
             }
             .onAppear(perform: appeared)
@@ -1053,16 +1053,16 @@ struct RecordingView: View {
     }
 
     private var ratioTitle: String {
-        if uiAngle != 0 { return "現在錄橫式 16:9" }
-        return settings.autoLandscape ? "想錄橫的 16:9？" : "橫式錄影關掉了"
+        if uiAngle != 0 { return L("現在錄橫式 16:9") }
+        return settings.autoLandscape ? L("想錄橫的 16:9？") : L("橫式錄影關掉了")
     }
 
     private var ratioMessage: String {
-        if uiAngle != 0 { return "手機直放就回到直式 9:16。" }
+        if uiAngle != 0 { return L("手機直放就回到直式 9:16。") }
         if settings.autoLandscape {
-            return "把手機橫過來架好，錄出來就是 16:9，適合放 YouTube。提詞會變成貼著鏡頭的一直欄。"
+            return L("把手機橫過來架好，錄出來就是 16:9，適合放 YouTube。提詞會變成貼著鏡頭的一直欄。")
         }
-        return "橫放時頭的位置偵測比較不準，現在預設只錄直的 9:16。真的要錄 16:9 可以打開，設定裡的「手機橫放時錄橫式影片」也能開關。"
+        return L("橫放時頭的位置偵測比較不準，現在預設只錄直的 9:16。真的要錄 16:9 可以打開，設定裡的「手機橫放時錄橫式影片」也能開關。")
     }
 
     /// 聽檢查出來的那一處。
@@ -1074,7 +1074,7 @@ struct RecordingView: View {
                 viewModel.playbackClosed()
             }) { playback in
                 // 「看這段」拉起來的不放重錄：決定回到決定列做。
-                TakePlaybackView(playback: playback, retakeTitle: playback.offersRetake ? "重錄這段" : nil,
+                TakePlaybackView(playback: playback, retakeTitle: playback.offersRetake ? L("重錄這段") : nil,
                                  onRetake: { viewModel.requestRetake(playback.file) })
             }
     }
@@ -1222,11 +1222,12 @@ struct RecordingView: View {
     }
 
     private var scriptChangeAction: String {
-        viewModel.scriptChange?.action ?? "換稿"
+        viewModel.scriptChange?.action ?? L("換稿")
     }
 
     private var scriptChangeTitle: String {
-        "\(scriptChangeAction)會丟掉已錄的 \(viewModel.scriptChange?.count ?? 0) 段"
+        let count: Int = viewModel.scriptChange?.count ?? 0
+        return L("\(scriptChangeAction)會丟掉已錄的 \(count) 段")
     }
 
     /// 聆聽者現在會不會畫出來。橫放又有字的時候沒有放的位置，不用一直解碼。
@@ -2013,8 +2014,8 @@ private struct LiveRow: View {
     }
 
     private var spoken: String {
-        guard let piece else { return "錄了 \(time)" }
-        return "錄了 \(time)，第 \(piece) 段，共 \(pieceCount) 段"
+        guard let piece else { return L("錄了 \(time)") }
+        return L("錄了 \(time)，第 \(piece) 段，共 \(pieceCount) 段")
     }
 
     private var time: String {
@@ -2052,7 +2053,7 @@ private struct EstimateText: View {
 
     var body: some View {
         let total = Int(seconds.rounded())
-        Text("約 " + ScriptSegments.formatDuration(seconds))
+        Text(L("約 \(ScriptSegments.formatDuration(seconds))"))
             .font(.footnote.weight(.medium))
             .monospacedDigit()
             .foregroundStyle(.white)
@@ -2083,7 +2084,7 @@ private struct StatusRow: View {
     private var timeText: String {
         let now = Self.format(elapsed)
         guard let estimate, estimate >= 1 else { return now }
-        return "\(now) / 約 \(Self.format(estimate))"
+        return L("\(now) / 約 \(Self.format(estimate))")
     }
 
     var body: some View {
@@ -2152,7 +2153,7 @@ private struct StatusRow: View {
         let total = Int(seconds.rounded())
         return HStack(spacing: 5) {
             Image(systemName: "timer")
-            Text("約 " + ScriptSegments.formatDuration(seconds))
+            Text(L("約 \(ScriptSegments.formatDuration(seconds))"))
                 .fontWeight(.medium)
                 .monospacedDigit()
         }
@@ -2242,20 +2243,20 @@ private struct StatusRow: View {
 private enum ModeWords {
     /// 照實寫：要看稿卻沒有稿就寫「沒有稿」，不寫「全稿」（研究 21 改善 8）。
     static func text(_ settings: SettingsStore) -> String {
-        if settings.promptAmount != PromptAmount.none && !settings.hasScript { return "沒有稿" }
+        if settings.promptAmount != PromptAmount.none && !settings.hasScript { return L("沒有稿") }
         return settings.promptAmount.label
     }
 
     /// 膠囊 A 版：「全稿・有人聽」。
     static func states(_ settings: SettingsStore) -> String {
-        settings.hasListener ? text(settings) + "・有人聽" : text(settings)
+        settings.hasListener ? L("\(text(settings))・有人聽") : text(settings)
     }
 
     /// 旁白：「拍攝模式，全稿，有人聽」（30-prototype-spec A1 第 13 項）。自己黑屏也念出來，看得到的狀態都要念到。
     static func name(_ settings: SettingsStore) -> String {
-        var parts: [String] = ["拍攝模式", text(settings)]
-        if settings.hasListener { parts.append("有人聽") }
-        if settings.hideSelf { parts.append("自己黑屏") }
+        var parts: [String] = [L("拍攝模式"), text(settings)]
+        if settings.hasListener { parts.append(L("有人聽")) }
+        if settings.hideSelf { parts.append(L("自己黑屏")) }
         return parts.joined(separator: "，")
     }
 }
@@ -2293,9 +2294,9 @@ private struct MicIndicator: View {
     var showsWarning = true
 
     private var accessibilityText: String {
-        let source = route.kind.isExternal ? "收音用\(route.name)" : "收音用手機麥克風"
-        let quality = route.isPhoneQuality ? "，藍牙是電話音質" : ""
-        return meter.micStatus == .noSignal ? "\(source)，沒有偵測到聲音" : source + quality
+        let source: String = route.kind.isExternal ? L("收音用\(route.name)") : L("收音用手機麥克風")
+        if meter.micStatus == .noSignal { return L("\(source)，沒有偵測到聲音") }
+        return route.isPhoneQuality ? L("\(source)，藍牙是電話音質") : source
     }
 
     private var fraction: CGFloat {
@@ -2384,7 +2385,7 @@ private struct ControlBar: View {
     private var buttons: some View {
         HStack(spacing: 0) {
             // 選「不看」時腳本鍵也留在原位，點了照樣開腳本頁（研究 21 改善 8）。
-            BarButton(title: "腳本", systemImage: "doc.text", angle: angle) {
+            BarButton(title: L("腳本"), systemImage: "doc.text", angle: angle) {
                 showScript = true
             }
             .disabled(viewModel.isBusy)
@@ -2392,7 +2393,7 @@ private struct ControlBar: View {
 
             if scrolls {
                 // 「試捲」：語音跟讀壞掉時的備用自動捲動（以前叫「提詞」）。
-                BarButton(title: prompter.isPlaying ? "暫停" : "試捲",
+                BarButton(title: prompter.isPlaying ? L("暫停") : L("試捲"),
                           systemImage: prompter.isPlaying ? "pause.fill" : "play.fill", angle: angle) {
                     viewModel.togglePrompter()
                 }
@@ -2407,7 +2408,7 @@ private struct ControlBar: View {
 
             if rewinds {
                 // 錄影中原地停用：按到整篇跳回開頭，這條多半要重錄（研究 21 改善 7）。
-                BarButton(title: "回開頭", systemImage: "arrow.counterclockwise", angle: angle) {
+                BarButton(title: L("回開頭"), systemImage: "arrow.counterclockwise", angle: angle) {
                     prompter.reset()
                 }
                 .disabled(viewModel.isBusy)
@@ -2416,7 +2417,7 @@ private struct ControlBar: View {
                 BarSlot()
             }
 
-            BarButton(title: "設定", systemImage: "slider.horizontal.3", angle: angle) {
+            BarButton(title: L("設定"), systemImage: "slider.horizontal.3", angle: angle) {
                 showSettings = true
             }
             .disabled(viewModel.isBusy)
@@ -2440,7 +2441,7 @@ private struct SegmentBar: View {
     /// 這一段預估要講多久。
     private var estimateText: String {
         let seconds = ScriptSegments.estimatedSeconds(viewModel.currentText, charsPerMinute: settings.speechRate)
-        return "約 " + ScriptSegments.formatDuration(seconds)
+        return L("約 \(ScriptSegments.formatDuration(seconds))")
     }
 
     /// 提綱是用自己的話講，照字數估不準。
@@ -2657,9 +2658,9 @@ private struct SegmentBar: View {
     }
 
     private var watchAccessibility: String {
-        if isPlayingHere { return "暫停播放" }
-        guard let seconds = viewModel.pendingLength else { return "看這段" }
-        return "看這段，長度 " + ScriptSegments.formatDuration(seconds)
+        if isPlayingHere { return L("暫停播放") }
+        guard let seconds = viewModel.pendingLength else { return L("看這段") }
+        return L("看這段，長度 \(ScriptSegments.formatDuration(seconds))")
     }
 
     /// 留用了但檢查出東西的段落，點了跳過去聽。
@@ -2843,8 +2844,8 @@ private struct RecordButton: View {
 
     /// 存好之後勾還在，但已經可以再錄，旁白照舊念「開始錄影」。
     private var label: String {
-        guard isStopShape else { return "開始錄影" }
-        return isDone ? "已停止" : "停止"
+        guard isStopShape else { return L("開始錄影") }
+        return isDone ? L("已停止") : L("停止")
     }
 
     var body: some View {

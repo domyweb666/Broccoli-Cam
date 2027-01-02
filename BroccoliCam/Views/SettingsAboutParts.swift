@@ -34,22 +34,22 @@ struct SettingsHelpSection: View {
         Section {
             if let url = AppInfo.helpURL {
                 Link(destination: url) {
-                    SettingsRowLabel(title: "常見問題", icon: "questionmark.circle", leavesApp: true)
+                    SettingsRowLabel(title: L("常見問題"), icon: "questionmark.circle", leavesApp: true)
                 }
             }
             NavigationLink {
                 WhatsNewHistoryView()
             } label: {
-                SettingsRowLabel(title: "新功能", icon: "gift")
+                SettingsRowLabel(title: L("新功能"), icon: "gift")
             }
             if let url = AppInfo.reviewURL {
                 Link(destination: url) {
-                    SettingsRowLabel(title: "在 App Store 給我們評分", icon: "star", leavesApp: true)
+                    SettingsRowLabel(title: L("在 App Store 給我們評分"), icon: "star", leavesApp: true)
                 }
             }
             if let url = AppInfo.storeURL {
                 ShareLink(item: url, message: Text(AppInfo.shareMessage)) {
-                    SettingsRowLabel(title: "分享給朋友", icon: "square.and.arrow.up")
+                    SettingsRowLabel(title: L("分享給朋友"), icon: "square.and.arrow.up")
                 }
             }
         }
@@ -62,11 +62,11 @@ struct SettingsAboutSection: View {
             NavigationLink {
                 OtherAppsView()
             } label: {
-                SettingsRowLabel(title: "多米的其他 App", icon: "square.grid.2x2")
+                SettingsRowLabel(title: L("多米的其他 App"), icon: "square.grid.2x2")
             }
             if let url = AppInfo.privacyURL {
                 Link(destination: url) {
-                    SettingsRowLabel(title: "隱私權政策", icon: "hand.raised", leavesApp: true)
+                    SettingsRowLabel(title: L("隱私權政策"), icon: "hand.raised", leavesApp: true)
                 }
             }
         } header: {
@@ -133,7 +133,7 @@ struct SettingsFooter: View {
     private func copy() {
         UIPasteboard.general.string = AppInfo.diagnostics(device)
         isCopied = true
-        UIAccessibility.post(notification: .announcement, argument: "已複製版本資訊")
+        UIAccessibility.post(notification: .announcement, argument: L("已複製版本資訊"))
     }
 
     @ViewBuilder

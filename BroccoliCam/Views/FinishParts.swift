@@ -88,10 +88,10 @@ struct FinishCheckKey: View {
     var body: some View {
         if count > 0 {
             IconKey(icon: "exclamationmark.bubble",
-                    label: isOnlyMissing ? "有 \(count) 句漏講，打開看" : "有 \(count) 處要看，打開看",
-                    name: isOnlyMissing ? "漏講" : "檢查", count: count, tint: CutLook.warn, action: action)
+                    label: isOnlyMissing ? L("有 \(count) 句漏講，打開看") : L("有 \(count) 處要看，打開看"),
+                    name: isOnlyMissing ? L("漏講") : L("檢查"), count: count, tint: CutLook.warn, action: action)
         } else if summary.isChecking {
-            HoldNameButton(name: "檢查中", label: "錄完檢查：檢查中", action: action) {
+            HoldNameButton(name: L("檢查中"), label: L("錄完檢查：檢查中"), action: action) {
                 ProgressView()
                     .tint(.white)
                     .frame(width: 48, height: 48)
@@ -99,10 +99,11 @@ struct FinishCheckKey: View {
                     .contentShape(Circle())
             }
         } else if let note = summary.note {
-            IconKey(icon: "exclamationmark.bubble", label: "錄完檢查：\(note)", name: "檢查", tint: CutLook.warn,
+            IconKey(icon: "exclamationmark.bubble", label: L("錄完檢查：\(note)"), name: L("檢查"), tint: CutLook.warn,
                     action: action)
         } else {
-            IconKey(icon: "checkmark.bubble", label: "錄完檢查：\(summary.skipped ?? "沒問題")", name: "檢查",
+            let result: String = summary.skipped ?? L("沒問題")
+            IconKey(icon: "checkmark.bubble", label: L("錄完檢查：\(result)"), name: L("檢查"),
                     tint: Theme.good, action: action)
         }
     }
@@ -177,17 +178,17 @@ struct FinishPanel<Notes: View>: View {
 
     private var tools: some View {
         HStack(spacing: 10) {
-            tool("剪輯", icon: "scissors", value: cut, action: onCut)
-            tool("聲音", icon: "speaker.wave.2", value: soundShown, action: onSound)
-            tool("字幕", icon: .word("字"), value: captions, action: onCaptions)
-            tool("畫面", icon: "plus.viewfinder", value: look, action: onLook)
+            tool(L("剪輯"), icon: "scissors", value: cut, action: onCut)
+            tool(L("聲音"), icon: "speaker.wave.2", value: soundShown, action: onSound)
+            tool(L("字幕"), icon: .word(L("字")), value: captions, action: onCaptions)
+            tool(L("畫面"), icon: "plus.viewfinder", value: look, action: onLook)
         }
         .disabled(isLocked)
     }
 
     private func tool(_ name: String, icon: PartIcon, value: FinishToolValue,
                       action: @escaping () -> Void) -> some View {
-        ToolKey(name: name, icon: icon, mark: value.mark, label: "\(name)：\(value.text)", action: action)
+        ToolKey(name: name, icon: icon, mark: value.mark, label: L("\(name)：\(value.text)"), action: action)
     }
 
     private var soundShown: FinishToolValue {
@@ -195,9 +196,9 @@ struct FinishPanel<Notes: View>: View {
         switch soundWork.state {
         case .working(let value):
             let percent: Int = value.isFinite ? Int((min(1, max(0, value)) * 100).rounded()) : 0
-            return FinishToolValue(text: "處理中 \(percent)%", mark: .working)
+            return FinishToolValue(text: L("處理中 \(percent)%"), mark: .working)
         case .failed:
-            return FinishToolValue(text: "沒處理成功，點進來再試", mark: .problem)
+            return FinishToolValue(text: L("沒處理成功，點進來再試"), mark: .problem)
         case .idle, .ready:
             return sound
         }
@@ -209,19 +210,19 @@ struct FinishPanel<Notes: View>: View {
     private var tidyRow: some View {
         switch tidy {
         case .idle:
-            WideKey("一鍵整理", icon: "wand.and.stars", action: onTidy)
+            WideKey(L("一鍵整理"), icon: "wand.and.stars", action: onTidy)
                 .disabled(isLocked)
                 .accessibilityLabel("一鍵整理：剪掉停頓和重講、優化聲音")
         case .working(let progress):
             HStack(spacing: 10) {
                 ProgressView().tint(.white)
                     .accessibilityHidden(true)
-                Text(progress.map { "正在整理・對字幕 \(Int(($0 * 100).rounded()))%" } ?? "正在整理")
+                Text(progress.map { L("正在整理・對字幕 \(Int(($0 * 100).rounded()))%") } ?? L("正在整理"))
                     .font(.body.weight(.bold))
                     .foregroundStyle(.white)
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                CaptionTextButton(title: "取消", action: onCancelTidy)
+                CaptionTextButton(title: L("取消"), action: onCancelTidy)
                     .accessibilityLabel("取消一鍵整理")
             }
             .padding(.leading, 18)
@@ -249,9 +250,9 @@ struct FinishPanel<Notes: View>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(lengths.map { "已整理，\(Self.words($0.before, $0.after))" } ?? "已整理")
+                .accessibilityLabel(lengths.map { L("已整理，\(Self.words($0.before, $0.after))") } ?? L("已整理"))
                 .accessibilityHint("打開看這次做了什麼")
-                HoldNameButton(name: "退回整理之前", label: "復原", action: onUndoTidy) {
+                HoldNameButton(name: L("退回整理之前"), label: L("復原"), action: onUndoTidy) {
                     Image(systemName: "arrow.uturn.backward")
                         .font(.title3.weight(.medium))
                         .foregroundStyle(.white)
@@ -304,12 +305,12 @@ struct FinishTidySheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            row("scissors", "剪掉停頓和重講")
-            row("speaker.wave.2", "優化聲音")
+            row("scissors", L("剪掉停頓和重講"))
+            row("speaker.wave.2", L("優化聲音"))
             if sendsAudioOut {
                 CaptionNetworkLine()
             }
-            WideKey("開始整理", icon: "wand.and.stars", action: onStart)
+            WideKey(L("開始整理"), icon: "wand.and.stars", action: onStart)
                 .padding(.top, 18)
         }
     }

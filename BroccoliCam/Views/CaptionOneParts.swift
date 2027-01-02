@@ -113,8 +113,8 @@ struct CaptionSteps: View {
     }
 
     private var spoken: String {
-        guard let here = steps.firstIndex(of: .current) else { return "\(steps.count) 句都對好了" }
-        return "第 \(here + 1) 句，共 \(steps.count) 句"
+        guard let here = steps.firstIndex(of: .current) else { return L("\(steps.count) 句都對好了") }
+        return L("第 \(here + 1) 句，共 \(steps.count) 句")
     }
 }
 
@@ -244,7 +244,7 @@ struct CaptionTextBox: UIViewRepresentable {
         }
         view.returnKeyType = .done
         view.keyboardAppearance = .dark
-        view.accessibilityLabel = "這句字幕"
+        view.accessibilityLabel = L("這句字幕")
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.text = text
         let length = (text as NSString).length

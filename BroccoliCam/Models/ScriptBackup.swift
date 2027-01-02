@@ -100,7 +100,7 @@ struct ScriptBackup: Codable, Equatable {
 struct ScriptBackupFile: Transferable {
     let backup: ScriptBackup
 
-    static let name = "河馬相機-稿子備份"
+    static let name = "河馬相機-稿子備份"  // i18n: 檔名規則
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .json) { file in

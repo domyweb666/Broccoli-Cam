@@ -49,7 +49,7 @@ final class TakeChecker: ObservableObject {
 
     /// 稿子裡有會唸出來的字才有東西可以比。
     static func canCheck(_ script: String) -> Bool {
-        script.contains { SpokenKeys.key(for: $0) != nil }
+        script.contains { SpokenKeys.isSpoken($0) }
     }
 
     #if targetEnvironment(simulator)
@@ -191,12 +191,13 @@ final class TakeChecker: ObservableObject {
             }
         case .failed(let reason):
             checks[job.file]?.state = TakeCheck.State.failed
-            onLog?(String(format: "這段檢查沒成功，花 %.1f 秒：", seconds) + reason)
+            onLog?(String(format: "這段檢查沒成功，花 %.1f 秒：", seconds) + reason) // i18n: 除錯紀錄
         }
         pump()
     }
 
     /// 除錯紀錄只記數量和時間，不記內容。
+    // i18n-off: 除錯紀錄
     private static func summary(_ hearing: TakeHearing, _ report: TakeReport, seconds: Double) -> String {
         var text = "這段檢查：數字 \(report.count(.number))、漏講 \(report.count(.missing))、一字之差 \(report.count(.word))"
         text += "、沒聽清楚 \(report.unclear)"
@@ -204,4 +205,5 @@ final class TakeChecker: ObservableObject {
         text += String(format: "，%@，影片 %.1f 秒，花 %.1f 秒", hearing.engine, hearing.to - hearing.from, seconds)
         return text
     }
+    // i18n-on
 }

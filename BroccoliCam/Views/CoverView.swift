@@ -85,7 +85,7 @@ struct CoverView: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("封面預覽")
-            .accessibilityValue(model.titleText ?? "沒有標題")
+            .accessibilityValue(model.titleText ?? L("沒有標題"))
     }
 
     // MARK: - 三張候選
@@ -148,7 +148,7 @@ struct CoverView: View {
 
     private var saveArea: some View {
         VStack(spacing: 8) {
-            CaptionWideButton(title: model.saving == .saved ? "存好了" : "存到照片",
+            CaptionWideButton(title: model.saving == .saved ? L("存好了") : L("存到照片"),
                               icon: model.saving == .saved ? "checkmark" : "photo",
                               prominent: true, busy: model.saving == .saving) {
                 typing = false
@@ -166,10 +166,10 @@ struct CoverView: View {
 
     private var saveNote: String? {
         switch model.saving {
-        case .idle, .saving: return "存一張跟影片一樣大的圖，影片不會改到。"
-        case .saved: return "封面在照片裡了。發片時選「從照片加入封面」就找得到。"
-        case .denied: return "沒有照片權限。到「設定」打開河馬相機的「加入照片」。"
-        case .failed(let message): return "沒存成功：\(message)"
+        case .idle, .saving: return L("存一張跟影片一樣大的圖，影片不會改到。")
+        case .saved: return L("封面在照片裡了。發片時選「從照片加入封面」就找得到。")
+        case .denied: return L("沒有照片權限。到「設定」打開河馬相機的「加入照片」。")
+        case .failed(let message): return L("沒存成功：\(message)")
         }
     }
 }

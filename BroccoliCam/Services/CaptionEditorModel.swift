@@ -15,8 +15,8 @@ enum CaptionEditorError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notAuthorized: return "沒有語音辨識的權限"
-        case .heardNothing: return "這次沒有辨識到，字幕維持原樣"
+        case .notAuthorized: return L("沒有語音辨識的權限")
+        case .heardNothing: return L("這次沒有辨識到，字幕維持原樣")
         }
     }
 }
@@ -333,7 +333,7 @@ final class CaptionEditorModel: ObservableObject {
         recognizeTicket += 1
         let ticket = recognizeTicket
         // 切出去一下不要馬上斷掉。時間到系統會收回，斷掉的段落會標成沒辨識到。
-        let background = BackgroundHold(name: "對字幕")
+        let background = BackgroundHold(name: "對字幕")  // i18n: 給系統看的名稱，除錯用
         defer { background.end() }
 
         let source = project
@@ -473,7 +473,7 @@ final class CaptionEditorModel: ObservableObject {
         store.save(project, deleting: files, backup: backup) { [weak self] error in
             if let error {
                 self?.dirty = true
-                self?.saveError = "字幕沒存成功：\(error.localizedDescription)"
+                self?.saveError = L("字幕沒存成功：\(error.localizedDescription)")
             } else if self?.saveError != nil {
                 // 本來就沒有錯誤訊息就不要再設一次，設了整頁都會重算。
                 self?.saveError = nil
@@ -695,7 +695,7 @@ final class CaptionEditorModel: ObservableObject {
               let bottom = order.firstIndex(where: { $0.id == last }),
               let at = order.firstIndex(where: { $0.id == lineID }) else { return }
         guard needsLook(order[at]) else {
-            show("只能選黃的句子")
+            show(L("只能選黃的句子"))
             return
         }
         if at == top - 1 {
@@ -703,7 +703,7 @@ final class CaptionEditorModel: ObservableObject {
         } else if at == bottom + 1 {
             picked.append(lineID)
         } else if !picked.contains(lineID) {
-            show("只能接著選上下相鄰的句子")
+            show(L("只能接著選上下相鄰的句子"))
         }
     }
 
@@ -730,7 +730,7 @@ final class CaptionEditorModel: ObservableObject {
               let span = CaptionDragSelect.span(anchor: anchor, current: current, canPick: canPick) else { return }
         let next: [UUID] = order[span.lower...span.upper].map(\.id)
         if next != picked { picked = next }
-        if span.isBlocked, !dragBlocked { show("只能選黃的句子") }
+        if span.isBlocked, !dragBlocked { show(L("只能選黃的句子")) }
         dragBlocked = span.isBlocked
     }
 
@@ -758,7 +758,7 @@ final class CaptionEditorModel: ObservableObject {
     func split(_ lineID: UUID) -> Bool {
         guard let line = project.lines.first(where: { $0.id == lineID }) else { return true }
         guard let (first, second) = CaptionEditing.split(line, atUTF16: cursor) else {
-            show("把游標放在要拆開的地方")
+            show(L("把游標放在要拆開的地方"))
             return false
         }
         if queueIDs.contains(lineID) { queueIDs.insert(second.id) }
@@ -808,7 +808,7 @@ final class CaptionEditorModel: ObservableObject {
     func replaceAll(_ find: String, with replacement: String) {
         let result = CaptionEditing.replaceAll(find, with: replacement, in: project.lines)
         change { $0.lines = result.lines }
-        show(result.count == 0 ? "沒有找到" : "換了 \(result.count) 處")
+        show(result.count == 0 ? L("沒有找到") : L("換了 \(result.count) 處"))
     }
 
     /// 改樣式。一秒內接著改（拉滑桿、連拖幾下）算同一步撤銷，不然撤銷會被滑桿的每一格塞滿。
@@ -894,7 +894,7 @@ final class CaptionEditorModel: ObservableObject {
     }
 
     static func shiftedOut(_ count: Int) -> String {
-        "有 \(count) 句移到影片外面"
+        L("有 \(count) 句移到影片外面")
     }
 
     /// 剩不到 0.05 秒等於看不到。
@@ -913,7 +913,7 @@ final class CaptionEditorModel: ObservableObject {
         typingID = nil
         guard !cutIDs.contains(lineID) else {
             player.pause()
-            show("這句剪掉了，影片裡聽不到")
+            show(L("這句剪掉了，影片裡聽不到"))
             return
         }
         seek(to: timeline.outputTime(for: line.start))
@@ -1033,7 +1033,7 @@ final class CaptionEditorModel: ObservableObject {
     private func playbackBroke(_ error: Error?) {
         guard playerProblem == nil else { return }
         player.pause()
-        playerProblem = "影片播不出來"
+        playerProblem = L("影片播不出來")
         guard let error else {
             log("字幕預覽停了：影音服務重新啟動")
             return
@@ -1062,7 +1062,7 @@ final class CaptionEditorModel: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 isReloading = false
-                playerProblem = "影片播不出來"
+                playerProblem = L("影片播不出來")
                 log("字幕預覽重新載入失敗：\(error.localizedDescription)")
             }
         }
@@ -1146,7 +1146,7 @@ final class CaptionEditorModel: ObservableObject {
         guard phase == .ready, project.canBurn, !isBurning else { return }
         guard let video else {
             // 重新載入還沒好，或沒載入成功。
-            show("影片還沒載入好")
+            show(L("影片還沒載入好"))
             return
         }
         player.pause()

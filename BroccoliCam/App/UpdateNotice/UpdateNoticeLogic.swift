@@ -132,7 +132,7 @@ struct UpdateNoticeLogic {
             let data = try await load(request)
             let release = try UpdateNoticeLookup.release(from: data, country: config.country)
             records.found = release
-            let version: String = release?.version ?? "沒有"
+            let version: String = release?.version ?? "沒有"  // i18n: 紀錄
             Self.log.notice("查完了，App Store 版本：\(version, privacy: .public)")
         } catch {
             Self.log.notice("沒查到，今天不再試：\(error.localizedDescription, privacy: .public)")

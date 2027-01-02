@@ -1,5 +1,8 @@
 import Foundation
 
+// 只認得中文的數字念法。別的語言在 SpokenLanguage.numbers 換成自己的，或留空不比數字。
+// i18n-off: 認中文數字用的規則，不是畫面上的字
+
 /// 一段文字裡的一個數字。值用分子／分母存，30%、百分之三十、三成才能直接比，也不會有小數誤差。
 struct SpokenNumber: Equatable {
     enum Kind: Equatable {
@@ -882,3 +885,4 @@ private struct Reader {
         SpokenNumbers.spelling(plain[amount.from..<amount.to])
     }
 }
+// i18n-on

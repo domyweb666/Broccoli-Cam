@@ -219,7 +219,7 @@ struct WarmupLayer: View {
                 .multilineTextAlignment(.center)
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
-            CaptionWideButton(title: "下一步", prominent: true) { model.advance() }
+            CaptionWideButton(title: L("下一步"), prominent: true) { model.advance() }
                 .frame(maxWidth: 260)
             Text("唸完按下一步，\(model.secondsLeft) 秒後也會自己往下")
                 .font(.footnote)
@@ -232,15 +232,15 @@ struct WarmupLayer: View {
 
     private var done: some View {
         VStack(spacing: 16) {
-            big("暖好了")
+            big(L("暖好了"))
             Text("嘴巴開了、肩膀鬆了，現在錄狀態最好")
                 .font(.body)
                 .foregroundStyle(.white.opacity(0.75))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 10) {
-                CaptionWideButton(title: "開始錄", icon: "record.circle", prominent: true, action: onRecord)
-                CaptionWideButton(title: "好了", prominent: false, action: onClose)
+                CaptionWideButton(title: L("開始錄"), icon: "record.circle", prominent: true, action: onRecord)
+                CaptionWideButton(title: L("好了"), prominent: false, action: onClose)
             }
             .frame(maxWidth: 360)
             .padding(.top, 6)

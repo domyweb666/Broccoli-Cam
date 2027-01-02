@@ -121,7 +121,7 @@ final class SoundPolishModel: ObservableObject {
             } catch {
                 try? FileManager.default.removeItem(at: work)
                 guard !flag.isSet, !(error is CancellationError), let self else { return }
-                sink.write("聲音優化失敗：\(error.localizedDescription)")
+                sink.write("聲音優化失敗：\(error.localizedDescription)")  // i18n: 紀錄
                 self.state = .failed(error.localizedDescription)
             }
         }

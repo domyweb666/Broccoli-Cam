@@ -10,10 +10,10 @@ enum SoundPolishError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noSound: return "這支影片沒有聲音"
-        case .empty: return "這支影片太短了"
-        case .unreadable(let reason): return "讀不到影片的聲音：\(reason)"
-        case .cannotWrite(let reason): return "聲音寫不進暫存檔：\(reason)"
+        case .noSound: return L("這支影片沒有聲音")
+        case .empty: return L("這支影片太短了")
+        case .unreadable(let reason): return L("讀不到影片的聲音：\(reason)")
+        case .cannotWrite(let reason): return L("聲音寫不進暫存檔：\(reason)")
         }
     }
 }
@@ -299,14 +299,14 @@ private final class TimelineReader {
             AVLinearPCMIsNonInterleaved: false
         ])
         output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { throw SoundPolishError.unreadable("不能讀這種聲音格式") }
+        guard reader.canAdd(output) else { throw SoundPolishError.unreadable(L("不能讀這種聲音格式")) }
         reader.add(output)
     }
 
     /// 從頭讀到尾。每一塊之間看一次 isCancelled。回傳交出去的 frame 數（＝expected）。
     func forEach(isCancelled: () -> Bool, _ body: (UnsafeBufferPointer<Float>) throws -> Void) throws {
         guard reader.startReading() else {
-            throw SoundPolishError.unreadable(reader.error?.localizedDescription ?? "開不起來")
+            throw SoundPolishError.unreadable(reader.error?.localizedDescription ?? L("開不起來"))
         }
         defer { if reader.status == .reading { reader.cancelReading() } }
         var given = 0
@@ -323,14 +323,14 @@ private final class TimelineReader {
                 return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * MemoryLayout<Float>.size,
                                                   destination: base)
             }
-            guard copied == kCMBlockBufferNoErr else { throw SoundPolishError.unreadable("聲音資料讀不出來（\(copied)）") }
+            guard copied == kCMBlockBufferNoErr else { throw SoundPolishError.unreadable(L("聲音資料讀不出來（\(Int(copied))）")) }
             try scratch.withUnsafeBufferPointer { all in
                 try body(UnsafeBufferPointer(rebasing: all[0..<(frames * channels)]))
             }
             given += frames
         }
         if reader.status == .failed {
-            throw SoundPolishError.unreadable(reader.error?.localizedDescription ?? "讀到一半失敗")
+            throw SoundPolishError.unreadable(reader.error?.localizedDescription ?? L("讀到一半失敗"))
         }
         // 聲音軌比時間軸短：後面補無聲，長度才對得上畫面。
         if given < expected {
@@ -361,7 +361,7 @@ private final class PCMWriter {
         try? FileManager.default.removeItem(at: url)
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: SoundPolisher.sampleRate,
                                          channels: AVAudioChannelCount(channels), interleaved: true) else {
-            throw SoundPolishError.cannotWrite("格式建不出來")
+            throw SoundPolishError.cannotWrite(L("格式建不出來"))
         }
         do {
             file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32,
@@ -371,7 +371,7 @@ private final class PCMWriter {
         }
         guard let made = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
                                           frameCapacity: AVAudioFrameCount(SoundPolisher.chunkFrames)) else {
-            throw SoundPolishError.cannotWrite("緩衝區建不出來")
+            throw SoundPolishError.cannotWrite(L("緩衝區建不出來"))
         }
         buffer = made
     }
@@ -410,7 +410,7 @@ private func readPCM(_ url: URL, isCancelled: () -> Bool, _ body: (UnsafeBufferP
     let channels = Int(file.processingFormat.channelCount)
     guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
                                         frameCapacity: AVAudioFrameCount(SoundPolisher.chunkFrames)) else {
-        throw SoundPolishError.unreadable("緩衝區建不出來")
+        throw SoundPolishError.unreadable(L("緩衝區建不出來"))
     }
     while file.framePosition < file.length {
         if isCancelled() { throw CancellationError() }
@@ -479,9 +479,9 @@ private final class Work: @unchecked Sendable {
         let offset: Double = min(SoundPolisher.volumeRange.upperBound,
                                  max(SoundPolisher.volumeRange.lowerBound, settings.loudnessOffset ?? 0))
         let strength = Int((min(1, max(0, settings.denoiseStrength)) * 100).rounded())
-        let layout: String = channels == 1 ? "單聲道" : "立體聲"
-        let denoiseText: String = settings.denoise ? "開（強度 \(strength)%）" : "關"
-        let volumeText: String = settings.loudnessOffset == nil ? "自動" : String(format: "%+.1f dB", offset)
+        let layout: String = channels == 1 ? "單聲道" : "立體聲"  // i18n: 只進紀錄
+        let denoiseText: String = settings.denoise ? "開（強度 \(strength)%）" : "關"  // i18n: 只進紀錄
+        let volumeText: String = settings.loudnessOffset == nil ? "自動" : String(format: "%+.1f dB", offset)  // i18n: 只進紀錄
         log("聲音優化：開始，長 \(String(format: "%.1f", length)) 秒、\(Int(rate)) Hz、\(layout)、降噪\(denoiseText)、音量\(volumeText)")
 
         let id = UUID().uuidString
@@ -522,7 +522,7 @@ private final class Work: @unchecked Sendable {
                 let latency = String(format: "%.1f", unit.reportedLatency * 1000)
                 log("聲音優化：降噪模型 \(quality.rawValue)，建立花 \(tookText) 秒，延遲 \(unit.latencyFrames) frame（\(latency) ms），\(Int(rate)) Hz \(channels) 聲道")
             } else {
-                let reason: String = note ?? "不明"
+                let reason: String = note ?? "不明"  // i18n: 只進紀錄
                 log("聲音優化：降噪跑不動，退回不降噪：\(reason)，花 \(tookText) 秒，想用的模型 \(SoundIsolation.bestQuality.rawValue)，\(Int(rate)) Hz \(channels) 聲道")
             }
         }
@@ -599,8 +599,8 @@ private final class Work: @unchecked Sendable {
         let deepest: Double = reduction > 0 && reduction < 1 ? -20 * log10(reduction) : 0
         let limitedShare: Double = Double(last.limiter.reducedFrames) / Double(max(1, last.meter.frameCount))
         let seconds = Date().timeIntervalSince(started)
-        func lufs(_ value: Double?) -> String { value.map { String(format: "%.2f", $0) } ?? "量不到" }
-        let afterDenoise: String = denoise == .used ? "（降噪後 \(lufs(measured))）" : ""
+        func lufs(_ value: Double?) -> String { value.map { String(format: "%.2f", $0) } ?? "量不到" }  // i18n: 只進紀錄
+        let afterDenoise: String = denoise == .used ? "（降噪後 \(lufs(measured))）" : ""  // i18n: 只進紀錄
         let gainText = String(format: "%+.2f", gain)
         let targetText = String(format: "%.1f", target)
         let deepestText = String(format: "%.1f", deepest)
@@ -682,10 +682,10 @@ private final class Work: @unchecked Sendable {
                     denoiseTime += Date().timeIntervalSince(started)
                     try takeWet(out)
                     if denoiseTime > budget {
-                        drop("超過時間（跑了 \(String(format: "%.1f", denoiseTime)) 秒，上限 \(String(format: "%.0f", budget)) 秒）")
+                        drop("超過時間（跑了 \(String(format: "%.1f", denoiseTime)) 秒，上限 \(String(format: "%.0f", budget)) 秒）")  // i18n: 只進紀錄
                     }
                 } catch let failure as OfflineEffectUnit.Failure {
-                    drop("處理失敗：\(failure)")
+                    drop("處理失敗：\(failure)")  // i18n: 只進紀錄
                 }
             }
             done += samples.count / channels
@@ -698,7 +698,7 @@ private final class Work: @unchecked Sendable {
                 denoiseTime += Date().timeIntervalSince(started)
                 try takeWet(tail)
             } catch let failure as OfflineEffectUnit.Failure {
-                drop("收尾失敗：\(failure)")
+                drop("收尾失敗：\(failure)")  // i18n: 只進紀錄
             }
         }
         pass.denoiseSeconds = denoiseTime

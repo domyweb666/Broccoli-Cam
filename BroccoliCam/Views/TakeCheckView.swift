@@ -143,8 +143,9 @@ struct TakeCheckCard: View {
     /// 補好的一處：綠勾「補好了「…」」，下面小字插在哪、多長，右邊「復原」（只有最後一次補的能復原）。
     /// 剛補好的底色亮一下再淡掉；開了「減少動態效果」就不亮。
     private func patchedRow(_ row: TakeCheckSummary.Row, _ info: FinishModel.PatchInfo) -> some View {
-        let title: String = (row.entry.title.map { $0 + " " } ?? "") + "補好了「\(row.issue.script)」"
-        let detail: String = "插在 \(CutTime.position(info.at))，長 \(String(format: "%.1f", info.length)) 秒"
+        let title: String = row.entry.title.map { L("\($0) 補好了「\(row.issue.script)」") }
+            ?? L("補好了「\(row.issue.script)」")
+        let detail: String = L("插在 \(CutTime.position(info.at))，長 \(String(format: "%.1f", info.length)) 秒")
         return HStack(spacing: 8) {
             Image(systemName: "checkmark.circle")
                 .foregroundStyle(Theme.good)
@@ -193,7 +194,7 @@ struct TakeCheckCard: View {
     @ViewBuilder
     private func moreRow(_ row: TakeCheckSummary.Row, count: Int) -> some View {
         if onPatch != nil {
-            foldButton("還有 \(count) 處", symbol: "chevron.down") { showsAll = true }
+            foldButton(L("還有 \(count) 處"), symbol: "chevron.down") { showsAll = true }
         } else {
             Button {
                 onOpen(row.entry, row.issue.time)
@@ -208,7 +209,7 @@ struct TakeCheckCard: View {
     }
 
     private var foldRow: some View {
-        foldButton("收起", symbol: "chevron.up") { showsAll = false }
+        foldButton(L("收起"), symbol: "chevron.up") { showsAll = false }
     }
 
     private func foldButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -296,9 +297,10 @@ extension TakeCheckCard {
     /// 寫明是辨識沒把握，不一定是講錯，免得為了一句沒問題的話重錄。
     @ViewBuilder
     fileprivate func unclearRow(_ summary: TakeCheckSummary) -> some View {
-        let text: String = "\(summary.unclear) 句辨識沒把握"
-        let which: String = summary.unclear == 1 ? "那句" : "第一句"
-        let spoken: String = text + "，點了從" + which + "前 0.5 秒播"
+        let text: String = L("\(summary.unclear) 句辨識沒把握")
+        let spoken: String = summary.unclear == 1
+            ? L("\(summary.unclear) 句辨識沒把握，點了從那句前 0.5 秒播")
+            : L("\(summary.unclear) 句辨識沒把握，點了從第一句前 0.5 秒播")
         if let first = summary.firstUnclear {
             Button {
                 onOpen(first.entry, first.time)

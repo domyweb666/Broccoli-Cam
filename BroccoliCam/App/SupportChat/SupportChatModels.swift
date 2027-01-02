@@ -191,16 +191,16 @@ enum SupportChatError: Error, Equatable {
     var userMessage: String {
         switch self {
         case let .server(_, _, message): message
-        case .offline: "沒有連上網路。連上之後再試一次。"
-        case .timedOut: "連線太久沒有回應，等一下再試一次。"
-        case .network: "連不上官網，等一下再試一次。"
-        case .rateLimited: "傳得太快了，等一分鐘再試一次。"
-        case let .unexpected(status) where status >= 500: "官網暫時有狀況，等一下再試一次。"
-        case .unexpected, .badResponse: "出了點問題，等一下再試一次。"
-        case .badAttachmentPath: "圖片讀不出來。"
+        case .offline: L("沒有連上網路。連上之後再試一次。")
+        case .timedOut: L("連線太久沒有回應，等一下再試一次。")
+        case .network: L("連不上官網，等一下再試一次。")
+        case .rateLimited: L("傳得太快了，等一分鐘再試一次。")
+        case let .unexpected(status) where status >= 500: L("官網暫時有狀況，等一下再試一次。")
+        case .unexpected, .badResponse: L("出了點問題，等一下再試一次。")
+        case .badAttachmentPath: L("圖片讀不出來。")
         case .cancelled: ""
-        case .needsConsent: "要先看過說明、按同意才能送出。點一下沒送出去的那則再試一次。"
-        case .keychain: "讀不到這支手機存的對話代碼，重開 app 再試一次。"
+        case .needsConsent: L("要先看過說明、按同意才能送出。點一下沒送出去的那則再試一次。")
+        case .keychain: L("讀不到這支手機存的對話代碼，重開 app 再試一次。")
         }
     }
 
@@ -266,20 +266,19 @@ enum SupportChatDates {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         let hour = parts.hour ?? 0
         let minute = parts.minute ?? 0
-        let period = hour < 12 ? "上午" : "下午"
         let shown = hour % 12 == 0 ? 12 : hour % 12
         let paddedMinute = minute < 10 ? "0\(minute)" : "\(minute)"
-        return "\(period) \(shown):\(paddedMinute)"
+        return hour < 12 ? L("上午 \(shown):\(paddedMinute)") : L("下午 \(shown):\(paddedMinute)")
     }
 
     /// 清單上的短日期：「今天」「昨天」「12/9」；不是今年的「2025/12/9」
     static func shortDayLabel(_ date: Date, now: Date, calendar: Calendar) -> String {
         if calendar.isDate(date, inSameDayAs: now) {
-            return "今天"
+            return L("今天")
         }
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now)
         if let yesterday, calendar.isDate(date, inSameDayAs: yesterday) {
-            return "昨天"
+            return L("昨天")
         }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         let monthDay = "\(parts.month ?? 0)/\(parts.day ?? 0)"
@@ -292,17 +291,18 @@ enum SupportChatDates {
     /// 「今天」「昨天」「12 月 14 日」；不是今年的前面加年份
     static func dayLabel(_ date: Date, now: Date, calendar: Calendar) -> String {
         if calendar.isDate(date, inSameDayAs: now) {
-            return "今天"
+            return L("今天")
         }
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now)
         if let yesterday, calendar.isDate(date, inSameDayAs: yesterday) {
-            return "昨天"
+            return L("昨天")
         }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        let monthDay = "\(parts.month ?? 0) 月 \(parts.day ?? 0) 日"
+        let month = parts.month ?? 0
+        let day = parts.day ?? 0
         guard let year = parts.year, year != calendar.component(.year, from: now) else {
-            return monthDay
+            return L("\(month) 月 \(day) 日")
         }
-        return "\(year) 年 " + monthDay
+        return L("\(year) 年 \(month) 月 \(day) 日")
     }
 }

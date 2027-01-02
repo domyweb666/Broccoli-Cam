@@ -86,57 +86,52 @@ enum SupportChatMetric {
     static let motion = Animation.smooth(duration: 0.25)
 }
 
-/// 這包畫面上的字
+/// 這包畫面上的字。L() 在 App/Localized.swift，這包搬到別款 app 時要一起帶過去
 enum SupportChatText {
-    static let title = "支援對話"
-    static let emptyTitle = "有話直接跟多米說"
-    static let emptyBody = "哪裡壞了、哪裡看不懂、想要什麼功能，寫在這裡就好。"
-        + "多米會親自看，回覆也會出現在這一頁。"
-    static let emptyNote = "送出時會附上 app 版本、iOS 版本和機型，方便找問題。"
-        + "訊息會用 AI 分類。"
-        + "不用留名字，也不用留信箱。"
-    static let placeholder = "寫下你的想法"
-    static let replier = "多米"
-    static let sending = "傳送中"
-    static let sent = "已送出"
-    static let failed = "沒送出去，點一下重試"
-    static let attach = "附上截圖"
-    static let removeAttachment = "拿掉這張圖"
-    static let attachmentPreview = "要附上的截圖"
-    static let send = "傳送"
-    static let close = "關閉"
-    static let retryLoad = "再試一次"
-    static let image = "截圖"
-    static let openImageHint = "放大來看"
-    static let imageFailed = "圖片讀不出來，點一下再試"
-    static let pickFailed = "這張圖讀不進來，換一張試試。"
-    static let tooLong = "超過 4000 字了，分成兩則傳。"
-    static let dismissNotice = "點一下收起"
-    static let settingsFooter = "多米回覆之後，下次打開 app 這一列會亮起來。"
+    static let title = L("支援對話")
+    static let emptyTitle = L("有話直接跟多米說")
+    static let emptyBody = L("哪裡壞了、哪裡看不懂、想要什麼功能，寫在這裡就好。多米會親自看，回覆也會出現在這一頁。")
+    static let emptyNote = L("送出時會附上 app 版本、iOS 版本和機型，方便找問題。訊息會用 AI 分類。不用留名字，也不用留信箱。")
+    static let placeholder = L("寫下你的想法")
+    static let replier = L("多米")
+    static let sending = L("傳送中")
+    static let sent = L("已送出")
+    static let failed = L("沒送出去，點一下重試")
+    static let attach = L("附上截圖")
+    static let removeAttachment = L("拿掉這張圖")
+    static let attachmentPreview = L("要附上的截圖")
+    static let send = L("傳送")
+    static let close = L("關閉")
+    static let retryLoad = L("再試一次")
+    static let image = L("截圖")
+    static let openImageHint = L("放大來看")
+    static let imageFailed = L("圖片讀不出來，點一下再試")
+    static let pickFailed = L("這張圖讀不進來，換一張試試。")
+    static let tooLong = L("超過 4000 字了，分成兩則傳。")
+    static let dismissNotice = L("點一下收起")
+    static let settingsFooter = L("多米回覆之後，下次打開 app 這一列會亮起來。")
 
     // 第一次送出前的說明頁。意思有改（多交給一家、多交一種資料）時，SupportChatConsent.currentVersion 要加 1
-    static let consentTitle = "送出前先跟你說"
-    static let consentSorting = "你寫的字會送到我的網站，再交給 Anthropic 的 Claude（AI）自動分類，"
-        + "看是問題回報還是功能建議。附的圖不會拿去分類。"
-    static let consentDebugging = "找問題原因的時候，我可能會把這則對話和圖交給寫程式用的 AI 工具看。"
-    static let consentAgree = "同意並送出"
-    static let consentDecline = "先不要"
+    static let consentTitle = L("送出前先跟你說")
+    static let consentSorting = L("你寫的字會送到我的網站，再交給 Anthropic 的 Claude（AI）自動分類，看是問題回報還是功能建議。附的圖不會拿去分類。")
+    static let consentDebugging = L("找問題原因的時候，我可能會把這則對話和圖交給寫程式用的 AI 工具看。")
+    static let consentAgree = L("同意並送出")
+    static let consentDecline = L("先不要")
 
     // 「我的回報」清單頁
-    static let newTicket = "回報新問題"
-    static let sectionOpen = "處理中"
-    static let sectionResolved = "已處理"
-    static let waitingReply = "等多米回覆"
-    static let answered = "多米回覆了"
-    static let resolvedHint = "點進去還能接著寫"
-    static let listFooter = "不同的問題分開寫，多米比較好追。同一件事想補充，點進原本那一則接著寫就好。"
-    static let listEmptyBody = "哪裡壞了、哪裡看不懂、想要什麼功能，按上面的「回報新問題」寫給多米。"
-        + "多米會親自看，回覆會出現在這裡。"
+    static let newTicket = L("回報新問題")
+    static let sectionOpen = L("處理中")
+    static let sectionResolved = L("已處理")
+    static let waitingReply = L("等多米回覆")
+    static let answered = L("多米回覆了")
+    static let resolvedHint = L("點進去還能接著寫")
+    static let listFooter = L("不同的問題分開寫，多米比較好追。同一件事想補充，點進原本那一則接著寫就好。")
+    static let listEmptyBody = L("哪裡壞了、哪裡看不懂、想要什麼功能，按上面的「回報新問題」寫給多米。多米會親自看，回覆會出現在這裡。")
     /// 文字最多幾個字（官網的上限）
     static let maxLength = 4000
 
     static func unreadBadge(_ count: Int) -> String {
-        "\(count) 則新回覆"
+        L("\(count) 則新回覆")
     }
 
     /// 清單每列、對話頁標題前面的編號
@@ -149,11 +144,11 @@ enum SupportChatText {
         guard let number else {
             return newTicket
         }
-        return "回報 " + ticketNumber(number)
+        return L("回報 \(ticketNumber(number))")
     }
 
     /// 給語音朗讀的泡泡內容
     static func spoken(_ text: String, mine: Bool) -> String {
-        (mine ? "你說：" : "\(replier)說：") + text
+        mine ? L("你說：\(text)") : L("\(replier)說：\(text)")
     }
 }

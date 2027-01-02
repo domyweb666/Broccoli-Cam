@@ -10,6 +10,11 @@ func L(_ text: String.LocalizationValue) -> String {
     String(localized: text, locale: AppLanguage.formatLocale)
 }
 
+/// 中文一樣、外文要分開講的才用這個，另外給一把鑰匙：字級的「中」是 Medium，位置的「中」是 Middle。
+func L(_ key: StaticString, _ text: String.LocalizationValue) -> String {
+    String(localized: key, defaultValue: text, locale: AppLanguage.formatLocale)
+}
+
 /// 畫面用哪種語言。跟「口播講哪種語言」（SpokenLanguage）是兩回事：日本人可以用英文介面講日文。
 enum AppLanguage {
     /// App 現在實際用的語言，照手機設定從有做的語言裡挑。

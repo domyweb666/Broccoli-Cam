@@ -11,10 +11,10 @@ enum TemplateCategory: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .teach: return "教學"
-        case .recommend: return "推薦"
-        case .talk: return "聊天"
-        case .about: return "介紹"
+        case .teach: return L("教學")
+        case .recommend: return L("推薦")
+        case .talk: return L("聊天")
+        case .about: return L("介紹")
         }
     }
 }
@@ -35,30 +35,63 @@ struct ScriptTemplate: Identifiable, Equatable {
 /// 括號那幾行是提示，底線是要填的地方；使用者填完自己把提示刪掉。
 /// 不提醒長度：短影音不限時數。
 enum ScriptTemplates {
+    /// 一種語言一套內文，照畫面語言挑。整篇用當地人的講法重寫，不逐句翻；要加語言就在 byLanguage 多放一套。
+    /// 提示行一樣用全形（），要填的地方一樣用＿，範本頁靠這兩個認（TemplateLine）。
+    private struct Writing {
+        let note: String
+        /// 鑰匙是範本的 id。
+        let bodies: [String: String]
+    }
+
+    private static let byLanguage: [String: Writing] = [AppLanguage.source: chinese]
+    private static let current: Writing = byLanguage[AppLanguage.code] ?? chinese
+
     /// 每一份的第一行。
-    static let note = "（括號裡的字是提示，寫完刪掉。底線的地方換成你的內容。）"
+    static var note: String { current.note }
 
     static let all: [ScriptTemplate] = [
-        make(id: "howto", name: "教一件事", category: .teach, subtitle: "分三步，邊做邊講", text: howto),
-        make(id: "review", name: "推薦一樣東西", category: .recommend, subtitle: "講好用的地方，也講缺點", text: review),
-        make(id: "opinion", name: "講一個看法", category: .talk, subtitle: "先講你怎麼想，再講為什麼", text: opinion),
-        make(id: "story", name: "講自己的一件事", category: .talk, subtitle: "講一件你遇過的事", text: story),
-        make(id: "three", name: "整理三個重點", category: .teach, subtitle: "一次講三個方法", text: three),
-        make(id: "mistake", name: "大家常做錯的事", category: .teach, subtitle: "講一個常見的錯，再講怎麼改", text: mistake),
-        make(id: "answer", name: "回答觀眾的問題", category: .teach, subtitle: "把留言或私訊拿出來回", text: answer),
-        make(id: "compare", name: "兩個選一個", category: .recommend, subtitle: "比較兩樣東西，講你選哪個", text: compare),
-        make(id: "book", name: "說一本書", category: .recommend, subtitle: "講書裡的一件事，不用講完整本", text: book),
-        make(id: "trial", name: "我試了幾天", category: .recommend, subtitle: "自己試一件事，講試完的結果", text: trial),
-        make(id: "news", name: "聊一則新聞", category: .talk, subtitle: "講發生什麼事，再講你怎麼看", text: news),
-        make(id: "intro", name: "自我介紹", category: .about, subtitle: "新帳號第一支，或放在置頂", text: intro),
-        make(id: "event", name: "宣傳活動或課程", category: .about, subtitle: "講時間、內容、怎麼報名", text: event)
+        make(id: "howto", name: L("教一件事"), category: .teach, subtitle: L("分三步，邊做邊講")),
+        make(id: "review", name: L("推薦一樣東西"), category: .recommend, subtitle: L("講好用的地方，也講缺點")),
+        make(id: "opinion", name: L("講一個看法"), category: .talk, subtitle: L("先講你怎麼想，再講為什麼")),
+        make(id: "story", name: L("講自己的一件事"), category: .talk, subtitle: L("講一件你遇過的事")),
+        make(id: "three", name: L("整理三個重點"), category: .teach, subtitle: L("一次講三個方法")),
+        make(id: "mistake", name: L("大家常做錯的事"), category: .teach, subtitle: L("講一個常見的錯，再講怎麼改")),
+        make(id: "answer", name: L("回答觀眾的問題"), category: .teach, subtitle: L("把留言或私訊拿出來回")),
+        make(id: "compare", name: L("兩個選一個"), category: .recommend, subtitle: L("比較兩樣東西，講你選哪個")),
+        make(id: "book", name: L("說一本書"), category: .recommend, subtitle: L("講書裡的一件事，不用講完整本")),
+        make(id: "trial", name: L("我試了幾天"), category: .recommend, subtitle: L("自己試一件事，講試完的結果")),
+        make(id: "news", name: L("聊一則新聞"), category: .talk, subtitle: L("講發生什麼事，再講你怎麼看")),
+        make(id: "intro", name: L("自我介紹"), category: .about, subtitle: L("新帳號第一支，或放在置頂")),
+        make(id: "event", name: L("宣傳活動或課程"), category: .about, subtitle: L("講時間、內容、怎麼報名"))
     ]
 
     /// 第一行補上說明。分開寫成一個函式，13 份串在同一個陣列裡編譯器才算得完。
     private static func make(id: String, name: String, category: TemplateCategory,
-                             subtitle: String, text: String) -> ScriptTemplate {
-        ScriptTemplate(id: id, name: name, category: category, subtitle: subtitle, body: "\(note)\n\n\(text)")
+                             subtitle: String) -> ScriptTemplate {
+        // 那種語言漏寫了哪一份，就先用中文的。
+        let text: String = current.bodies[id] ?? chinese.bodies[id] ?? ""
+        return ScriptTemplate(id: id, name: name, category: category, subtitle: subtitle, body: "\(note)\n\n\(text)")
     }
+
+    // i18n-off: 整篇範本，別的語言另外寫一套
+    private static let chinese = Writing(
+        note: "（括號裡的字是提示，寫完刪掉。底線的地方換成你的內容。）",
+        bodies: [
+            "howto": howto,
+            "review": review,
+            "opinion": opinion,
+            "story": story,
+            "three": three,
+            "mistake": mistake,
+            "answer": answer,
+            "compare": compare,
+            "book": book,
+            "trial": trial,
+            "news": news,
+            "intro": intro,
+            "event": event
+        ]
+    )
 
     private static let howto = """
     （開頭：先講看完會學到什麼）
@@ -307,4 +340,5 @@ enum ScriptTemplates {
     （結尾：請觀眾做一件事）
     有問題留言問我。
     """
+    // i18n-on
 }

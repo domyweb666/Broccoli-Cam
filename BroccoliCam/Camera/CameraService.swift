@@ -338,10 +338,10 @@ final class CameraService: NSObject, ObservableObject {
     /// 系統麥克風模式的名字。使用者在控制中心選，app 只能讀。
     static func micModeLabel(_ mode: AVCaptureDevice.MicrophoneMode) -> String {
         switch mode {
-        case .standard: return "標準"
-        case .voiceIsolation: return "語音隔離"
-        case .wideSpectrum: return "寬頻譜"
-        @unknown default: return "其他"
+        case .standard: return L("標準")
+        case .voiceIsolation: return L("語音隔離")
+        case .wideSpectrum: return L("寬頻譜")
+        @unknown default: return L("其他")
         }
     }
 
@@ -349,7 +349,7 @@ final class CameraService: NSObject, ObservableObject {
     static var micModeText: String {
         let active = micModeLabel(AVCaptureDevice.activeMicrophoneMode)
         let preferred = micModeLabel(AVCaptureDevice.preferredMicrophoneMode)
-        return active == preferred ? active : "\(active)（選的是\(preferred)）"
+        return active == preferred ? active : L("\(active)（選的是\(preferred)）")
     }
 
     /// 叫出系統的麥克風模式選單。app 不能自己切模式，只能請使用者選。
@@ -394,11 +394,13 @@ final class CameraService: NSObject, ObservableObject {
         micNoteLock.unlock()
     }
 
+    // i18n-off: 除錯資訊，給多米看的
     /// 除錯層用的一行。
     private func bluetoothHQText() -> String {
         guard Self.supportsBluetoothHQ else { return "系統不支援" }
         return micRoute.bluetoothHQ ? "開" : "關"
     }
+    // i18n-on
 
     // MARK: - 預覽
 
@@ -514,11 +516,11 @@ final class CameraService: NSObject, ObservableObject {
     func applyPreviewRotation() {
         syncCaptureAngle()
         guard let connection = previewLayer?.connection else {
-            notePreviewRotation("預覽連線還沒建立")
+            notePreviewRotation("預覽連線還沒建立")  // i18n: 紀錄
             return
         }
         Self.apply(currentPreviewAngle(), to: connection)
-        notePreviewRotation("預覽旋轉=\(Int(connection.videoRotationAngle))")
+        notePreviewRotation("預覽旋轉=\(Int(connection.videoRotationAngle))")  // i18n: 紀錄
     }
 
     /// 影格連線的角度跟著預覽走。RotationCoordinator 要等預覽層和相機都好了才問得到，
@@ -579,21 +581,21 @@ final class CameraService: NSObject, ObservableObject {
 
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else {
             session.commitConfiguration()
-            failSetup("找不到前鏡頭")
+            failSetup("找不到前鏡頭")  // i18n: 紀錄
             return
         }
         do {
             let input = try AVCaptureDeviceInput(device: camera)
             guard session.canAddInput(input) else {
                 session.commitConfiguration()
-                failSetup("無法加入相機輸入")
+                failSetup("無法加入相機輸入")  // i18n: 紀錄
                 return
             }
             session.addInput(input)
             videoDevice = camera
         } catch {
             session.commitConfiguration()
-            failSetup("相機輸入錯誤：\(error.localizedDescription)")
+            failSetup("相機輸入錯誤：\(error.localizedDescription)")  // i18n: 紀錄
             return
         }
 
@@ -617,7 +619,7 @@ final class CameraService: NSObject, ObservableObject {
             session.addOutput(videoDataOutput)
         } else {
             session.commitConfiguration()
-            failSetup("無法加入影格輸出")
+            failSetup("無法加入影格輸出")  // i18n: 紀錄
             return
         }
         // 影格大小要跟格式一樣，不要被縮成預覽大小。
@@ -767,7 +769,7 @@ final class CameraService: NSObject, ObservableObject {
         let fourCC = Self.fourCCString(CMFormatDescriptionGetMediaSubType(active.formatDescription))
         let actualFPS = chosen?.1 ?? Int(maxFrameRate(active))
         activeFPS = max(1, actualFPS)
-        let text = "\(dims.width)x\(dims.height) @\(actualFPS)fps \(fourCC)（要求 \(desiredResolution.label)/\(desiredFPS)）"
+        let text = "\(dims.width)x\(dims.height) @\(actualFPS)fps \(fourCC)（要求 \(desiredResolution.label)/\(desiredFPS)）"  // i18n: 除錯資訊
         DispatchQueue.main.async {
             self.activeFormatText = text
         }
@@ -830,6 +832,7 @@ final class CameraService: NSObject, ObservableObject {
         return candidates.first { format.isVideoStabilizationModeSupported($0) }
     }
 
+    // i18n-off: 除錯資訊，給多米看的
     private static func stabilizationText(_ mode: AVCaptureVideoStabilizationMode) -> String {
         if mode == .off { return "關" }
         if mode == .standard { return "標準" }
@@ -838,6 +841,7 @@ final class CameraService: NSObject, ObservableObject {
         if mode == .auto { return "自動" }
         return "代碼 \(mode.rawValue)"
     }
+    // i18n-on
 
     /// 設定裡選的強度在目前的格式上實際是哪一種。不支援就往下退，設定本身不動。
     func effectiveStabilization(_ wanted: StabilizationLevel) -> StabilizationLevel {
@@ -874,12 +878,12 @@ final class CameraService: NSObject, ObservableObject {
             }
             guard self.isConfigured, self.session.isRunning, !self.session.isInterrupted else {
                 self.log("相機尚未就緒，無法錄影")
-                DispatchQueue.main.async { self.onRecordingFailed?(url, "相機還沒準備好，請再試一次") }
+                DispatchQueue.main.async { self.onRecordingFailed?(url, L("相機還沒準備好，請再試一次")) }
                 return
             }
             guard !self.pipeline.isRecording else { return }
             guard ready() else {
-                let text = "手機空間不夠，沒辦法開始錄"
+                let text = L("手機空間不夠，沒辦法開始錄")
                 self.fail(text)
                 DispatchQueue.main.async { self.onRecordingFailed?(url, text) }
                 return
@@ -893,7 +897,7 @@ final class CameraService: NSObject, ObservableObject {
                 self.pipeline.setRecorder(recorder)
                 recorder.start(at: self.captureTime())
             } catch {
-                let text = "無法開始錄影：\(error.localizedDescription)"
+                let text = L("無法開始錄影：\(error.localizedDescription)")
                 self.fail(text)
                 DispatchQueue.main.async { self.onRecordingFailed?(url, text) }
             }
@@ -1376,9 +1380,9 @@ final class CameraService: NSObject, ObservableObject {
         let params = look
         let on = lookEnabled
         lookLock.unlock()
-        guard on else { return "優化 關" }
+        guard on else { return "優化 關" }  // i18n: 除錯資訊
         let bias: Float = videoDevice?.exposureTargetBias ?? 0
-        return String(format: "優化 曝光%.2f(實際%.2f) 溫%.0f 調%.0f 亮%.0f 暗%.0f 對%.0f 飽%.0f 噪%.0f 銳%.0f 膚%.0f",
+        return String(format: "優化 曝光%.2f(實際%.2f) 溫%.0f 調%.0f 亮%.0f 暗%.0f 對%.0f 飽%.0f 噪%.0f 銳%.0f 膚%.0f",  // i18n: 除錯資訊
                       params.exposure, Double(bias), params.temperature, params.tint,
                       params.highlights, params.shadows, params.contrast, params.vibrance,
                       params.denoise, params.sharpen, params.smooth)
@@ -1387,18 +1391,18 @@ final class CameraService: NSObject, ObservableObject {
     // MARK: - 通知
 
     @objc private func sessionWasInterrupted(_ note: Notification) {
-        var text = "相機被中斷"
+        var text = L("相機被中斷")
         if let raw = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int,
            let reason = AVCaptureSession.InterruptionReason(rawValue: raw) {
             switch reason {
             case .videoDeviceNotAvailableInBackground:
-                text = "App 在背景，相機暫停"
+                text = L("App 在背景，相機暫停")
             case .audioDeviceInUseByAnotherClient:
-                text = "麥克風被其他 App 或來電占用"
+                text = L("麥克風被其他 App 或來電占用")
             case .videoDeviceInUseByAnotherClient:
-                text = "相機被其他 App 占用"
+                text = L("相機被其他 App 占用")
             default:
-                text = "相機被中斷（代碼 \(raw)）"
+                text = L("相機被中斷（代碼 \(raw)）")
             }
         }
         log(text)
@@ -1422,7 +1426,7 @@ final class CameraService: NSObject, ObservableObject {
     @objc private func sessionRuntimeError(_ note: Notification) {
         let error = note.userInfo?[AVCaptureSessionErrorKey] as? AVError
         let code = error.map { " (\($0.code.rawValue))" } ?? ""
-        let text = "執行期錯誤：\(error?.localizedDescription ?? "未知")\(code)"
+        let text = "執行期錯誤：\(error?.localizedDescription ?? "未知")\(code)"  // i18n: 只進紀錄和除錯資訊
         log(text)
         finishRecordingNow()
         DispatchQueue.main.async {
@@ -1472,9 +1476,9 @@ final class CameraService: NSObject, ObservableObject {
             let now = router.currentInputName
             if let now, let seen = lastSeenMicName, now != seen {
                 if router.currentKind == .bluetooth && !router.bluetoothHQActive {
-                    showMicNotice("改用「\(now)」收音。藍牙麥克風是電話音質，要好音質請接 USB-C 接收器")
+                    showMicNotice(L("改用「\(now)」收音。藍牙麥克風是電話音質，要好音質請接 USB-C 接收器"))
                 } else {
-                    showMicNotice("改用「\(now)」收音")
+                    showMicNotice(L("改用「\(now)」收音"))
                 }
             }
             if now != nil { lastSeenMicName = now }
@@ -1483,18 +1487,21 @@ final class CameraService: NSObject, ObservableObject {
         if let now = router.currentInputName { lastSeenMicName = now }
         // 錄影中：不主動換麥，免得聲音斷掉；外接麥掉了系統會自己退回手機麥克風，錄影照常。
         micWaitingFor = router.applyChoice(recording: true)
-        let now = router.currentInputName ?? "沒有麥克風"
+        let now = router.currentInputName ?? SavedNotice.noMic
         if let started = recordingMicName, now != started {
-            noteMicChange("錄到一半麥克風從「\(started)」換成「\(now)」，後面那段的音質會不一樣。", for: url)
+            noteMicChange(SavedNotice.micChanged(from: started, to: now), for: url)
         }
         if reason == .oldDeviceUnavailable, previousKind.isExternal, now != previousName {
-            showMicNotice("「\(previousName ?? "外接麥克風")」斷線了，這段後面改用「\(now)」收音，錄影沒有中斷")
+            let lost = previousName ?? L("外接麥克風")
+            let used = router.currentInputName ?? L("沒有麥克風")
+            showMicNotice(L("「\(lost)」斷線了，這段後面改用「\(used)」收音，錄影沒有中斷"))
         } else if reason == .newDeviceAvailable, let waiting = micWaitingFor {
-            showMicNotice("接上了「\(waiting)」，這段錄完就換它收音")
+            showMicNotice(L("接上了「\(waiting)」，這段錄完就換它收音"))
         }
         publishMicRoute()
     }
 
+    // i18n-off: 紀錄
     private static func reasonText(_ reason: AVAudioSession.RouteChangeReason) -> String {
         switch reason {
         case .newDeviceAvailable: return "接上新裝置"
@@ -1507,6 +1514,7 @@ final class CameraService: NSObject, ObservableObject {
         default: return "其他"
         }
     }
+    // i18n-on
 
     @objc private func appEnteredBackground(_ note: Notification) {
         // 背景不能用 GPU，也不會再有影格。
@@ -1561,10 +1569,11 @@ final class CameraService: NSObject, ObservableObject {
     private func failSetup(_ message: String) {
         fail(message)
         DispatchQueue.main.async {
-            self.setupProblem = "相機打不開。把 App 關掉再打開一次；還是不行的話，把手機重新開機。"
+            self.setupProblem = L("相機打不開。把 App 關掉再打開一次；還是不行的話，把手機重新開機。")
         }
     }
 
+    // i18n-off: 除錯資訊，給多米看的
     /// 除錯資訊層顯示與複製用。請在主執行緒呼叫。
     func debugSnapshot() -> String {
         var lines: [String] = []
@@ -1648,6 +1657,7 @@ final class CameraService: NSObject, ObservableObject {
         lines.append(contentsOf: logLines.suffix(14))
         return lines.joined(separator: "\n")
     }
+    // i18n-on
 
     private static let machineIdentifier: String = {
         var size = 0

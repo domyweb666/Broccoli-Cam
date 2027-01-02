@@ -35,7 +35,7 @@ struct UndoNote: Identifiable, Equatable {
     let stays: Bool
     let action: () -> Void
 
-    init(_ text: String, actionTitle: String = "復原", stays: Bool = false, action: @escaping () -> Void) {
+    init(_ text: String, actionTitle: String = L("復原"), stays: Bool = false, action: @escaping () -> Void) {
         self.text = text
         self.actionTitle = actionTitle
         self.stays = stays
@@ -50,7 +50,7 @@ struct UndoNote: Identifiable, Equatable {
 /// 復原條的樣子。不管自己什麼時候收起，那是 UndoToastHost 的事。
 struct UndoToast: View {
     let text: String
-    var actionTitle: String = "復原"
+    var actionTitle: String = L("復原")
     let onAction: () -> Void
     let onClose: () -> Void
 

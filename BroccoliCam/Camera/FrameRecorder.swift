@@ -8,8 +8,8 @@ enum FrameRecorderError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .badVideoSettings: return "這個格式沒辦法編碼"
-        case .cannotStart: return "寫檔沒有啟動"
+        case .badVideoSettings: return L("這個格式沒辦法編碼")
+        case .cannotStart: return L("寫檔沒有啟動")
         }
     }
 }
@@ -265,7 +265,7 @@ final class FrameRecorder {
             firstVideoTime = time
         }
         guard adaptor.append(pixelBuffer, withPresentationTime: time) else {
-            failLocked("寫入畫面失敗：\(errorText())")
+            failLocked(L("寫入畫面失敗：\(errorText())"))
             return
         }
         let isFirst = !lastVideoTime.isValid
@@ -318,7 +318,7 @@ final class FrameRecorder {
 
     private func videoReadyLocked() -> Bool {
         if writer.status == .failed {
-            failLocked("寫檔失敗：\(errorText())")
+            failLocked(L("寫檔失敗：\(errorText())"))
             return false
         }
         guard writer.status == .writing, videoInput.isReadyForMoreMediaData else {
@@ -443,7 +443,7 @@ final class FrameRecorder {
         guard input.append(output) else {
             counts.audioDropped += 1
             if writer.status == .failed {
-                failLocked("寫入聲音失敗：\(errorText())")
+                failLocked(L("寫入聲音失敗：\(errorText())"))
             }
             return
         }
@@ -463,19 +463,19 @@ final class FrameRecorder {
     // MARK: - 收尾
 
     private func errorText() -> String {
-        writer.error?.localizedDescription ?? "未知原因"
+        writer.error?.localizedDescription ?? L("未知原因")
     }
 
     private func endLocked() {
         guard phase != .ended else { return }
         phase = .ended
         guard sessionStarted, lastVideoTime.isValid else {
-            discardLocked(writer.status == .failed ? "寫檔失敗：\(errorText())" : "沒有收到任何影格")
+            discardLocked(writer.status == .failed ? L("寫檔失敗：\(errorText())") : L("沒有收到任何影格"))
             return
         }
         guard writer.status == .writing else {
             pendingAudio.removeAll()
-            salvage("寫檔失敗：\(errorText())")
+            salvage(L("寫檔失敗：\(errorText())"))
             return
         }
         let end: CMTime = lastVideoTime + frameDuration
@@ -518,7 +518,7 @@ final class FrameRecorder {
     private func closeLocked(at end: CMTime) {
         pendingAudio.removeAll()
         guard writer.status == .writing else {
-            salvage("寫檔失敗：\(errorText())")
+            salvage(L("寫檔失敗：\(errorText())"))
             return
         }
         writer.endSession(atSourceTime: end)
@@ -530,7 +530,7 @@ final class FrameRecorder {
                 if writer.status == .completed {
                     report(.finished(url, note: nil))
                 } else {
-                    salvage("收尾失敗：\(errorText())")
+                    salvage(L("收尾失敗：\(errorText())"))
                 }
             }
         }

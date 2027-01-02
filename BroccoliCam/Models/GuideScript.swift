@@ -8,9 +8,20 @@ enum GuideScript {
     /// 改了內文想讓舊使用者也拿到，就加一。
     static let version = 3
 
-    static let title = "河馬相機怎麼用"
+    /// 一種語言一篇，照畫面語言挑。整篇用當地人的講法重寫，不逐句翻；要加語言就在 byLanguage 多放一份。
+    private struct Writing {
+        let title: String
+        let body: String
+    }
 
-    static let body = """
+    private static let byLanguage: [String: Writing] = [AppLanguage.source: chinese]
+    private static let current: Writing = byLanguage[AppLanguage.code] ?? chinese
+
+    static var title: String { current.title }
+    static var body: String { current.body }
+
+    // i18n-off: 整篇稿子，別的語言另外寫一份
+    private static let chinese = Writing(title: "河馬相機怎麼用", body: """
     先按下面那顆「紅色按鈕」，等倒數完，就跟著這篇唸出來。
 
     你一開口，字就會跟著聲音往下走。
@@ -24,11 +35,14 @@ enum GuideScript {
     如果唸錯了，也不用重錄，同一句再唸一次就好。
 
     唸完了嗎？再按一次「紅色按鈕」，就可以看看剛剛錄好的影片囉！
-    """
+    """)
+    // i18n-on
 
     /// 這支是不是照這篇錄的練習。只比字和數字，分段、換行、標點不同不影響；改過字就不算。
+    /// 每種語言的那篇都比：換過語言的人，舊的那篇還在他的列表裡。
     static func isPractice(_ script: String) -> Bool {
-        letters(script) == letters(body)
+        let said: String = letters(script)
+        return byLanguage.values.contains { letters($0.body) == said }
     }
 
     private static func letters(_ text: String) -> String {

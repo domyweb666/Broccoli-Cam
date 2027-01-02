@@ -1,28 +1,28 @@
 import CoreText
 import Foundation
 
-/// 字幕可以選的字型。黑體手機裡本來就有，其他的由 iOS 向 Apple 下載，不包在 App 裡。
+/// 字幕可以選的字型。哪種語言給哪幾個在 SpokenLanguage.captionFonts。黑體手機裡本來就有，其他的由 iOS 向 Apple 下載，不包在 App 裡。
 enum CaptionFont: String, Codable, CaseIterable, Identifiable {
     case pingfang, rounded, kaiti, songti, hannotate, hanzipen, weibei, wawati
 
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .pingfang: return "黑體"
-        case .rounded: return "圓體"
-        case .kaiti: return "楷體"
-        case .songti: return "宋體"
-        case .hannotate: return "手札體"
-        case .hanzipen: return "手寫體"
-        case .weibei: return "魏碑"
-        case .wawati: return "娃娃體"
+        case .pingfang: return L("黑體")
+        case .rounded: return L("圓體")
+        case .kaiti: return L("楷體")
+        case .songti: return L("宋體")
+        case .hannotate: return L("手札體")
+        case .hanzipen: return L("手寫體")
+        case .weibei: return L("魏碑")
+        case .wawati: return L("娃娃體")
         }
     }
 
     /// 照順序試，第一個有的就用。
     var names: [String] {
         switch self {
-        case .pingfang: return [CaptionFontStore.fallback]
+        case .pingfang: return [CaptionFontStore.pingfang]
         case .rounded: return ["STYuanti-TC-Bold", "STYuanti-TC-Regular"]
         case .kaiti: return ["STKaitiTC-Black", "STKaitiTC-Bold", "STKaitiTC-Regular"]
         case .songti: return ["STSongti-TC-Black", "STSongti-TC-Bold"]
@@ -34,14 +34,15 @@ enum CaptionFont: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 字型有沒有在手機裡、去下載。還沒下載好的一律先用黑體畫，下載好之後下一張圖就換過來。
+/// 字型有沒有在手機裡、去下載。還沒下載好的一律先用預設字型（中文是黑體）畫，下載好之後下一張圖就換過來。
 /// 任何執行緒都能叫。
 final class CaptionFontStore: @unchecked Sendable {
     static let shared = CaptionFontStore()
-    static let fallback = "PingFangTC-Semibold"
+    static let pingfang = "PingFangTC-Semibold"
+    static var fallback: String { SpokenLanguage.current.defaultFont.names.first ?? pingfang }
 
     private let lock = NSLock()
-    private var ready: [CaptionFont: String] = [.pingfang: CaptionFontStore.fallback]
+    private var ready: [CaptionFont: String] = [.pingfang: CaptionFontStore.pingfang]
     /// 找過、手機裡現在沒有的。跟系統要過（load）才再找一次，畫每一格時不用一直找。
     private var missing = Set<CaptionFont>()
     private var asked = Set<CaptionFont>()
@@ -84,9 +85,9 @@ final class CaptionFontStore: @unchecked Sendable {
         return CTFontCopyPostScriptName(made) as String == name
     }
 
-    /// 這支手機的系統給得出來的字型（已經有、或能下載）。不會真的下載。
-    func offered() -> [CaptionFont] {
-        CaptionFont.allCases.filter { isReady($0) || !Self.downloadable($0).isEmpty }
+    /// 這種語言的字型裡，這支手機的系統給得出來的（已經有、或能下載）。不會真的下載。
+    func offered(language: SpokenLanguage = .current) -> [CaptionFont] {
+        language.captionFonts.filter { isReady($0) || !Self.downloadable($0).isEmpty }
     }
 
     private static func downloadable(_ font: CaptionFont) -> [String] {

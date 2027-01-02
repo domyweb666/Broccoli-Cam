@@ -39,7 +39,7 @@ struct AchievementsView: View {
             Text(AchievementText.title)
                 .font(.largeTitle.weight(.black))
                 .foregroundStyle(AchievementPalette.cream)
-            Text(verbatim: "\(got)／\(total) 個")
+            Text(L("\(got)／\(total) 個"))
                 .font(.body.monospacedDigit())
                 .foregroundStyle(AchievementPalette.creamSecondary)
         }

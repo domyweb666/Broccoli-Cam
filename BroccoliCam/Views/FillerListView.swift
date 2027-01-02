@@ -72,7 +72,7 @@ struct FillerListView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             list(found)
-            WideKey(picked.isEmpty ? "先選要剪的" : "剪掉 \(picked.count) 個", icon: "scissors") {
+            WideKey(picked.isEmpty ? L("先選要剪的") : L("剪掉 \(picked.count) 個"), icon: "scissors") {
                 model.cutFillers(picked)
                 onDone()
             }
@@ -226,8 +226,8 @@ private struct FillerRow: View {
 
     /// 字下面那行小字。沒有要說的是 nil。
     private var hint: String? {
-        if state == .gone { return "這段已經剪掉了" }
-        if item.lineID == nil { return "句子之間單獨的一聲" }
+        if state == .gone { return L("這段已經剪掉了") }
+        if item.lineID == nil { return L("句子之間單獨的一聲") }
         return nil
     }
 }

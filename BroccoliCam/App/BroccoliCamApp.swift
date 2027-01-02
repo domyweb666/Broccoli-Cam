@@ -129,9 +129,9 @@ struct PermissionView: View {
                         Text(denied ? "需要相機與麥克風權限" : "先開啟相機與麥克風")
                             .font(.title2.weight(.semibold))
                             .foregroundStyle(.white)
+                        // 研究 21 改善 6、40-decisions #8 隱私句甲：只寫每支手機都成立的事。
                         Text(denied
                              ? "目前沒有權限，所以無法錄影。請到「設定」打開相機與麥克風。"
-                             // 研究 21 改善 6、40-decisions #8 隱私句甲：只寫每支手機都成立的事。
                              : "河馬相機用前鏡頭和麥克風錄下你的口播。錄的影片存在這支手機上。語音辨識可能會把聲音送到 Apple。")
                             .font(.body)
                             .foregroundStyle(.white.opacity(0.75))

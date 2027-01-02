@@ -7,8 +7,8 @@ enum PhotoSaveError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .denied: return "沒有照片圖庫的權限。請到「設定」開啟「加入照片」權限。"
-        case .unknown: return "儲存失敗，請再試一次。"
+        case .denied: return L("沒有照片圖庫的權限。請到「設定」開啟「加入照片」權限。")
+        case .unknown: return L("儲存失敗，請再試一次。")
         }
     }
 }

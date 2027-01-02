@@ -13,7 +13,8 @@ enum PatchSplit {
 
     /// 每一處在影片檔的起訖（秒），沒聽到是 nil。scripts 是每一處的稿子（裡面好幾句就用換行隔開），照唸的順序。
     /// 會花一點時間，不要在主執行緒做。
-    static func ranges(scripts: [String], hearing: TakeHearing, maxChars: Int) -> [ClosedRange<Double>?] {
+    static func ranges(scripts: [String], hearing: TakeHearing, maxChars: Int,
+                       language: SpokenLanguage = .current) -> [ClosedRange<Double>?] {
         let from: Double = hearing.from
         let duration: Double = max(0, hearing.to - from)
         let words: [CaptionWord] = hearing.words.map { word in
@@ -23,8 +24,8 @@ enum PatchSplit {
             (range.lowerBound - from)...(range.upperBound - from)
         }
         let outcome = CaptionAligner.lines(script: scripts.joined(separator: "\n"), words: words, failed: failed,
-                                           duration: duration, maxChars: maxChars,
-                                           boundaries: CaptionBreaker.wordBoundaries)
+                                           duration: duration, maxChars: maxChars, language: language,
+                                           boundaries: { CaptionBreaker.wordBoundaries($0, language: language) })
         let spans: [ClosedRange<Double>?] = spoken(scripts: scripts, lines: outcome.lines)
         return spans.indices.map { index in
             guard let span = spans[index] else { return nil }
@@ -61,7 +62,7 @@ enum PatchSplit {
     // MARK: - 對回是哪一處
 
     private static func isKey(_ character: Character) -> Bool {
-        SpokenKeys.key(for: character) != nil
+        SpokenKeys.isSpoken(character)
     }
 
     /// 每一處真的有聲音的範圍。對出來的行照字認回稿子的位置：短句會和隔壁那處併成一行，

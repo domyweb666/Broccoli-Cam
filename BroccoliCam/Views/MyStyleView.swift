@@ -80,33 +80,33 @@ struct MyStyleView: View {
 
     private var pushCard: some View {
         VStack(alignment: .leading, spacing: 4) {
-            toggle("一鍵整理時自動推近", isOn: $preset.pushIn)
-            note("按「一鍵整理」時，剪接的地方和講到重點的句子，畫面會放大一點。")
+            toggle(L("一鍵整理時自動推近"), isOn: $preset.pushIn)
+            note(L("按「一鍵整理」時，剪接的地方和講到重點的句子，畫面會放大一點。"))
         }
         .modifier(MyStyleCard())
     }
 
     private var openerCard: some View {
         VStack(alignment: .leading, spacing: 4) {
-            toggle("開場大標題", isOn: $preset.opener)
-            note("影片一開始，大字顯示 3 秒。字用稿子第一句，每支影片都可以自己改。沒有稿子就不放。")
+            toggle(L("開場大標題"), isOn: $preset.opener)
+            note(L("影片一開始，大字顯示 3 秒。字用稿子第一句，每支影片都可以自己改。沒有稿子就不放。"))
         }
         .modifier(MyStyleCard())
     }
 
     private var tagCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            toggle("人名條", isOn: $preset.nameTag.isOn)
+            toggle(L("人名條"), isOn: $preset.nameTag.isOn)
             if preset.nameTag.isOn {
-                field("名字", prompt: "名字", text: $preset.nameTag.name)
-                field("身分", prompt: "身分，例如：健身教練", text: $preset.nameTag.role)
+                field(L("名字"), prompt: L("名字"), text: $preset.nameTag.name)
+                field(L("身分"), prompt: L("身分，例如：健身教練"), text: $preset.nameTag.role)
             }
             if preset.nameTag.isOn, preset.nameTag.trimmedName.isEmpty {
                 Text("打上名字才會出現。")
                     .font(.footnote)
                     .foregroundStyle(.yellow)
             } else {
-                note("顯示 5 秒。有開場大標題的話，等它收掉才出現。")
+                note(L("顯示 5 秒。有開場大標題的話，等它收掉才出現。"))
             }
         }
         .modifier(MyStyleCard())
@@ -260,9 +260,9 @@ private struct MyStylePreview: View {
     }
 
     private var spoken: String {
-        var parts: [String] = ["字幕是\(style.look.label)，\(style.font.label)"]
-        if preset.opener { parts.append("有開場大標題") }
-        if preset.nameTag.isShown { parts.append("人名條寫\(preset.nameTag.trimmedName)") }
+        var parts: [String] = [L("字幕是\(style.look.label)，\(style.font.label)")]
+        if preset.opener { parts.append(L("有開場大標題")) }
+        if preset.nameTag.isShown { parts.append(L("人名條寫\(preset.nameTag.trimmedName)")) }
         return parts.joined(separator: "。")
     }
 }
@@ -292,12 +292,12 @@ private enum MyStyleSketch {
 
     private static func paint(_ wanted: MyStyleWanted) -> [MyStyleLayer] {
         var made: [MyStyleLayer] = []
-        if let caption = CaptionRenderer.preview(text: "每天先做 1 件事", emphasis: "1 件事", style: wanted.style,
+        if let caption = CaptionRenderer.preview(text: L("每天先做 1 件事"), emphasis: L("1 件事"), style: wanted.style,
                                                  canvas: canvas) {
             made.append(MyStyleLayer(id: 0, image: caption.image, frame: caption.frame))
         }
         if wanted.preset.opener,
-           let title = CaptionRenderer.cover(text: "這裡放開場大標題", style: wanted.style, canvas: canvas) {
+           let title = CaptionRenderer.cover(text: L("這裡放開場大標題"), style: wanted.style, canvas: canvas) {
             made.append(MyStyleLayer(id: 1, image: title.image, frame: title.frame))
         }
         if let tag = LookRenderer.nameTag(wanted.preset.nameTag, style: wanted.style, canvas: canvas),

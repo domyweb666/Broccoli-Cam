@@ -24,41 +24,41 @@ enum SoundWords {
 
     static func noise(_ result: SoundPolishResult) -> SoundResultLine {
         guard result.loudnessBefore != nil else {
-            return SoundResultLine(label: "雜音", text: "幾乎沒有聲音，沒有處理", isDone: false)
+            return SoundResultLine(label: L("雜音"), text: L("幾乎沒有聲音，沒有處理"), isDone: false)
         }
         switch result.denoise {
         case .used:
             if (result.noiseDrop ?? 0) >= SoundPolisher.noiseDropShown {
-                return SoundResultLine(label: "雜音", text: "已降低", isDone: true)
+                return SoundResultLine(label: L("雜音"), text: L("已降低"), isDone: true)
             }
-            return SoundResultLine(label: "雜音", text: "原本就不多", isDone: true)
+            return SoundResultLine(label: L("雜音"), text: L("原本就不多"), isDone: true)
         case .off:
-            return SoundResultLine(label: "雜音", text: "降噪關著，沒有處理", isDone: false)
+            return SoundResultLine(label: L("雜音"), text: L("降噪關著，沒有處理"), isDone: false)
         case .unavailable, .rejected:
-            return SoundResultLine(label: "雜音", text: "這次沒辦法降噪，只調了音量", isDone: false)
+            return SoundResultLine(label: L("雜音"), text: L("這次沒辦法降噪，只調了音量"), isDone: false)
         }
     }
 
     static func volume(_ result: SoundPolishResult, settings: SoundSettings) -> SoundResultLine {
         guard let before = result.loudnessBefore, let after = result.loudnessAfter else {
-            return SoundResultLine(label: "音量", text: "幾乎沒有聲音，沒有調整", isDone: false)
+            return SoundResultLine(label: L("音量"), text: L("幾乎沒有聲音，沒有調整"), isDone: false)
         }
         let change = after - before
         let band = SoundPolisher.sameLoudness
         if settings.loudnessOffset == nil {
-            if change >= band { return SoundResultLine(label: "音量", text: "原本偏小，已拉高", isDone: true) }
-            if change <= -band { return SoundResultLine(label: "音量", text: "原本偏大，已調小", isDone: true) }
-            return SoundResultLine(label: "音量", text: "原本就剛好", isDone: true)
+            if change >= band { return SoundResultLine(label: L("音量"), text: L("原本偏小，已拉高"), isDone: true) }
+            if change <= -band { return SoundResultLine(label: L("音量"), text: L("原本偏大，已調小"), isDone: true) }
+            return SoundResultLine(label: L("音量"), text: L("原本就剛好"), isDone: true)
         }
-        if change >= band { return SoundResultLine(label: "音量", text: "照細調拉高了", isDone: true) }
-        if change <= -band { return SoundResultLine(label: "音量", text: "照細調調小了", isDone: true) }
-        return SoundResultLine(label: "音量", text: "跟原本差不多", isDone: true)
+        if change >= band { return SoundResultLine(label: L("音量"), text: L("照細調拉高了"), isDone: true) }
+        if change <= -band { return SoundResultLine(label: L("音量"), text: L("照細調調小了"), isDone: true) }
+        return SoundResultLine(label: L("音量"), text: L("跟原本差不多"), isDone: true)
     }
 
     /// 「音量」滑桿右上角那句。
     static func volumeNow(_ offset: Double?) -> String {
-        guard let offset else { return "目前：自動" }
-        return offset > 0 ? "目前：大一點" : "目前：小一點"
+        guard let offset else { return L("目前：自動") }
+        return offset > 0 ? L("目前：大一點") : L("目前：小一點")
     }
 
     /// 音量滑桿（0–1）和細調 dB 互換。自動（nil）在 SoundPolisher.volumeRange 裡 0 dB 的位置；靠近那裡就當自動。
@@ -116,7 +116,7 @@ struct SoundPanel: View {
                     status
                     tuneSection
                 } else {
-                    CaptionWideButton(title: "一鍵優化聲音", icon: "wand.and.stars", prominent: true) {
+                    CaptionWideButton(title: L("一鍵優化聲音"), icon: "wand.and.stars", prominent: true) {
                         var next = settings
                         next.isOn = true
                         onSet(next)
@@ -318,7 +318,7 @@ struct SoundPanel: View {
                     .foregroundStyle(.white)
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                CaptionTextButton(title: "取消") {
+                CaptionTextButton(title: L("取消")) {
                     var next = settings
                     next.isOn = false
                     onSet(next)
@@ -332,7 +332,7 @@ struct SoundPanel: View {
                     .font(.subheadline)
                     .foregroundStyle(CutLook.text72)
                     .fixedSize(horizontal: false, vertical: true)
-                CaptionTextButton(title: "再試一次") { finish.retrySound() }
+                CaptionTextButton(title: L("再試一次")) { finish.retrySound() }
                     .padding(.leading, -16)
             }
         case .ready(let result):
@@ -461,7 +461,7 @@ struct SoundPanel: View {
             .opacity(settings.denoise ? 1 : 0.45)
             .accessibilityLabel("降噪強度")
             .accessibilityValue("\(Int(((strengthDraft ?? settings.denoiseStrength) * 100).rounded()))%")
-            ends("弱", "強")
+            ends(L("弱"), L("強"))
         }
     }
 
@@ -496,7 +496,7 @@ struct SoundPanel: View {
             .tint(Theme.accent)
             .accessibilityLabel("音量")
             .accessibilityValue(SoundWords.volumeNow(settings.loudnessOffset))
-            ends("小", "大")
+            ends(L("小"), L("大"))
         }
     }
 

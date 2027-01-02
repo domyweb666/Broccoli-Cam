@@ -46,9 +46,9 @@ enum MaterialsFilter: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .all: return "全部"
-        case .editing: return "編輯中"
-        case .finished: return "成品"
+        case .all: return L("全部")
+        case .editing: return L("編輯中")
+        case .finished: return L("成品")
         }
     }
 }
@@ -60,9 +60,9 @@ enum MaterialsSort: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .recent: return "最近"
-        case .size: return "大小"
-        case .length: return "時長"
+        case .recent: return L("最近")
+        case .size: return L("大小")
+        case .length: return L("時長")
         }
     }
 }
@@ -81,11 +81,11 @@ enum MaterialsSyncState: Equatable {
 
     var title: String {
         switch self {
-        case .off: return "沒有另存"
-        case .checking: return "確認中"
-        case .localOnly: return "只在這支手機"
-        case .uploading: return "上傳中"
-        case .synced: return "已同步"
+        case .off: return L("沒有另存")
+        case .checking: return L("確認中")
+        case .localOnly: return L("只在這支手機")
+        case .uploading: return L("上傳中")
+        case .synced: return L("已同步")
         }
     }
 
@@ -175,16 +175,16 @@ enum MaterialsShelf {
         let day: Date = calendar.startOfDay(for: date)
         let today: Date = calendar.startOfDay(for: now)
         let gap: Int = calendar.dateComponents([.day], from: day, to: today).day ?? 0
-        if gap == 0 { return "今天" }
-        if gap == 1 { return "昨天" }
+        if gap == 0 { return L("今天") }
+        if gap == 1 { return L("昨天") }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         let thisYear: Int? = calendar.dateComponents([.year], from: now).year
         let month: Int = parts.month ?? 0
         let dayOfMonth: Int = parts.day ?? 0
         if parts.year == thisYear {
-            return "\(month) 月 \(dayOfMonth) 日"
+            return L("\(month) 月 \(dayOfMonth) 日")
         }
-        return "\(parts.year ?? 0) 年 \(month) 月 \(dayOfMonth) 日"
+        return L("\(parts.year ?? 0) 年 \(month) 月 \(dayOfMonth) 日")
     }
 
     /// 縮圖左上的規格：「1080p · 9:16」，有幀率是「4K 60P · 9:16」。寬高是轉正之後的。

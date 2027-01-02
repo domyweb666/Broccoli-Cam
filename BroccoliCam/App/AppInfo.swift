@@ -2,11 +2,11 @@ import Foundation
 
 /// 設定頁「支援、關於、頁尾」用到的連結。項目照豆鍵（蔬菜家族共用的 VeggieKit），網址要改也兩邊一起改。
 enum AppInfo {
-    static let name = "河馬相機"
+    static let name = L("河馬相機")
     /// App Store Connect → App 資訊 → Apple ID
     static let storeID = "6835099283"
     /// 分享給朋友時跟連結一起送出的字
-    static let shareMessage = "我在用河馬相機：看著字唸、錄完自動整理的短影音相機"
+    static let shareMessage = L("我在用河馬相機：看著字唸、錄完自動整理的短影音相機")
 
     static let storeURL = storePage(id: storeID)
     /// 打開 App Store 的寫評論畫面
@@ -29,8 +29,8 @@ enum AppInfo {
         [
             "App：\(versionLine(device))",
             "iOS：\(device.osVersion)",
-            "機型：\(device.deviceModel)",
-            "語言：\(device.locale)"
+            "機型：\(device.deviceModel)",  // i18n: 回報問題貼給多米看的
+            "語言：\(device.locale)"  // i18n: 回報問題貼給多米看的
         ].joined(separator: "\n")
     }
 }
@@ -51,7 +51,7 @@ struct AppLink: Identifiable {
     var url: URL? { URL(string: address) }
 
     static let all: [AppLink] = [
-        AppLink(label: "網站", address: "https://domyweb.org/", icon: .symbol("globe")),
+        AppLink(label: L("網站"), address: "https://domyweb.org/", icon: .symbol("globe")),
         AppLink(label: "Facebook", address: "https://www.facebook.com/profile.php?id=61556891560581",
                 icon: .asset("Facebook")),
         AppLink(label: "Instagram", address: "https://www.instagram.com/domyweb_fc/", icon: .asset("Instagram"))
@@ -67,8 +67,8 @@ struct OtherApp: Identifiable {
     var id: String { storeID }
 
     static let all: [OtherApp] = [
-        OtherApp(storeID: "6829151838", name: "茄記", tagline: "想到就記"),
-        OtherApp(storeID: "6829152938", name: "豆鍵", tagline: "字大鍵緊，少按錯的注音鍵盤"),
-        OtherApp(storeID: "6835095023", name: "蒜日子", tagline: "手機上看得清楚的月曆")
+        OtherApp(storeID: "6829151838", name: L("茄記"), tagline: L("想到就記")),
+        OtherApp(storeID: "6829152938", name: L("豆鍵"), tagline: L("字大鍵緊，少按錯的注音鍵盤")),
+        OtherApp(storeID: "6835095023", name: L("蒜日子"), tagline: L("手機上看得清楚的月曆"))
     ]
 }

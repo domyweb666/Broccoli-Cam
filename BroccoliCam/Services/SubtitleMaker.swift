@@ -11,15 +11,15 @@ enum SubtitleError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notAuthorized:
-            return "沒有語音辨識的權限。請到「設定 → 河馬相機」打開「語音辨識」。"
+            return L("沒有語音辨識的權限。請到「設定 → 河馬相機」打開「語音辨識」。")
         case .unavailable:
-            return "這支手機目前不能辨識中文。請確認有連上網路，或到「設定 → 一般 → 鍵盤」打開「啟用聽寫」。"
+            return L("這支手機目前不能辨識中文。請確認有連上網路，或到「設定 → 一般 → 鍵盤」打開「啟用聽寫」。")
         case .noAudio:
-            return "這支影片沒有聲音，沒辦法對字幕。"
+            return L("這支影片沒有聲音，沒辦法對字幕。")
         case .nothingToWrite:
-            return "沒有稿子，也沒有辨識到任何內容，產生不了字幕。"
+            return L("沒有稿子，也沒有辨識到任何內容，產生不了字幕。")
         case .failed(let reason):
-            return "字幕沒有做成功：\(reason)"
+            return L("字幕沒有做成功：\(reason)")
         }
     }
 }
@@ -78,7 +78,7 @@ enum SubtitleMaker {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("河馬相機字幕-\(formatter.string(from: Date())).srt")
+            .appendingPathComponent("河馬相機字幕-\(formatter.string(from: Date())).srt") // i18n: 檔名規則
         try? FileManager.default.removeItem(at: url)
         try srt.write(to: url, atomically: true, encoding: .utf8)
         return url

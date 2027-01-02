@@ -153,13 +153,16 @@ struct PassSavings: Equatable {
     var time: [Part] {
         let minutes: Int = seconds / 60
         let rest: Int = seconds % 60
-        guard minutes > 0 else { return [Part(number: rest, unit: "秒")] }
-        let head = Part(number: minutes, unit: "分")
-        return rest > 0 ? [head, Part(number: rest, unit: "秒")] : [head]
+        guard minutes > 0 else { return [Part(number: rest, unit: L("秒"))] }
+        let head = Part(number: minutes, unit: L("分"))
+        return rest > 0 ? [head, Part(number: rest, unit: L("秒"))] : [head]
     }
 
     var timeText: String {
-        time.map { "\($0.number) \($0.unit)" }.joined(separator: " ")
+        let minutes: Int = seconds / 60
+        let rest: Int = seconds % 60
+        guard minutes > 0 else { return L("\(rest) 秒") }
+        return rest > 0 ? L("\(minutes) 分 \(rest) 秒") : L("\(minutes) 分")
     }
 }
 
@@ -185,31 +188,32 @@ enum PassRestore: Equatable {
 
 /// 收費畫面上的句子。規格寫好的照原句，10 歲小孩要看得懂。
 enum PassText {
-    static let name = "後製全開"
-    static let usedUp = "\(PassLedger.freeCount) 支免費的用完了"
-    static let owned = "已買斷"
-    static let original = "這次先存原片"
-    static let originalSaved = "原片已存到照片"
-    static let restore = "恢復購買"
-    static let redeem = "輸入優惠代碼"
-    static let again = "再試一次"
-    static let boughtTitle = "買好了，以後都不用再付錢"
-    static let boughtBody = "這支影片正在存，你不用再按一次。"
-    static let refund = "付錢是透過 Apple。想退錢的話，要找 Apple。"
-    static let noPrice = "現在連不到 App Store，看不到價格。"
+    static let name = L("後製全開")
+    static let usedUp = L("\(PassLedger.freeCount) 支免費的用完了")
+    static let owned = L("已買斷")
+    static let original = L("這次先存原片")
+    static let originalSaved = L("原片已存到照片")
+    static let restore = L("恢復購買")
+    static let redeem = L("輸入優惠代碼")
+    static let again = L("再試一次")
+    static let boughtTitle = L("買好了，以後都不用再付錢")
+    static let boughtBody = L("這支影片正在存，你不用再按一次。")
+    static let refund = L("付錢是透過 Apple。想退錢的話，要找 Apple。")
+    static let noPrice = L("現在連不到 App Store，看不到價格。")
 
     /// 按鍵上的字。price 是 StoreKit 給的 displayPrice，不自己寫價格。
-    static func buy(_ price: String) -> String { "\(price) 買斷" }
+    static func buy(_ price: String) -> String { L("\(price) 買斷") }
 
-    static func left(_ count: Int) -> String { "還能免費匯出 \(count) 支" }
+    static func left(_ count: Int) -> String { L("還能免費匯出 \(count) 支") }
 
     /// 練習那支，匯出半頁寫這句。
-    static let practiceNote = "這支是練習，不算在免費的 \(PassLedger.freeCount) 支裡"
+    static let practiceNote = L("這支是練習，不算在免費的 \(PassLedger.freeCount) 支裡")
 
     /// 只加了大標題、人名條的那支，說一聲為什麼要算一支。
     static func cardsNote(title: Bool, nameTag: Bool) -> String? {
-        let added: [String] = (title ? ["大標題"] : []) + (nameTag ? ["人名條"] : [])
-        return added.isEmpty ? nil : "這支有加\(added.joined(separator: "和"))，算後製"
+        if title, nameTag { return L("這支有加大標題和人名條，算後製") }
+        if title { return L("這支有加大標題，算後製") }
+        return nameTag ? L("這支有加人名條，算後製") : nil
     }
 
     /// 設定頁那一列右邊的字，也是內頁狀態卡的標題。
@@ -221,22 +225,23 @@ enum PassText {
     /// 內頁狀態卡的說明。
     static func statusDetail(_ ledger: PassLedger) -> String {
         if ledger.isOwned {
-            return "以後做幾支影片都不用再付錢。換手機或重新安裝，按下面的「恢復購買」就會回來。"
+            return L("以後做幾支影片都不用再付錢。換手機或重新安裝，按下面的「恢復購買」就會回來。")
         }
         guard ledger.left > 0 else {
-            return "之前做好的 \(PassLedger.freeCount) 支影片，以後想重新下載、修改字幕再下載，都不用再付錢。原本的影片也可以一直重新匯出，不用擔心次數用完。"
+            return L("之前做好的 \(PassLedger.freeCount) 支影片，以後想重新下載、修改字幕再下載，都不用再付錢。原本的影片也可以一直重新匯出，不用擔心次數用完。")
         }
-        let rule = "同一支影片重新下載、修改字幕再下載，都不會多算。"
-        return ledger.used > 0 ? "已經用掉 \(ledger.used) 支。" + rule : rule
+        return ledger.used > 0
+            ? L("已經用掉 \(ledger.used) 支。同一支影片重新下載、修改字幕再下載，都不會多算。")
+            : L("同一支影片重新下載、修改字幕再下載，都不會多算。")
     }
 
     static func title(_ outcome: PassOutcome) -> String {
         switch outcome {
         case .bought: return boughtTitle
-        case .pending: return "已經通知家長了"
-        case .cancelled: return "沒有付錢"
-        case .failed: return "沒有買成功，也沒有扣到錢"
-        case .unclear: return "還不確定有沒有買成功"
+        case .pending: return L("已經通知家長了")
+        case .cancelled: return L("沒有付錢")
+        case .failed: return L("沒有買成功，也沒有扣到錢")
+        case .unclear: return L("還不確定有沒有買成功")
         }
     }
 
@@ -245,19 +250,20 @@ enum PassText {
         switch outcome {
         case .bought: return inPaywall ? boughtBody : nil
         case .pending:
-            let first = "家長按同意之後就可以用了。"
-            return inPaywall ? first + "這支剪好的影片會幫你留著，到時候再存。" : first
-        case .cancelled: return "剪好的影片都還在。之後想買的時候，買完就可以存。"
+            return inPaywall
+                ? L("家長按同意之後就可以用了。這支剪好的影片會幫你留著，到時候再存。")
+                : L("家長按同意之後就可以用了。")
+        case .cancelled: return L("剪好的影片都還在。之後想買的時候，買完就可以存。")
         case .failed: return nil
-        case .unclear: return "先不要再買一次。按「恢復購買」，就會再查一次。"
+        case .unclear: return L("先不要再買一次。按「恢復購買」，就會再查一次。")
         }
     }
 
     static func detail(_ restore: PassRestore) -> String? {
         switch restore {
         case .found, .cancelled: return nil
-        case .nothing: return "沒有找到買過的紀錄。要用當初付錢的那個 Apple 帳號。"
-        case .failed: return "現在查不到，等一下再試。"
+        case .nothing: return L("沒有找到買過的紀錄。要用當初付錢的那個 Apple 帳號。")
+        case .failed: return L("現在查不到，等一下再試。")
         }
     }
 }

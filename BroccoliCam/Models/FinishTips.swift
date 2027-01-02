@@ -8,8 +8,8 @@ enum FinishTip: String, CaseIterable {
 
     var text: String {
         switch self {
-        case .tidy: return "先按這裡。停下來和重講的地方，會幫你剪掉。"
-        case .export: return "剪好了！按這裡存進照片。"
+        case .tidy: return L("先按這裡。停下來和重講的地方，會幫你剪掉。")
+        case .export: return L("剪好了！按這裡存進照片。")
         }
     }
 }

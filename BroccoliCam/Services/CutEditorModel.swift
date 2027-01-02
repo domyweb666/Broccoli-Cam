@@ -299,7 +299,7 @@ final class CutEditorModel: ObservableObject {
             try Task.checkCancellation()
             if CaptionBridge.heardNothing(result.lines, result.recognition) {
                 let reason = result.recognition.problem.flatMap { CaptionProblem(rawValue: $0)?.label }
-                noLinesReason = reason ?? "這次沒辨識到聲音"
+                noLinesReason = reason ?? L("這次沒辨識到聲音")
                 return
             }
             var next = project
@@ -370,9 +370,9 @@ final class CutEditorModel: ObservableObject {
             base.cuts = base.cuts.filter { $0.reason == .manual }
             apply(base.oneTapCuts(levels: levels))
             if summary.isTooShort {
-                show("剪完太短，這次整支沒剪")
+                show(L("剪完太短，這次整支沒剪"))
             } else if !hasCuts {
-                show("沒有找到要剪的地方")
+                show(L("沒有找到要剪的地方"))
             }
         }
     }
@@ -391,7 +391,7 @@ final class CutEditorModel: ObservableObject {
         var next = project.cuts.filter { !($0.reason == .manual && $0.lineID == line.id && !$0.isEnabled) }
         next.append(made)
         guard !EditTimeline(duration: project.duration, cuts: next).isTooShort else {
-            show("剪完太短，這句先留著")
+            show(L("剪完太短，這句先留著"))
             return
         }
         apply(next.sorted { $0.start < $1.start })
@@ -452,7 +452,7 @@ final class CutEditorModel: ObservableObject {
             }
         }
         apply(next)
-        if skipped > 0 { show("有 \(skipped) 處先不剪：剪了會太短，或吃到旁邊的字") }
+        if skipped > 0 { show(L("有 \(skipped) 處先不剪：剪了會太短，或吃到旁邊的字")) }
     }
 
     /// 試聽一處：從前面 0.5 秒播到講完再多一點就停。那裡有剪掉的地方就先換上整支原片，剪了也聽得到。
@@ -502,10 +502,10 @@ final class CutEditorModel: ObservableObject {
             do {
                 try await openPlayer()
                 seek(to: first.patch.time - Self.leadIn)
-                show("補錄拿掉了")
+                show(L("補錄拿掉了"))
             } catch {
                 log("復原補錄後影片打不開：\(error.localizedDescription)")
-                playerProblem = "影片播不出來"
+                playerProblem = L("影片播不出來")
             }
             isSwapping = false
         }
@@ -552,7 +552,7 @@ final class CutEditorModel: ObservableObject {
         next.updatedAt = Date()
         project = next
         save()
-        show("改好了")
+        show(L("改好了"))
     }
 
     /// 打開補錄畫面要的東西（原片的畫質、前後句、原片那一格畫面）。一處是連著漏掉的幾句。準備不好回空的。
@@ -632,15 +632,15 @@ final class CutEditorModel: ObservableObject {
                 }
                 if let error = made.error {
                     log("補錄有幾處沒加進去：\(error.localizedDescription)")
-                    show("補好 \(made.snapshots.count) 處，有 \(takes.count - made.snapshots.count) 處沒加進去")
+                    show(L("補好 \(made.snapshots.count) 處，有 \(takes.count - made.snapshots.count) 處沒加進去"))
                 } else if made.snapshots.count > 1 {
-                    show("補好 \(made.snapshots.count) 處")
+                    show(L("補好 \(made.snapshots.count) 處"))
                 } else {
-                    show("補好了，插在 \(CutTime.position(time))")
+                    show(L("補好了，插在 \(CutTime.position(time))"))
                 }
             } catch {
                 log("補錄沒加進去：\(error.localizedDescription)")
-                show("補錄沒加進去，再試一次")
+                show(L("補錄沒加進去，再試一次"))
             }
             isSwapping = false
         }
@@ -663,7 +663,7 @@ final class CutEditorModel: ObservableObject {
         store.save(project, backup: backup) { [weak self] error in
             if let error {
                 self?.dirty = true
-                self?.saveError = "剪法沒存成功：\(error.localizedDescription)"
+                self?.saveError = L("剪法沒存成功：\(error.localizedDescription)")
             } else if self?.saveError != nil {
                 self?.saveError = nil
             }
@@ -851,7 +851,7 @@ final class CutEditorModel: ObservableObject {
     private func playbackBroke(_ error: Error?) {
         halt()
         guard playerProblem == nil else { return }
-        playerProblem = "影片播不出來"
+        playerProblem = L("影片播不出來")
         log("剪一剪預覽播不出來：\(error?.localizedDescription ?? "影音服務重新啟動")")
     }
 

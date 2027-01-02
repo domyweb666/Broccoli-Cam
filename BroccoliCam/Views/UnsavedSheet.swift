@@ -114,7 +114,7 @@ struct UnsavedSheet: View {
                     Text("已丟掉")
                         .font(.body)
                         .foregroundStyle(.white.opacity(0.6))
-                    SmallButton(title: "復原", tint: Theme.accent) {
+                    SmallButton(title: L("復原"), tint: Theme.accent) {
                         if let id = dropped[file] { viewModel.restore([id]) }
                     }
                 } else if isSaved {
@@ -135,17 +135,17 @@ struct UnsavedSheet: View {
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.6))
                     }
-                    SmallButton(title: "接著編輯", tint: Theme.accent) {
+                    SmallButton(title: L("接著編輯"), tint: Theme.accent) {
                         onOpen(file)
                         dismiss()
                     }
                     .disabled(!canOpen || saving.contains(file))
                     HStack(spacing: 8) {
-                        SmallButton(title: saving.contains(file) ? "儲存中…" : "儲存到照片", tint: .white) {
+                        SmallButton(title: saving.contains(file) ? L("儲存中…") : L("儲存到照片"), tint: .white) {
                             save(file)
                         }
                         .disabled(saving.contains(file))
-                        SmallButton(title: "丟掉", tint: UnsavedText.danger) {
+                        SmallButton(title: L("丟掉"), tint: UnsavedText.danger) {
                             if let id = viewModel.discardUnsaved(file) { dropped[file] = id }
                         }
                         .disabled(saving.contains(file))
@@ -172,7 +172,7 @@ struct UnsavedSheet: View {
             saving.remove(file)
             if let error {
                 // 第一句先講東西還在（研究 21 改善 5）。
-                failures[file] = "影片還在。\(error.localizedDescription)"
+                failures[file] = L("影片還在。\(error.localizedDescription)")
             } else {
                 saved.insert(file)
             }
@@ -183,7 +183,6 @@ struct UnsavedSheet: View {
 
     private func parkedCard(_ parked: SavedSession) -> some View {
         let outlined: Bool = parked.pieces.contains { $0.isPoint }
-        let kind: String = outlined ? "提綱" : "全稿"
         let change: String? = changeText(outlined: outlined)
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: "square.stack")
@@ -193,7 +192,7 @@ struct UnsavedSheet: View {
                 .background(UnsavedText.cell2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text("收著的段落：\(parked.count) 段（\(kind)錄的）")
+                Text(outlined ? "收著的段落：\(parked.count) 段（提綱錄的）" : "收著的段落：\(parked.count) 段（全稿錄的）")
                     .font(.subheadline)
                     .foregroundStyle(.white)
                 if let change {
@@ -202,7 +201,7 @@ struct UnsavedSheet: View {
                         .foregroundStyle(.white.opacity(0.72))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                SmallButton(title: "接著錄", tint: Theme.accent) {
+                SmallButton(title: L("接著錄"), tint: Theme.accent) {
                     onResume()
                     dismiss()
                 }
@@ -218,11 +217,11 @@ struct UnsavedSheet: View {
     private func changeText(outlined: Bool) -> String? {
         var parts: [String] = []
         let target: PromptAmount = outlined ? .outline : .full
-        if settings.promptAmount != target { parts.append("切回\(target.label)") }
-        if !settings.segmentedRecording { parts.append("打開分段錄影") }
+        if settings.promptAmount != target { parts.append(L("切回\(target.label)")) }
+        if !settings.segmentedRecording { parts.append(L("打開分段錄影")) }
         let live: Int = viewModel.liveCount
-        if live > 0 { parts.append("現在錄的 \(live) 段先收起來") }
-        return parts.isEmpty ? nil : "會" + parts.joined(separator: "、")
+        if live > 0 { parts.append(L("現在錄的 \(live) 段先收起來")) }
+        return parts.isEmpty ? nil : L("會\(parts.joined(separator: L("、")))")
     }
 
     // MARK: - 最近丟掉
@@ -299,7 +298,7 @@ private struct TrashList: View {
                     .foregroundStyle(.white.opacity(0.6))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            SmallButton(title: "復原", tint: Theme.accent) {
+            SmallButton(title: L("復原"), tint: Theme.accent) {
                 viewModel.restore([item.id])
             }
             .disabled(viewModel.isBusy)
@@ -313,8 +312,8 @@ private struct TrashList: View {
             return UnsavedText.title(of: video, length: viewModel.lengths[video.file])
         }
         guard let session = item.session else { return "" }
-        let kind: String = session.pieces.contains { $0.isPoint } ? "提綱" : "全稿"
-        return "\(session.count) 段（\(kind)錄的）"
+        let outlined: Bool = session.pieces.contains { $0.isPoint }
+        return outlined ? L("\(session.count) 段（提綱錄的）") : L("\(session.count) 段（全稿錄的）")
     }
 }
 
@@ -404,11 +403,12 @@ enum UnsavedText {
     static func dayTime(_ date: Date) -> String {
         let calendar = Calendar.current
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_Hant_TW")
+        formatter.locale = AppLanguage.code.hasPrefix("zh")
+            ? Locale(identifier: "zh_Hant_TW") : Locale(identifier: AppLanguage.code)
         formatter.dateFormat = "HH:mm"
         let time: String = formatter.string(from: date)
-        if calendar.isDateInToday(date) { return "今天 \(time)" }
-        if calendar.isDateInYesterday(date) { return "昨天 \(time)" }
+        if calendar.isDateInToday(date) { return L("今天 \(time)") }
+        if calendar.isDateInYesterday(date) { return L("昨天 \(time)") }
         formatter.dateFormat = "M/d"
         return "\(formatter.string(from: date)) \(time)"
     }
@@ -417,15 +417,15 @@ enum UnsavedText {
     static func trashSummary(_ trash: [TrashedItem]) -> String {
         let videos: Int = trash.filter { $0.video != nil }.count
         let pieces: Int = trash.compactMap { $0.session?.count }.reduce(0, +)
-        var parts: [String] = []
-        if videos > 0 || pieces == 0 { parts.append("\(videos) 支") }
-        if pieces > 0 { parts.append("\(pieces) 段") }
-        return "最近丟掉 " + parts.joined(separator: "、") + "・留 \(TakeStore.keepDays) 天"
+        let days: Int = TakeStore.keepDays
+        if pieces == 0 { return L("最近丟掉 \(videos) 支・留 \(days) 天") }
+        if videos == 0 { return L("最近丟掉 \(pieces) 段・留 \(days) 天") }
+        return L("最近丟掉 \(videos) 支、\(pieces) 段・留 \(days) 天")
     }
 
     /// 「今天 09:05 丟掉・還留 29 天」。
     static func trashDetail(_ item: TrashedItem) -> String {
         let left: Int = max(0, TakeStore.keepDays - (Calendar.current.dateComponents([.day], from: item.date, to: Date()).day ?? 0))
-        return "\(dayTime(item.date)) 丟掉・還留 \(left) 天"
+        return L("\(dayTime(item.date)) 丟掉・還留 \(left) 天")
     }
 }

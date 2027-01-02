@@ -121,15 +121,15 @@ private struct ToggleKit {
 
     private static func voiceCaption(_ state: VoiceState) -> String {
         switch state {
-        case .off, .on: return "跟讀"
-        case .lost: return "點我重跟"
-        case .noPermission: return "沒權限"
+        case .off, .on: return L("跟讀")
+        case .lost: return L("點我重跟")
+        case .noPermission: return L("沒權限")
         }
     }
 
     func look(_ action: @escaping () -> Void) -> some View {
-        QuickButton(systemImage: "wand.and.stars", isOn: settings.lookEnabled, caption: "優化",
-                    label: "一鍵優化", value: settings.lookEnabled ? "開" : "關",
+        QuickButton(systemImage: "wand.and.stars", isOn: settings.lookEnabled, caption: L("優化"),
+                    label: L("一鍵優化"), value: settings.lookEnabled ? L("開") : L("關"),
                     angle: angle, side: side, dim: isBusy ? 0.25 : 1,
                     showsCaption: captions, offFill: offFill, action: action)
             .disabled(isBusy)
@@ -137,8 +137,8 @@ private struct ToggleKit {
 
     var guide: some View {
         let settings = self.settings
-        return QuickButton(systemImage: guideImage, isOn: settings.guideStyle != .off, caption: "構圖",
-                           label: "構圖線", value: settings.guideStyle.label,
+        return QuickButton(systemImage: guideImage, isOn: settings.guideStyle != .off, caption: L("構圖"),
+                           label: L("構圖線"), value: settings.guideStyle.label,
                            angle: angle, side: side, dim: isBusy ? 0.25 : 1,
                            showsCaption: captions, offFill: offFill) {
             settings.guideStyle = settings.guideStyle.next
@@ -150,10 +150,10 @@ private struct ToggleKit {
         let current: StabilizationLevel = camera.effectiveStabilization(settings.stabilization)
         let settings = self.settings
         let list: [StabilizationLevel] = camera.availableStabilizations
-        return QuickButton(systemImage: "figure.walk.motion", isOn: current != .off, caption: "防抖",
-                           label: "防抖", value: current.label,
+        return QuickButton(systemImage: "figure.walk.motion", isOn: current != .off, caption: L("防抖"),
+                           label: L("防抖"), value: current.label,
                            angle: angle, side: side,
-                           badge: current == .strong ? "強" : nil, dim: isBusy ? 0.25 : 1,
+                           badge: current == .strong ? L("強") : nil, dim: isBusy ? 0.25 : 1,
                            showsCaption: captions, offFill: offFill) {
             guard !list.isEmpty else { return }
             let index = list.firstIndex(of: current) ?? 0

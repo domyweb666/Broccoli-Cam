@@ -7,7 +7,7 @@
 //
 // 第一次加的時候，把最下面的 [:] 換成這個格式：
 //
-//     static let notes: KeyValuePairs<String, [String]> = [
+//     private static let chinese: KeyValuePairs<String, [String]> = [
 //         "1.2": [
 //             "第一條短句。",
 //             "第二條短句。"
@@ -18,9 +18,16 @@
 //     ]
 //
 // 1.0 是第一版，沒有舊版可以更新上來，不用寫。
+//
+// 一種語言一份，照畫面語言挑。要加語言：照 chinese 的樣子再寫一份，放進 byLanguage。
 
 enum WhatsNew {
-    static let notes: KeyValuePairs<String, [String]> = [
+    static let notes: KeyValuePairs<String, [String]> = byLanguage[AppLanguage.code] ?? chinese
+
+    private static let byLanguage: [String: KeyValuePairs<String, [String]>] = [AppLanguage.source: chinese]
+
+    // i18n-off: 整份內容，別的語言另外寫一份
+    private static let chinese: KeyValuePairs<String, [String]> = [
         "1.2": [
             "拍的時候，畫面鋪滿整個螢幕，字和按鍵變少了。",
             "頭像框要自己打開：按錄影鍵右邊的「拍攝模式」。",
@@ -37,4 +44,5 @@ enum WhatsNew {
             "稿子和範本可以在設定匯出成一個檔案，換手機再匯入。"
         ]
     ]
+    // i18n-on
 }

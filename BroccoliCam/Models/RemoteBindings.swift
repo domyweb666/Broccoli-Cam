@@ -13,12 +13,12 @@ enum RemoteAction: String, CaseIterable, Codable, Identifiable {
 
     var label: String {
         switch self {
-        case .next: return "往下"
-        case .previous: return "往上"
-        case .playPause: return "暫停／繼續"
-        case .toggleVoice: return "開關語音跟隨"
-        case .toggleJumpMode: return "切換逐段／逐行"
-        case .record: return "開始／停止錄影"
+        case .next: return L("往下")
+        case .previous: return L("往上")
+        case .playPause: return L("暫停／繼續")
+        case .toggleVoice: return L("開關語音跟隨")
+        case .toggleJumpMode: return L("切換逐段／逐行")
+        case .record: return L("開始／停止錄影")
         }
     }
 }
@@ -57,11 +57,11 @@ struct RemoteKey: Codable, Hashable {
         case 0x3A...0x45:
             return "F\(code - 0x3A + 1)"
         case 0x59...0x61:
-            return "小鍵盤 \(code - 0x59 + 1)"
+            return L("小鍵盤 \(code - 0x59 + 1)")
         case 0x62:
-            return "小鍵盤 0"
+            return L("小鍵盤 0")
         default:
-            return Self.names[code] ?? "按鍵 \(code)"
+            return Self.names[code] ?? L("按鍵 \(code)")
         }
     }
 
@@ -73,9 +73,9 @@ struct RemoteKey: Codable, Hashable {
     private static let names: [Int: String] = [
         0x28: "Enter",
         0x29: "Esc",
-        0x2A: "退格鍵",
+        0x2A: L("退格鍵"),
         0x2B: "Tab",
-        0x2C: "空白鍵",
+        0x2C: L("空白鍵"),
         0x2D: "-",
         0x2E: "=",
         0x2F: "[",
@@ -84,8 +84,8 @@ struct RemoteKey: Codable, Hashable {
         0x33: ";",
         0x34: "'",
         0x35: "`",
-        0x36: "逗號",
-        0x37: "句號",
+        0x36: L("逗號"),
+        0x37: L("句號"),
         0x38: "/",
         0x49: "Insert",
         0x4A: "Home",
@@ -97,8 +97,8 @@ struct RemoteKey: Codable, Hashable {
         0x50: "←",
         0x51: "↓",
         0x52: "↑",
-        0x58: "小鍵盤 Enter",
-        0x63: "小鍵盤句號"
+        0x58: L("小鍵盤 Enter"),
+        0x63: L("小鍵盤句號")
     ]
 }
 

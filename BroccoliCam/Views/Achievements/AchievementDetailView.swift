@@ -94,7 +94,7 @@ struct AchievementDetailView: View {
         let shown: String
         let spoken: String
         if let date {
-            shown = AchievementText.day(date) + " " + AchievementText.got
+            shown = L("\(AchievementText.day(date)) 拿到")
             spoken = shown
         } else if let progress {
             shown = AchievementText.progress(progress, of: achievement)

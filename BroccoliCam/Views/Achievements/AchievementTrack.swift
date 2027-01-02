@@ -9,12 +9,13 @@ struct AchievementTrack: Identifiable {
 
     /// 三條線。存進照片算的是次數（同一支存兩次算兩次），所以標題寫動作、單位寫「次」。
     static let all: [AchievementTrack] = [
-        AchievementTrack(id: "recording", title: "錄影", unit: "段", achievements: counting(.recording)),
-        AchievementTrack(id: "days", title: "有錄影的日子", unit: "天", achievements: Achievement.all.filter { achievement in
+        AchievementTrack(id: "recording", title: L("錄影"), unit: L("段"), achievements: counting(.recording)),
+        AchievementTrack(id: "days", title: L("有錄影的日子"), unit: L("天"),
+                         achievements: Achievement.all.filter { achievement in
             if case .days = achievement.rule { return true }
             return false
         }),
-        AchievementTrack(id: "export", title: "存進照片", unit: "次", achievements: counting(.export))
+        AchievementTrack(id: "export", title: L("存進照片"), unit: L("次"), achievements: counting(.export))
     ]
 
     /// 不在線上的，做過一次就拿到。
@@ -185,7 +186,7 @@ struct AchievementTrackCard: View {
                     AchievementNewTag()
                         .padding(.top, 2)
                 } else {
-                    Text(date.map { AchievementText.gotOn($0) } ?? "\(achievement.goal) \(achievement.unit)")
+                    Text(date.map { AchievementText.gotOn($0) } ?? L("\(achievement.goal) \(achievement.unit)"))
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(AchievementPalette.creamSecondary)
                 }

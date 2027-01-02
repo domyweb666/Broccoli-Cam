@@ -103,7 +103,7 @@ final class MaterialsLibrary: ObservableObject {
         case .file(let item):
             let removed: Bool = await MaterialsFolder.delete(item)
             if !removed {
-                problem = "這支成品沒有刪掉，等一下再試。"
+                problem = L("這支成品沒有刪掉，等一下再試。")
             }
         }
         if favorites.remove(tile.favoriteKey) != nil {

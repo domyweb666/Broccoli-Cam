@@ -99,12 +99,42 @@ struct SavedRecording: Codable, Equatable {
     var takes: [String]?
 }
 
+/// 這支影片有什麼要告訴使用者的。存進清單的一律是中文原句（一行一句），給人看的時候才換成畫面的語言。
+enum SavedNotice {
+    // i18n-off: 存進錄影清單的原句，讀回來也靠這幾句認
+    static let cutEnd = "結尾有一小段沒存到"
+    static let noMic = "沒有麥克風"
+    private static let micParts = ["錄到一半麥克風從「", "」換成「", "」，後面那段的音質會不一樣。"]
+    // i18n-on
+
+    static func micChanged(from old: String, to new: String) -> String {
+        micParts[0] + old + micParts[1] + new + micParts[2]
+    }
+
+    /// 存的原句換成給人看的。認不得的照原樣。
+    static func shown(_ saved: String) -> String {
+        saved.components(separatedBy: "\n").map(line).joined(separator: "\n")
+    }
+
+    private static func line(_ saved: String) -> String {
+        if saved == cutEnd { return L("結尾有一小段沒存到") }
+        guard saved.hasPrefix(micParts[0]), saved.hasSuffix(micParts[2]) else { return saved }
+        let names = saved.dropFirst(micParts[0].count).dropLast(micParts[2].count)
+        guard let middle = names.range(of: micParts[1]) else { return saved }
+        let old = String(names[..<middle.lowerBound])
+        let last = String(names[middle.upperBound...])
+        let new = last == noMic ? L("沒有麥克風") : last
+        return L("錄到一半麥克風從「\(old)」換成「\(new)」，後面那段的音質會不一樣。")
+    }
+}
+
 /// 完成、還沒存到照片的影片（一鏡到底，或接好的）。
 struct SavedVideo: Codable, Equatable {
     var file: String
     var isStitched: Bool
     var script: String
     var isLandscape: Bool
+    /// 中文原句，要顯示的話過一次 SavedNotice.shown。
     var notice: String?
     /// 由哪幾段接成。存到照片之後只刪這幾段。
     var takes: [String]?
@@ -345,7 +375,7 @@ final class TakeStore: @unchecked Sendable {
                 try writeOnce(light)
                 return light
             } catch {
-                onLog?("錄影清單沒存成功：\(error.localizedDescription)")
+                onLog?("錄影清單沒存成功：\(error.localizedDescription)")  // i18n: 紀錄
                 return nil
             }
         }
@@ -416,7 +446,7 @@ final class TakeStore: @unchecked Sendable {
         if let trash = manifest.trash {
             let limit: Date = Date().addingTimeInterval(-Double(Self.keepDays) * 24 * 60 * 60)
             let kept: [TrashedItem] = trash.filter { $0.date > limit }
-            if kept.count != trash.count { notes.append("最近丟掉有 \(trash.count - kept.count) 筆超過 \(Self.keepDays) 天，刪掉") }
+            if kept.count != trash.count { notes.append("最近丟掉有 \(trash.count - kept.count) 筆超過 \(Self.keepDays) 天，刪掉") }  // i18n: 紀錄
             manifest.trash = kept.isEmpty ? nil : kept
         }
         // 各段對不上了，就當成單支：存完不准動到現在這幾段。
@@ -454,7 +484,7 @@ final class TakeStore: @unchecked Sendable {
         let kept = manifest
         let mentioned = kept.files
         let leftovers: [String] = snapshot.files.keys.filter { !mentioned.contains($0) }
-        if !leftovers.isEmpty { notes.append("清掉沒用到的錄影檔 \(leftovers.count) 個") }
+        if !leftovers.isEmpty { notes.append("清掉沒用到的錄影檔 \(leftovers.count) 個") }  // i18n: 紀錄
         // 這裡不等：後面的 save 排在同一條佇列，順序不會亂。
         save(kept, deleting: leftovers)
         return Loaded(manifest: kept, notes: notes)
@@ -469,7 +499,7 @@ final class TakeStore: @unchecked Sendable {
             try makeFolder()
             names = try manager.contentsOfDirectory(atPath: folder.path)
         } catch {
-            return block(&snapshot, "錄影資料夾讀不到：\(error.localizedDescription)")
+            return block(&snapshot, "錄影資料夾讀不到：\(error.localizedDescription)")  // i18n: 紀錄
         }
         for name in names where name != Self.manifestName && name != Self.reserveName && !name.hasPrefix(Self.badPrefix) {
             let attributes = try? manager.attributesOfItem(atPath: url(name).path)
@@ -483,7 +513,7 @@ final class TakeStore: @unchecked Sendable {
             data = try Data(contentsOf: source)
         } catch {
             // 讀不到不代表壞了（例如還沒解鎖）。
-            return block(&snapshot, "錄影清單讀不到，這次不動任何檔案：\(error.localizedDescription)")
+            return block(&snapshot, "錄影清單讀不到，這次不動任何檔案：\(error.localizedDescription)")  // i18n: 紀錄
         }
         do {
             snapshot.manifest = try JSONDecoder().decode(TakeManifest.self, from: data)
@@ -494,9 +524,9 @@ final class TakeStore: @unchecked Sendable {
             let name = "\(Self.badPrefix)\(Int(Date().timeIntervalSince1970)).json"
             do {
                 try manager.moveItem(at: source, to: url(name))
-                snapshot.notes.append("錄影清單打不開，已改名留底")
+                snapshot.notes.append("錄影清單打不開，已改名留底")  // i18n: 紀錄
             } catch {
-                return block(&snapshot, "錄影清單打不開，也搬不動：\(error.localizedDescription)")
+                return block(&snapshot, "錄影清單打不開，也搬不動：\(error.localizedDescription)")  // i18n: 紀錄
             }
         }
         return snapshot
@@ -512,7 +542,7 @@ final class TakeStore: @unchecked Sendable {
     /// 檔案不見的段落拿掉，其他的照留。
     private func dropMissing(_ manifest: inout TakeManifest, existing: Set<String>, notes: inout [String]) {
         let missing = manifest.files.subtracting(existing)
-        if !missing.isEmpty { notes.append("有 \(missing.count) 個錄影檔不見了") }
+        if !missing.isEmpty { notes.append("有 \(missing.count) 個錄影檔不見了") }  // i18n: 紀錄
         manifest.session = manifest.session.map { Self.trimmed($0, existing: existing) }
         manifest.shelf = manifest.shelf.map { Self.trimmed($0, existing: existing) }
         manifest.videos.removeAll { !existing.contains($0.file) }
@@ -544,19 +574,19 @@ final class TakeStore: @unchecked Sendable {
                                into manifest: inout TakeManifest, notes: inout [String]) {
         switch verdict {
         case .broken:
-            notes.append("錄到一半的檔不能用，略過 \(entry.file)")
+            notes.append("錄到一半的檔不能用，略過 \(entry.file)")  // i18n: 紀錄
         case .unsure:
             var again = entry
             again.failed = true
             again.attempts += 1
             if again.attempts >= maxAttempts {
-                notes.append("錄到一半的檔一直打不開，略過 \(entry.file)")
+                notes.append("錄到一半的檔一直打不開，略過 \(entry.file)")  // i18n: 紀錄
             } else {
-                notes.append("錄到一半的檔這次打不開，先留著 \(entry.file)")
+                notes.append("錄到一半的檔這次打不開，先留著 \(entry.file)")  // i18n: 紀錄
                 manifest.recordings.append(again)
             }
         case .usable(let isLandscape):
-            notes.append("救回錄到一半的檔 \(entry.file)")
+            notes.append("救回錄到一半的檔 \(entry.file)")  // i18n: 紀錄
             if let index = entry.index, !entry.failed, var session = manifest.session,
                session.segments.indices.contains(index), session.pending == nil {
                 session.pending = SavedTake(file: entry.file, firstSound: nil, lastSound: nil)
@@ -571,7 +601,7 @@ final class TakeStore: @unchecked Sendable {
             let merged = entry.file.hasPrefix(mergedPrefix)
             manifest.videos.append(SavedVideo(file: entry.file, isStitched: stitched,
                                               script: entry.script, isLandscape: isLandscape,
-                                              notice: merged ? nil : "結尾有一小段沒存到",
+                                              notice: merged ? nil : SavedNotice.cutEnd,
                                               takes: stitched ? entry.takes : nil))
         }
     }

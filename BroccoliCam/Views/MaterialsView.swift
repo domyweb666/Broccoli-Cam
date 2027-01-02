@@ -232,32 +232,33 @@ struct MaterialsView: View {
     }
 
     private var syncSpokenLabel: String {
-        if CloudSync.isEnabled { return "同步狀態：\(syncState.title)" }
-        return settings.iCloudMaterials ? "成品另存一份：開" : "成品另存一份：關"
+        if CloudSync.isEnabled { return L("同步狀態：\(syncState.title)") }
+        return settings.iCloudMaterials ? L("成品另存一份：開") : L("成品另存一份：關")
     }
 
     private var whereText: String {
         guard settings.iCloudMaterials else {
-            guard CloudSync.isEnabled else { return "現在成品只存進照片。打開後，素材頁也會留一份。" }
-            return "現在成品只存進照片。打開後會另存一份到 iCloud 雲碟，素材頁也看得到，會算進你的 iCloud 空間。"
+            guard CloudSync.isEnabled else { return L("現在成品只存進照片。打開後，素材頁也會留一份。") }
+            return L("現在成品只存進照片。打開後會另存一份到 iCloud 雲碟，素材頁也看得到，會算進你的 iCloud 空間。")
         }
         guard CloudSync.isEnabled else {
-            return "在完成頁匯出的成品，另存一份在「檔案」App 的「我的 iPhone › 河馬相機 › 成品」。"
+            return L("在完成頁匯出的成品，另存一份在「檔案」App 的「我的 iPhone › 河馬相機 › 成品」。")
         }
-        guard let place = library.place else { return "正在確認存在哪裡。" }
+        guard let place = library.place else { return L("正在確認存在哪裡。") }
         if place.isCloud {
-            let cloudText = "在完成頁匯出的成品，另存一份在 iCloud 雲碟的「河馬相機」資料夾，換手機、在電腦上都找得到。"
             // 以前存在手機裡的沒有搬上去，要講，不然「已同步」會讓人以為全部都在 iCloud。
-            guard library.files.contains(where: { !$0.isCloud }) else { return cloudText }
-            return cloudText + "之前存在「檔案」App「我的 iPhone › 河馬相機 › 成品」的還在原處，沒有搬上去。"
+            guard library.files.contains(where: { !$0.isCloud }) else {
+                return L("在完成頁匯出的成品，另存一份在 iCloud 雲碟的「河馬相機」資料夾，換手機、在電腦上都找得到。")
+            }
+            return L("在完成頁匯出的成品，另存一份在 iCloud 雲碟的「河馬相機」資料夾，換手機、在電腦上都找得到。之前存在「檔案」App「我的 iPhone › 河馬相機 › 成品」的還在原處，沒有搬上去。")
         }
-        return "這支手機現在用不到 iCloud，先存在「檔案」App 的「我的 iPhone › 河馬相機 › 成品」。"
+        return L("這支手機現在用不到 iCloud，先存在「檔案」App 的「我的 iPhone › 河馬相機 › 成品」。")
     }
 
     /// 只寫支數：容量在正下方儲存空間那一列已經有。
     private var summaryText: String {
-        guard let tiles = library.tiles else { return "讀取中" }
-        return "\(tiles.count) 支影片"
+        guard let tiles = library.tiles else { return L("讀取中") }
+        return L("\(tiles.count) 支影片")
     }
 
     // MARK: - 儲存空間、篩選
@@ -430,10 +431,10 @@ struct MaterialsView: View {
             let found: [MaterialsSection] = sections
             if tiles.isEmpty {
                 emptyNote(settings.iCloudMaterials
-                          ? "還沒有影片。錄完一支、在完成頁匯出後會出現在這裡。"
-                          : "還沒有影片。開始剪輯或上字幕的會放在這裡，匯出的在照片裡。錄完還沒存的，在設定的「沒存的和最近丟掉的影片」。\n匯出的也想留一份在這裡，點右上角打開「成品另存一份」。")
+                          ? L("還沒有影片。錄完一支、在完成頁匯出後會出現在這裡。")
+                          : L("還沒有影片。開始剪輯或上字幕的會放在這裡，匯出的在照片裡。錄完還沒存的，在設定的「沒存的和最近丟掉的影片」。\n匯出的也想留一份在這裡，點右上角打開「成品另存一份」。"))
             } else if found.isEmpty {
-                emptyNote(favoritesOnly ? "這裡還沒有收藏的影片。長按影片可以收藏。" : "這裡沒有影片。")
+                emptyNote(favoritesOnly ? L("這裡還沒有收藏的影片。長按影片可以收藏。") : L("這裡沒有影片。"))
             } else {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(found) { section in
@@ -487,7 +488,7 @@ struct MaterialsView: View {
             spec: library.meta[tile.id]?.spec,
             isFavorite: library.isFavorite(tile),
             canShare: share != nil,
-            shareTitle: (share?.original ?? false) ? "分享原片" : "分享",
+            shareTitle: (share?.original ?? false) ? L("分享原片") : L("分享"),
             loadThumbnail: { await library.thumbnail(for: tile) },
             onOpen: { open(tile) },
             onShare: { self.share(tile) },
@@ -532,7 +533,7 @@ struct MaterialsView: View {
         switch tile.kind {
         case .file(let item):
             if item.isRemote {
-                library.problem = "這支還在從 iCloud 下載，等一下再點。"
+                library.problem = L("這支還在從 iCloud 下載，等一下再點。")
             } else {
                 playing = item
             }
@@ -543,7 +544,7 @@ struct MaterialsView: View {
                 return
             }
             guard let project = entry.project, let video = FinishModel.video(for: project) else {
-                library.problem = "這個專案這次讀不到，等一下再試。"
+                library.problem = L("這個專案這次讀不到，等一下再試。")
                 Task { await library.reload() }
                 return
             }
@@ -553,17 +554,17 @@ struct MaterialsView: View {
     }
 
     private var deleteTitle: String {
-        (pendingDelete?.isEditing ?? false) ? "刪掉這個字幕專案？" : "刪掉這支成品？"
+        (pendingDelete?.isEditing ?? false) ? L("刪掉這個字幕專案？") : L("刪掉這支成品？")
     }
 
     private func deleteMessage(_ tile: MaterialsTile) -> String {
         if tile.isEditing {
-            return "這裡的原片和燒好的影片會一起刪掉，不能復原。存在照片裡的不受影響。"
+            return L("這裡的原片和燒好的影片會一起刪掉，不能復原。存在照片裡的不受影響。")
         }
         if tile.file?.isCloud == true {
-            return "iCloud 雲碟裡的這一份會刪掉，不能復原。存在照片裡的不受影響。"
+            return L("iCloud 雲碟裡的這一份會刪掉，不能復原。存在照片裡的不受影響。")
         }
-        return "素材頁的這一份會刪掉，不能復原。存在照片裡的不受影響。"
+        return L("素材頁的這一份會刪掉，不能復原。存在照片裡的不受影響。")
     }
 
     private var deleteShown: Binding<Bool> {
@@ -709,12 +710,12 @@ private struct MaterialsTileView: View {
     }
 
     private var spokenLabel: String {
-        var parts: [String] = [tile.isEditing ? "編輯中的字幕專案" : "成品"]
+        var parts: [String] = [tile.isEditing ? L("編輯中的字幕專案") : L("成品")]
         if let duration = tile.duration {
-            parts.append("長度 " + MaterialsShelf.durationText(duration))
+            parts.append(L("長度 \(MaterialsShelf.durationText(duration))"))
         }
-        if isRemote { parts.append("還在從 iCloud 下載") }
-        if isFavorite { parts.append("已收藏") }
+        if isRemote { parts.append(L("還在從 iCloud 下載")) }
+        if isFavorite { parts.append(L("已收藏")) }
         return parts.joined(separator: "，")
     }
 }

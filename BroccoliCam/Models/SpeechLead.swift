@@ -34,9 +34,6 @@ struct SpeechLead {
     /// 兩次更新隔太久（計時器卡住）只算這麼多秒。
     static let maxStep: Double = 0.3
 
-    /// 句號、問號、驚嘆號、分號、刪節號；換行另外算。逗號不算，可以走過去。
-    private static let enders: Set<Character> = ["。", "．", ".", "？", "?", "！", "!", "；", ";", "…"]
-
     private let stops: [Stop]
     /// 辨識確認的位置。
     private(set) var confirmed: Int
@@ -171,7 +168,8 @@ struct SpeechLead {
     }
 
     /// 每個音之後的第一個句子邊界。
-    static func sentenceStops(in text: String, keys: [SpokenKeys.Key]) -> [Stop] {
+    static func sentenceStops(in text: String, keys: [SpokenKeys.Key], language: SpokenLanguage = .current) -> [Stop] {
+        let enders: Set<Character> = language.speechStops
         var ends: [Int] = []
         var offset = 0
         for character in text {

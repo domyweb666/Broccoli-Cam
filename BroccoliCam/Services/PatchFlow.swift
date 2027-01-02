@@ -79,8 +79,8 @@ enum PatchFlow {
 
         var errorDescription: String? {
             switch self {
-            case .unreadable: return "補錄的影片讀不到"
-            case .noLine: return "找不到要補的那句"
+            case .unreadable: return L("補錄的影片讀不到")
+            case .noLine: return L("找不到要補的那句")
             }
         }
     }
