@@ -177,6 +177,10 @@ enum MaterialsShelf {
         let gap: Int = calendar.dateComponents([.day], from: day, to: today).day ?? 0
         if gap == 0 { return L("今天") }
         if gap == 1 { return L("昨天") }
+        guard AppLanguage.isChinese else {
+            let sameYear: Bool = calendar.isDate(date, equalTo: now, toGranularity: .year)
+            return ForeignDay.text(date, year: !sameYear, calendar: calendar)
+        }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         let thisYear: Int? = calendar.dateComponents([.year], from: now).year
         let month: Int = parts.month ?? 0

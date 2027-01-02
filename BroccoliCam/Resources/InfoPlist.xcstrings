@@ -9,6 +9,12 @@
             "state" : "translated",
             "value" : "河馬相機"
           }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "河馬相機"
+          }
         }
       }
     },
@@ -19,6 +25,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要使用相機來錄製你的口播影片。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera is used to record your videos."
           }
         }
       }
@@ -31,6 +43,12 @@
             "state" : "translated",
             "value" : "需要使用麥克風來錄製你的聲音。"
           }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The mic is used to record your voice."
+          }
         }
       }
     },
@@ -42,6 +60,12 @@
             "state" : "translated",
             "value" : "需要語音辨識，提詞才能跟著你唸到的地方走、錄完幫你檢查有沒有漏講或講錯，也才能用你的稿子幫影片對出字幕。"
           }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition lets the script follow your voice, checks for lines you missed or misread, and times the captions to your video."
+          }
         }
       }
     },
@@ -52,6 +76,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要權限才能把錄好的影片存到照片圖庫。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This lets the app save your finished videos to Photos."
           }
         }
       }

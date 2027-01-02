@@ -64,7 +64,7 @@ enum AchievementMotion {
 /// 成就畫面上的字。
 enum AchievementText {
     static let title = L("成就")
-    static let secretName = "？？？"
+    static let secretName = L("？？？")
     static let secretCondition = L("先不說。碰到了就知道。")
     static let newTag = L("新")
     static let notYet = L("還沒拿到")
@@ -87,8 +87,12 @@ enum AchievementText {
     static let onceTitle = L("做過一次就拿到")
 
     /// 「還差 2 天」
-    static func left(_ count: Int, _ unit: String) -> String {
-        L("還差 \(count) \(unit)")
+    static func left(_ count: Int, _ unit: AchievementUnit) -> String {
+        switch unit {
+        case .recording: return L("還差 \(count) 段")
+        case .day: return L("還差 \(count) 天")
+        case .save: return L("還差 \(count) 次")
+        }
     }
 
     /// 「就拿到「熟面孔」：有錄影的日子，加起來 7 天」
@@ -99,7 +103,16 @@ enum AchievementText {
     /// 「5／7 天，還差 2 天」
     static func progress(_ value: Int, of achievement: Achievement) -> String {
         let rest: Int = AchievementRules.remaining(value: value, goal: achievement.goal)
-        return L("\(count(value, of: achievement.goal)) \(achievement.unit)，\(left(rest, achievement.unit))")
+        return L("\(ratio(min(value, achievement.goal), achievement))，\(left(rest, achievement.unit))")
+    }
+
+    /// 「5／7 天」
+    private static func ratio(_ value: Int, _ achievement: Achievement) -> String {
+        switch achievement.unit {
+        case .recording: return L("\(value)／\(achievement.goal) 段")
+        case .day: return L("\(value)／\(achievement.goal) 天")
+        case .save: return L("\(value)／\(achievement.goal) 次")
+        }
     }
 
     /// 全部拿到之後，最上面改寫累計數字。
@@ -154,7 +167,16 @@ enum AchievementText {
     /// 「已經 5 天，還差 2 天」：斜線唸出來聽不懂，換個說法。
     static func spokenProgress(_ value: Int, of achievement: Achievement) -> String {
         let rest: Int = AchievementRules.remaining(value: value, goal: achievement.goal)
-        return L("已經 \(value) \(achievement.unit)，\(left(rest, achievement.unit))")
+        return L("\(already(value, achievement.unit))，\(left(rest, achievement.unit))")
+    }
+
+    /// 「已經 5 天」
+    private static func already(_ value: Int, _ unit: AchievementUnit) -> String {
+        switch unit {
+        case .recording: return L("已經 \(value) 段")
+        case .day: return L("已經 \(value) 天")
+        case .save: return L("已經 \(value) 次")
+        }
     }
 
     /// 存檔裡的「2026-12-05」寫成「12/5」。
@@ -164,17 +186,23 @@ enum AchievementText {
         return "\(parts[1])/\(parts[2])"
     }
 
-    /// 日期格子唸成「12 月 5 日」。
+    /// 日期格子唸成「12 月 5 日」，其他語言照語言排。
     static func spokenDays(_ keys: [String]) -> String {
         let names: [String] = keys.map { key in
             let parts: [Int] = key.split(separator: "-").compactMap { Int($0) }
-            return parts.count == 3 ? L("\(parts[1]) 月 \(parts[2]) 日") : key
+            guard parts.count == 3 else { return key }
+            if AppLanguage.isChinese { return L("\(parts[1]) 月 \(parts[2]) 日") }
+            let calendar = Calendar(identifier: .gregorian)
+            let wanted = DateComponents(year: parts[0], month: parts[1], day: parts[2])
+            guard let date = calendar.date(from: wanted) else { return key }
+            return ForeignDay.text(date, year: false, wide: true, calendar: calendar)
         }
         return names.joined(separator: L("、"))
     }
 
-    /// 「2026/12/13」
+    /// 「2026/12/13」，其他語言照語言排。
     static func day(_ date: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> String {
+        guard AppLanguage.isChinese else { return ForeignDay.text(date, year: true, calendar: calendar) }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d/%02d/%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
@@ -197,7 +225,7 @@ enum AchievementText {
 
     /// 「6／20」：沒拿到的累積型給原始數字。
     static func count(_ value: Int, of goal: Int) -> String {
-        "\(min(value, goal))／\(goal)"
+        L("\(min(value, goal))／\(goal)")
     }
 }
 

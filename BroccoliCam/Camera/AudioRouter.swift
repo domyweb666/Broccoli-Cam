@@ -331,7 +331,7 @@ final class AudioRouter {
     private var builtInSourceText: String? {
         guard let current = session.currentRoute.inputs.first, current.portType == .builtInMic else { return nil }
         guard let source = current.selectedDataSource else { return L("系統挑的麥克風") }
-        return "\(Self.orientationLabel(source.orientation))・\(Self.patternLabel(source.selectedPolarPattern))"
+        return L("\(Self.orientationLabel(source.orientation))・\(Self.patternLabel(source.selectedPolarPattern))")
     }
 
     /// USB、有線麥能給兩聲道就要兩聲道：立體聲要錄左右，合成單聲道也要兩邊都收到才混得起來。

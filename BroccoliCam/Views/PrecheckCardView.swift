@@ -60,6 +60,8 @@ struct PrecheckCardView: View {
                 Button(action: onGo) {
                     Text("照樣錄")
                         .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 46)
                         .background(Color.white.opacity(0.14),
@@ -70,6 +72,8 @@ struct PrecheckCardView: View {
                 Button(action: onFix) {
                     Text("我改一下")
                         .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(.black)
                         .frame(maxWidth: .infinity, minHeight: 46)
                         .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

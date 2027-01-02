@@ -362,7 +362,7 @@ struct ExportView: View {
         HStack(spacing: 10) {
             Text(label)
                 .foregroundStyle(CutLook.text72)
-                .frame(minWidth: 56, alignment: .leading)
+                .frame(minWidth: AppLanguage.isChinese ? 56 : 100, alignment: .leading)
                 .fixedSize()
             Text(value)
                 .foregroundStyle(.white)

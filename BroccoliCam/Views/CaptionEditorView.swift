@@ -1687,7 +1687,7 @@ private struct CaptionLineRow: View {
         }
         if isCut { return L("剪掉了，不會出現在影片上") }
         guard needsLook, isExpanded else { return nil }
-        return [statusText, line.doubtNote ?? ""].filter { !$0.isEmpty }.joined(separator: "・")
+        return [statusText, line.doubtNote ?? ""].filter { !$0.isEmpty }.joined(separator: L("・"))
     }
 
     private var statusText: String {
@@ -1879,7 +1879,7 @@ private struct CaptionToolKey<Art: View>: View {
                 Text(title)
                     .font(.footnote.weight(.medium))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)
             }
             .foregroundStyle(isOn ? Theme.accent : Color.white)
             .padding(.vertical, 6)

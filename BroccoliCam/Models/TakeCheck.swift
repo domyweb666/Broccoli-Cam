@@ -26,7 +26,7 @@ struct TakeIssue: Identifiable, Equatable {
         case .missing:
             // 一大段沒錄到的時候只看得到第一行，看不出少了多少，把字數寫出來。
             let count: Int = script.filter { $0.isLetter || $0.isNumber }.count
-            if count > Self.longMissing { return L("漏講一大段（\(count) 字），從「\(String(script.prefix(8)))…」開始") }
+            if count > Self.longMissing { return L("漏講一大段（\(count) 字），從「\(Snippet.head(script, 8))…」開始") }
             return L("漏講「\(script)」")
         case .number, .word:
             guard let heard else { return L("稿子 \(script)，沒聽到") }
@@ -206,7 +206,7 @@ struct TakeCheckSummary {
         let unchecked: [TakeCheckEntry] = entries.filter { $0.check.isUnchecked }
         let titles: [String] = unchecked.compactMap { $0.title }
         if !titles.isEmpty {
-            let names: String = titles.joined(separator: "、")
+            let names: String = titles.joined(separator: L("、"))
             parts.append(titles.count <= 2 ? L("\(names)沒檢查到") : L("有 \(titles.count) 段沒檢查到"))
         } else if !unchecked.isEmpty {
             parts.append(all.isEmpty ? L("這段沒檢查到") : L("有一部分沒檢查到"))
@@ -220,11 +220,11 @@ struct TakeCheckSummary {
             }
         }
         firstUnclear = first
-        note = parts.isEmpty ? nil : parts.joined(separator: "，")
+        note = parts.isEmpty ? nil : JoinedText.clauses(parts)
 
         if unscripted > 0 {
             let checked: [String] = entries.compactMap { $0.title }
-            let names: String = checked.joined(separator: "、")
+            let names: String = checked.joined(separator: L("、"))
             if !clean {
                 skipped = L("\(unscripted) 段沒有稿子，沒檢查")
             } else if checked.count <= 2 {

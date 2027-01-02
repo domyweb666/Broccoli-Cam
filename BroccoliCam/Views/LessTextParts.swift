@@ -205,15 +205,27 @@ struct NameBubble: View {
     }
 
     var body: some View {
+        // 外面不給寬度、或一行放得下，就是一行；給的寬度不夠才折成兩行。
+        ViewThatFits(in: .horizontal) {
+            words
+                .lineLimit(1)
+                .fixedSize()
+            words
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var words: some View {
         Text(name)
             .font(.subheadline.weight(.bold))
+            .multilineTextAlignment(.center)
             .foregroundStyle(Color(red: 26 / 255, green: 26 / 255, blue: 28 / 255))
-            .lineLimit(1)
             .padding(.horizontal, 14)
             .padding(.vertical, 4)
             .frame(minHeight: 32)
             .background(.white, in: Capsule())
-            .fixedSize()
     }
 }
 
@@ -232,7 +244,8 @@ private struct NamePlace: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let bubble = subviews.first else { return }
-        let size: CGSize = bubble.sizeThatFits(.unspecified)
+        var fit: ProposedViewSize = Self.fit(bubble, room: screenWidth - Self.gap * 2)
+        var size: CGSize = bubble.sizeThatFits(fit)
         let x: CGFloat
         let y: CGFloat
         if key.minY - Self.gap - size.height >= Self.islandBottom {
@@ -241,10 +254,45 @@ private struct NamePlace: Layout {
             x = bounds.minX + wanted - key.minX
             y = bounds.minY - Self.gap - size.height
         } else {
-            x = key.midX > screenWidth / 2 ? bounds.minX - Self.gap - size.width : bounds.maxX + Self.gap
+            let goesLeft: Bool = key.midX > screenWidth / 2
+            fit = Self.fit(bubble, room: (goesLeft ? key.minX : screenWidth - key.maxX) - Self.gap * 2)
+            size = bubble.sizeThatFits(fit)
+            x = goesLeft ? bounds.minX - Self.gap - size.width : bounds.maxX + Self.gap
             y = bounds.midY - size.height / 2
         }
-        bubble.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
+        bubble.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: fit)
+    }
+
+    /// 一行放得下就不限寬，放不下才給寬度讓它折行。
+    private static func fit(_ bubble: LayoutSubview, room: CGFloat) -> ProposedViewSize {
+        bubble.sizeThatFits(.unspecified).width <= room ? .unspecified : ProposedViewSize(width: max(0, room), height: nil)
+    }
+}
+
+// MARK: - 字寬上限
+
+extension View {
+    /// 照字的寬度放，跟 .fixedSize() 一樣不給旁邊擠；超過 most 才收到 most，裡面的字再自己縮小或折行。
+    func hug(most: CGFloat) -> some View {
+        HugWidth(most: most) { self }
+    }
+}
+
+private struct HugWidth: Layout {
+    let most: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let only = subviews.first else { return .zero }
+        return only.sizeThatFits(room(for: only))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let only = subviews.first else { return }
+        only.place(at: bounds.origin, anchor: .topLeading, proposal: room(for: only))
+    }
+
+    private func room(for only: LayoutSubview) -> ProposedViewSize {
+        only.sizeThatFits(.unspecified).width <= most ? .unspecified : ProposedViewSize(width: most, height: nil)
     }
 }
 

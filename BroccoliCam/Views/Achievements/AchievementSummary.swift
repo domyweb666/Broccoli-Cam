@@ -72,11 +72,12 @@ struct AchievementSummaryRow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AchievementPalette.cream)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.65)
                 Text(AchievementText.gotOn(date))
                     .font(.system(size: 14).monospacedDigit())
                     .foregroundStyle(AchievementPalette.creamSecondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .frame(width: 124)
             .padding(.vertical, 12)

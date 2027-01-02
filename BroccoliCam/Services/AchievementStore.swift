@@ -19,6 +19,26 @@ enum AchievementEvent: String, CaseIterable {
     case longTake
 }
 
+/// 數成就的單位。存進照片算的是次數，同一支存兩次算兩次，所以不寫「支」。
+/// 整句的（「還差 2 天」）在 AchievementText，每種單位各一句，外文才分得出單複數。
+enum AchievementUnit {
+    case recording
+    case day
+    case save
+
+    /// 只有單位，放在數字後面。中文不分單複數，外文 1 個和好幾個寫法不一樣，所以各一把鑰匙。
+    func word(_ count: Int) -> String {
+        switch self {
+        case .recording:
+            return count == 1 ? L("achievement.unit.recording.one", "段") : L("achievement.unit.recording.other", "段")
+        case .day:
+            return count == 1 ? L("achievement.unit.day.one", "天") : L("achievement.unit.day.other", "天")
+        case .save:
+            return count == 1 ? L("achievement.unit.save.one", "次") : L("achievement.unit.save.other", "次")
+        }
+    }
+}
+
 /// 一個成就（一張郵票）。
 struct Achievement: Identifiable, Hashable {
     /// 怎樣算拿到。
@@ -47,12 +67,11 @@ struct Achievement: Identifiable, Hashable {
     /// 累積型：沒拿到時，郵票邊上的小孔照進度亮。
     var isCumulative: Bool { goal > 1 }
 
-    /// 畫面上數字後面的單位。存進照片算的是次數，同一支存兩次算兩次，所以不寫「支」。
-    var unit: String {
+    var unit: AchievementUnit {
         switch rule {
-        case .count(.recording, _): return L("段")
-        case .count: return L("次")
-        case .days: return L("天")
+        case .count(.recording, _): return .recording
+        case .count: return .save
+        case .days: return .day
         }
     }
 

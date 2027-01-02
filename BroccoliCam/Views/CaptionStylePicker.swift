@@ -422,6 +422,8 @@ private struct CaptionColorRow: View {
                 Text(status)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .accessibilityHidden(true)
                 Spacer()
                 followButton
@@ -443,6 +445,8 @@ private struct CaptionColorRow: View {
             Text("照款式")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(selected ? Color.black : Color.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(selected ? Theme.accent : Color.white.opacity(0.12), in: Capsule())

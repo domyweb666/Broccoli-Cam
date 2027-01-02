@@ -72,7 +72,7 @@ struct AchievementsView: View {
             Text(AchievementText.onceTitle)
                 .font(.callout.weight(.medium))
             Spacer(minLength: 8)
-            Text(verbatim: "\(got)／\(items.count)")
+            Text(AchievementText.count(got, of: items.count))
                 .font(.callout.weight(.medium).monospacedDigit())
         }
         .foregroundStyle(AchievementPalette.trackLabel)

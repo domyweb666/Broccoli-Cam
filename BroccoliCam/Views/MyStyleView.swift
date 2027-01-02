@@ -263,7 +263,7 @@ private struct MyStylePreview: View {
         var parts: [String] = [L("字幕是\(style.look.label)，\(style.font.label)")]
         if preset.opener { parts.append(L("有開場大標題")) }
         if preset.nameTag.isShown { parts.append(L("人名條寫\(preset.nameTag.trimmedName)")) }
-        return parts.joined(separator: "。")
+        return JoinedText.sentences(parts)
     }
 }
 

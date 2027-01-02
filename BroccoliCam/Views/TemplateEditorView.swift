@@ -102,6 +102,9 @@ struct TemplateEditorView: View {
             Text(draft.ref == nil ? "新增範本" : "修改範本")
                 .font(.headline)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                // 外文的取消、儲存比較寬，標題讓開。
+                .padding(.horizontal, AppLanguage.isChinese ? 0 : 100)
                 .accessibilityAddTraits(.isHeader)
         }
         .padding(.horizontal, 12)

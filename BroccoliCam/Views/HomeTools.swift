@@ -91,6 +91,13 @@ enum PromptFrame {
         rect.midY > lineY(in: size)
     }
 
+    /// 調整模式的說明照中心擺在框外 40 點。字超過兩行就再往外推，才不會壓到框和右下角的把手；兩行以內不動。
+    static func hintShift(height: CGFloat, centerY: CGFloat, below: Bool) -> CGFloat {
+        let extra: CGFloat = height / 2 - 26
+        guard extra > 0 else { return 0 }
+        return below ? extra : max(-extra, height / 2 - centerY)
+    }
+
     // MARK: - 提詞下面那排鍵
 
     static let toolbarHeight: CGFloat = 54
@@ -607,9 +614,10 @@ struct PromptFrameEditor: View {
             .stroke(Color.white.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
             Text("字放在這條線以上，眼神比較不會往下飄")
                 .font(.caption.weight(.medium))
+                .multilineTextAlignment(.trailing)
                 .foregroundStyle(.white.opacity(0.85))
                 .shadow(color: .black.opacity(0.6), radius: 2)
-                .padding(.trailing, 12)
+                .padding(.horizontal, 12)
                 .padding(.top, y + 6)
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -677,6 +685,9 @@ struct PromptFrameEditor: View {
             .multilineTextAlignment(.center)
             .shadow(color: .black.opacity(0.6), radius: 2)
             .frame(width: size.width - 32)
+            .visualEffect { content, proxy in
+                content.offset(y: PromptFrame.hintShift(height: proxy.size.height, centerY: y, below: below))
+            }
             .position(x: size.width / 2, y: y)
             .allowsHitTesting(false)
     }

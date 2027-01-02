@@ -118,7 +118,7 @@ struct WrapUp: Equatable {
         case .ready(let result):
             let done: [SoundResultLine] = SoundWords.lines(result, settings: settings).filter(\.isDone)
             guard !done.isEmpty else { return nil }
-            return done.map { $0.label + $0.text }.joined(separator: "\n")
+            return done.map { L("\($0.label)\($0.text)") }.joined(separator: "\n")
         }
     }
 }

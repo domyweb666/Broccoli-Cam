@@ -209,7 +209,7 @@ struct TemplateListView: View {
 
     private var deleteTitle: String {
         guard let entry = pendingDelete else { return L("刪除這個範本？") }
-        return L("刪除「\(String(entry.name.prefix(20)))」？")
+        return L("刪除「\(Snippet.head(entry.name, 20))」？")
     }
 
     private var deleteShown: Binding<Bool> {

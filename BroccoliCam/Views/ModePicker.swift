@@ -193,6 +193,8 @@ struct ModePicker: View {
                     .accessibilityHidden(true)
                 Text(title)
                     .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .foregroundStyle(isOpen ? CutLook.ink : Color.white)
             .frame(maxWidth: .infinity, minHeight: 52)

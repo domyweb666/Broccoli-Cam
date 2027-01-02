@@ -140,15 +140,10 @@ struct UnsavedSheet: View {
                         dismiss()
                     }
                     .disabled(!canOpen || saving.contains(file))
-                    HStack(spacing: 8) {
-                        SmallButton(title: saving.contains(file) ? L("儲存中…") : L("儲存到照片"), tint: .white) {
-                            save(file)
-                        }
-                        .disabled(saving.contains(file))
-                        SmallButton(title: L("丟掉"), tint: UnsavedText.danger) {
-                            if let id = viewModel.discardUnsaved(file) { dropped[file] = id }
-                        }
-                        .disabled(saving.contains(file))
+                    // 一排放不下就上下排。
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { saveKeys(file) }
+                        VStack(alignment: .leading, spacing: 0) { saveKeys(file) }
                     }
                     if let message = failures[file] {
                         Text(message)
@@ -162,6 +157,18 @@ struct UnsavedSheet: View {
         }
         .padding(12)
         .background(UnsavedText.cell, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func saveKeys(_ file: String) -> some View {
+        SmallButton(title: saving.contains(file) ? L("儲存中…") : L("儲存到照片"), tint: .white) {
+            save(file)
+        }
+        .disabled(saving.contains(file))
+        SmallButton(title: L("丟掉"), tint: UnsavedText.danger) {
+            if let id = viewModel.discardUnsaved(file) { dropped[file] = id }
+        }
+        .disabled(saving.contains(file))
     }
 
     private func save(_ file: String) {
@@ -215,13 +222,28 @@ struct UnsavedSheet: View {
 
     /// 「接著錄」會改什麼，例：「會切回全稿、打開分段錄影」。什麼都不改就不寫。
     private func changeText(outlined: Bool) -> String? {
-        var parts: [String] = []
         let target: PromptAmount = outlined ? .outline : .full
-        if settings.promptAmount != target { parts.append(L("切回\(target.label)")) }
-        if !settings.segmentedRecording { parts.append(L("打開分段錄影")) }
+        let back: String? = settings.promptAmount != target ? target.label : nil
+        let opens: Bool = !settings.segmentedRecording
         let live: Int = viewModel.liveCount
-        if live > 0 { parts.append(L("現在錄的 \(live) 段先收起來")) }
-        return parts.isEmpty ? nil : L("會\(parts.joined(separator: L("、")))")
+        switch (back, opens, live > 0) {
+        case (nil, false, false):
+            return nil
+        case (nil, true, false):
+            return L("會打開分段錄影")
+        case (nil, false, true):
+            return L("會現在錄的 \(live) 段先收起來")
+        case (nil, true, true):
+            return L("會打開分段錄影、現在錄的 \(live) 段先收起來")
+        case (let back?, false, false):
+            return L("會切回\(back)")
+        case (let back?, true, false):
+            return L("會切回\(back)、打開分段錄影")
+        case (let back?, false, true):
+            return L("會切回\(back)、現在錄的 \(live) 段先收起來")
+        case (let back?, true, true):
+            return L("會切回\(back)、打開分段錄影、現在錄的 \(live) 段先收起來")
+        }
     }
 
     // MARK: - 最近丟掉
@@ -383,9 +405,9 @@ enum UnsavedText {
 
     /// 「昨天 22:14・0:42」。長度還沒量好就只寫時間。
     static func title(of video: SavedVideo, length: Double?) -> String {
-        var text = dayTime(recordedDate(video.file))
-        if let length { text += "・" + ScriptSegments.formatDuration(length) }
-        return text
+        let time: String = dayTime(recordedDate(video.file))
+        guard let length else { return time }
+        return L("\(time)・\(ScriptSegments.formatDuration(length))")
     }
 
     /// 檔名裡記著開錄的時間（毫秒），讀不出來就看檔案的修改時間。

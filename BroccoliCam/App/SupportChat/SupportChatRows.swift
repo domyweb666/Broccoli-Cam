@@ -75,7 +75,7 @@ struct SupportChatMessageRow: View {
             return nil
         }
         let time = SupportChatDates.timeLabel(date, calendar: SupportChatDates.calendar)
-        return message.isMine ? time + "・" + SupportChatText.sent : time
+        return message.isMine ? L("\(time)・\(SupportChatText.sent)") : time
     }
 }
 

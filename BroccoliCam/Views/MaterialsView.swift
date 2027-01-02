@@ -716,7 +716,7 @@ private struct MaterialsTileView: View {
         }
         if isRemote { parts.append(L("還在從 iCloud 下載")) }
         if isFavorite { parts.append(L("已收藏")) }
-        return parts.joined(separator: "，")
+        return JoinedText.clauses(parts)
     }
 }
 

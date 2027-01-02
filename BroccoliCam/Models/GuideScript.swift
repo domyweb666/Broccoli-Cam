@@ -9,12 +9,13 @@ enum GuideScript {
     static let version = 3
 
     /// 一種語言一篇，照畫面語言挑。整篇用當地人的講法重寫，不逐句翻；要加語言就在 byLanguage 多放一份。
-    private struct Writing {
+    struct Writing {
         let title: String
         let body: String
     }
 
-    private static let byLanguage: [String: Writing] = [AppLanguage.source: chinese]
+    /// 英文那篇引號裡的鍵名，要跟翻譯表裡那顆鍵的英文一樣。
+    static let byLanguage: [String: Writing] = [AppLanguage.source: chinese, "en": english]
     private static let current: Writing = byLanguage[AppLanguage.code] ?? chinese
 
     static var title: String { current.title }
@@ -35,6 +36,24 @@ enum GuideScript {
     如果唸錯了，也不用重錄，同一句再唸一次就好。
 
     唸完了嗎？再按一次「紅色按鈕」，就可以看看剛剛錄好的影片囉！
+    """)
+
+    private static let english = Writing(title: "How to use 河馬相機", body: """
+    Tap the red button at the bottom. After the countdown, read this out loud.
+
+    The words move along with your voice.
+
+    When you stop, they wait for you.
+
+    Let's try it. Stop for three seconds.
+
+    Okay, keep going. Don't worry, we'll cut that pause out later.
+
+    Did you mess up a line? You don't have to start over. Just say the same line again.
+
+    When you're done, tap the red button again, and you can watch your video.
+
+    Tap “Auto tidy” to cut the pauses and repeated lines. Check it one more time. Then tap “Export” to save it. That's it!
     """)
     // i18n-on
 

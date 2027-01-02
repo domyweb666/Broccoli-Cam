@@ -41,12 +41,22 @@ enum Warmup {
     static let twisterSeconds: Double = 10
     static let smileSeconds: Double = 3
 
-    // i18n-off: 開口唸的字，跟著口播語言走，不跟畫面語言
-    /// 拉長音唸的三個母音，照這個順序。
-    static let vowels: [String] = ["啊", "咿", "嗚"]
+    /// 開口唸的字，一種語言一份。現在先照畫面語言挑；要加語言就在 byLanguage 多放一份。
+    struct Writing {
+        /// 拉長音唸的三個母音，照這個順序。
+        let vowels: [String]
+        /// 繞口令：民間流傳的短句，沒有作者、沒有出處。單元測試會擋重複和太長的。
+        let twisters: [String]
+    }
 
-    /// 繞口令：民間流傳的短句，沒有作者、沒有出處。要換就改這裡，單元測試會擋重複和太長的。
-    static let twisters: [String] = [
+    static let byLanguage: [String: Writing] = [AppLanguage.source: chinese, "en": english]
+    private static let current: Writing = byLanguage[AppLanguage.code] ?? chinese
+
+    static var vowels: [String] { current.vowels }
+    static var twisters: [String] { current.twisters }
+
+    // i18n-off: 開口唸的字，別的語言另外寫一份
+    private static let chinese = Writing(vowels: ["啊", "咿", "嗚"], twisters: [
         "四是四，十是十，十四是十四，四十是四十",
         "吃葡萄不吐葡萄皮，不吃葡萄倒吐葡萄皮",
         "紅鳳凰，粉鳳凰，紅粉鳳凰花鳳凰",
@@ -54,7 +64,17 @@ enum Warmup {
         "八百標兵奔北坡，炮兵並排北邊跑",
         "牛郎年年戀劉娘，劉娘連連念牛郎",
         "扁擔長，板凳寬，扁擔綁在板凳上"
-    ]
+    ])
+
+    private static let english = Writing(vowels: ["Ah", "Ee", "Oo"], twisters: [
+        "Red leather, yellow leather, red leather, yellow leather",
+        "Unique New York, unique New York, you know you need unique New York",
+        "She sells seashells by the seashore",
+        "Peter Piper picked a peck of pickled peppers",
+        "The lips, the teeth, the tip of the tongue",
+        "How much wood would a woodchuck chuck if a woodchuck could chuck wood?",
+        "Toy boat, toy boat, toy boat"
+    ])
     // i18n-on
 
     /// 整套暖身。twister 是這次要唸的那句（預設隨機挑）。

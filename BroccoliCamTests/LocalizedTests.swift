@@ -37,6 +37,39 @@ final class LocalizedTests: XCTestCase {
         XCTAssertEqual(SavedNotice.shown(saved), saved)
     }
 
+    /// 中文畫面照字數截，一個字都不差。
+    func testSnippetCountsCharactersInChinese() {
+        XCTAssertEqual(Snippet.head("一二三四五六七八九十十一", 10, chinese: true), "一二三四五六七八九十")
+        XCTAssertEqual(Snippet.tail("a quick brown fox", 10, chinese: true), " brown fox")
+    }
+
+    /// 外文畫面：英文留兩倍半長、不切斷單字，中文稿子照舊十個字。
+    func testSnippetKeepsWholeWords() {
+        XCTAssertEqual(Snippet.head("The quick brown fox jumps over", 10, chinese: false), "The quick brown fox jumps")
+        XCTAssertEqual(Snippet.head("The quick brown fox jumped over", 10, chinese: false), "The quick brown fox")
+        XCTAssertEqual(Snippet.tail("The quick brown fox jumped over", 10, chinese: false), "brown fox jumped over")
+        XCTAssertEqual(Snippet.head("一二三四五六七八九十十一", 10, chinese: false), "一二三四五六七八九十")
+        XCTAssertEqual(Snippet.head("Short one", 10, chinese: false), "Short one")
+    }
+
+    /// 標點跟著語言走，中文照舊。
+    func testJoinedTextKeepsChinesePunctuation() {
+        XCTAssertEqual(JoinedText.clauses(["甲", "乙", "丙"]), "甲，乙，丙")
+        XCTAssertEqual(JoinedText.sentences(["甲", "乙"]), "甲。乙")
+        XCTAssertEqual(JoinedText.clauses(["甲"]), "甲")
+        XCTAssertEqual(JoinedText.clauses([]), "")
+    }
+
+    /// 英文的日期：月份寫字，不會把月和日看反。
+    func testForeignDayFollowsLanguage() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 12)))
+        let english = Locale(identifier: "en")
+        XCTAssertEqual(ForeignDay.text(date, year: true, calendar: calendar, locale: english), "Dec 5, 2026")
+        XCTAssertEqual(ForeignDay.text(date, year: false, calendar: calendar, locale: english), "Dec 5")
+        XCTAssertEqual(ForeignDay.text(date, year: false, wide: true, calendar: calendar, locale: english), "December 5")
+    }
+
     func testAppRunsInChineseOnly() {
         XCTAssertEqual(AppLanguage.code, AppLanguage.source)
     }

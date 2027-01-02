@@ -133,7 +133,7 @@ struct SegmentInlinePlayer: View {
             video
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 4) {
-                    Text(total > 0 ? title + "・" + ScriptSegments.formatDuration(total) : title)
+                    Text(total > 0 ? L("\(title)・\(ScriptSegments.formatDuration(total))") : title)
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.white)
@@ -222,7 +222,7 @@ struct SegmentInlinePlayer: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("播放進度")
-        .accessibilityValue(ScriptSegments.formatDuration(player.current) + "／" + ScriptSegments.formatDuration(total))
+        .accessibilityValue("\(ScriptSegments.formatDuration(player.current))／\(ScriptSegments.formatDuration(total))")
     }
 }
 

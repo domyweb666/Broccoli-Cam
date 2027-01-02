@@ -290,8 +290,7 @@ struct SupportChatTicketRow: View {
     /// 給語音朗讀：「#2，可以長按活動直接改時間嗎？，今天，1 則新回覆」
     private var spoken: String {
         let status = ticket.unread > 0 ? SupportChatText.unreadBadge(ticket.unread) : statusText
-        return [SupportChatText.ticketNumber(ticket.ticketNo), ticket.summary, dayLabel, status]
-            .compactMap { $0 }
-            .joined(separator: "，")
+        let parts: [String?] = [SupportChatText.ticketNumber(ticket.ticketNo), ticket.summary, dayLabel, status]
+        return JoinedText.clauses(parts.compactMap { $0 })
     }
 }

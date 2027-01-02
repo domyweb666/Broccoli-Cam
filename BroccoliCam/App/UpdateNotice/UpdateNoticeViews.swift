@@ -34,7 +34,7 @@ struct UpdateNoticeCard: View {
         .accessibilityAction(.escape, onClose)
         .onAppear {
             UIAccessibility.post(notification: .announcement,
-                                 argument: "\(UpdateNoticeText.updateTitle)，\(message)")
+                                 argument: L("\(UpdateNoticeText.updateTitle)，\(message)"))
         }
     }
 

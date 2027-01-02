@@ -323,7 +323,7 @@ private enum LookItem: String, CaseIterable, Identifiable {
         case .shadows: return L("暗部")
         case .contrast: return L("對比")
         case .vibrance: return L("自然飽和度")
-        case .denoise: return L("降噪")
+        case .denoise: return L("look.denoise", "降噪")
         case .sharpen: return L("銳利")
         case .smooth: return L("柔膚")
         }
@@ -374,13 +374,16 @@ private struct LookSliderRow: View {
     /// 手指按下滑桿（true）、放開（false）。
     let onEditing: (Bool) -> Void
 
+    /// 每一列都一樣寬，滑桿才對得齊。
+    private static let nameWidth: CGFloat = AppLanguage.isChinese ? 84 : 112
+
     var body: some View {
         HStack(spacing: 10) {
             Text(item.label)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(width: 84, alignment: .leading)
+                .frame(width: Self.nameWidth, alignment: .leading)
                 .frame(minHeight: 46)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2, perform: zero)
@@ -423,6 +426,7 @@ private struct PanelPill: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .foregroundStyle(isOn ? Color.black : Color.white)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(isOn ? Theme.accent : Color.white.opacity(0.14),
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))

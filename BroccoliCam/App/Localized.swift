@@ -23,6 +23,71 @@ enum AppLanguage {
     /// 原文的語言。
     static let source = "zh-Hant"
 
+    /// 畫面是中文。外文字長、版面要給不一樣的值時才問它，中文那邊一律用原本的值。
+    static let isChinese: Bool = code.hasPrefix("zh")
+
     /// 排數字用的。中文版一直是不加千分位逗號（「1200 字」），照舊；其他語言照當地習慣，單複數也靠它。
     static let formatLocale: Locale = code.hasPrefix("zh") ? Locale(identifier: "en_US_POSIX") : Locale(identifier: code)
+}
+
+/// 幾段字接成一句。標點跟著語言走，不要自己寫 joined(separator: "，")；列東西的頓號用 L("、")。
+enum JoinedText {
+    /// 「甲，乙，丙」
+    static func clauses(_ parts: [String]) -> String {
+        guard let first = parts.first else { return "" }
+        return parts.dropFirst().reduce(first) { done, next in L("\(done)，\(next)") }
+    }
+
+    /// 「甲。乙。丙」，最後不加句號。
+    static func sentences(_ parts: [String]) -> String {
+        guard let first = parts.first else { return "" }
+        return parts.dropFirst().reduce(first) { done, next in L("\(done)。\(next)") }
+    }
+}
+
+/// 日期照語言排：「Dec 14」「Dec 14, 2026」。中文各畫面有自己的寫法，照舊，只有其他語言走這裡。
+enum ForeignDay {
+    /// wide 是給旁白唸的，月份不縮寫。
+    static func text(_ date: Date, year: Bool, wide: Bool = false, calendar: Calendar,
+                     locale: Locale = AppLanguage.formatLocale) -> String {
+        let base = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let style: Date.FormatStyle = base.month(wide ? .wide : .abbreviated).day()
+        return date.formatted(year ? style.year() : style)
+    }
+}
+
+/// 長句只留頭或尾一小截給人認。count 是中文的字數；畫面是中文就照字數截。
+/// 其他語言一個中文字抵兩個半字母，而且盡量不切斷單字。
+enum Snippet {
+    static func head(_ text: String, _ count: Int, chinese: Bool = AppLanguage.isChinese) -> String {
+        guard !chinese else { return String(text.prefix(count)) }
+        return String(fit(Array(text), count))
+    }
+
+    static func tail(_ text: String, _ count: Int, chinese: Bool = AppLanguage.isChinese) -> String {
+        guard !chinese else { return String(text.suffix(count)) }
+        return String(fit(Array(text.reversed()), count).reversed())
+    }
+
+    /// 從頭留到放不下為止。切在單字中間就退回前一個空白，退掉超過一半就不退了。
+    private static func fit(_ text: [Character], _ count: Int) -> [Character] {
+        var used: Int = 0
+        var end: Int = 0
+        while end < text.count {
+            used += isWide(text[end]) ? 5 : 2
+            if used > count * 5 { break }
+            end += 1
+        }
+        guard end < text.count else { return text }
+        if !text[end].isWhitespace, let space = text[..<end].lastIndex(where: { $0.isWhitespace }), space * 2 >= end {
+            end = space
+        }
+        while end > 0, text[end - 1].isWhitespace { end -= 1 }
+        return Array(text[..<end])
+    }
+
+    /// 中日韓的字和全形標點，一個就佔兩個半字母寬。
+    private static func isWide(_ character: Character) -> Bool {
+        (character.unicodeScalars.first?.value ?? 0) >= 0x2E80
+    }
 }

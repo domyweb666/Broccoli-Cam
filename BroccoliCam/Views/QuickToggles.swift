@@ -268,10 +268,13 @@ private struct QuickButton: View {
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .foregroundStyle(tone == .lost ? Theme.accent : Color.white)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.6)
             .frame(width: uprightSize.width, height: QuickToggles.captionTextHeight)
             .accessibilityHidden(true)
     }
+
+    /// 中文的「強」一個字，圓的剛好；外文是一個單字，圓的包不住。
+    private static let badgeShape: AnyShape = AppLanguage.isChinese ? AnyShape(Circle()) : AnyShape(Capsule())
 
     private var icon: some View {
         Image(systemName: systemImage)
@@ -286,8 +289,10 @@ private struct QuickButton: View {
                         .font(.caption2.weight(.bold))
                         .dynamicTypeSize(...DynamicTypeSize.xLarge)
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .padding(3)
-                        .background(.black.opacity(0.75), in: Circle())
+                        .background(.black.opacity(0.75), in: Self.badgeShape)
                 }
             }
     }

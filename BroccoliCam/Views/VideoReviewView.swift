@@ -674,7 +674,7 @@ struct VideoReviewView: View {
         if plan.opener != nil { parts.append(L("大標題")) }
         if plan.nameTag != nil { parts.append(L("人名條")) }
         guard !parts.isEmpty else { return FinishToolValue(text: L("還沒加"), mark: .todo) }
-        return FinishToolValue(text: parts.joined(separator: "・"), mark: .done)
+        return FinishToolValue(text: parts.joined(separator: L("・")), mark: .done)
     }
 
     /// 一鍵整理沒聽到講什麼：說清楚只剪了空白，給一顆能處理的鈕。

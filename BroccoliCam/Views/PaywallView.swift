@@ -582,6 +582,6 @@ private struct PassStatusCard: View {
 private enum PassVoice {
     static func say(_ outcome: PassOutcome, inPaywall: Bool) {
         let words: [String] = [PassText.title(outcome), PassText.detail(outcome, inPaywall: inPaywall)].compactMap { $0 }
-        UIAccessibility.post(notification: .announcement, argument: words.joined(separator: "。"))
+        UIAccessibility.post(notification: .announcement, argument: JoinedText.sentences(words))
     }
 }

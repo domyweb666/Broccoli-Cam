@@ -89,7 +89,7 @@ struct SoundPanel: View {
     @State private var strengthDraft: Double?
     @State private var volumeDraft: Double?
     @GestureState private var pressing = false
-    @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = 44
+    @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = AppLanguage.isChinese ? 44 : 60
 
     private var settings: SoundSettings { finish.project?.sound ?? SoundSettings() }
     private var isOn: Bool { settings.isOn }

@@ -63,7 +63,7 @@ struct UndoToast: View {
                 .font(.subheadline)
                 .monospacedDigit()
                 .foregroundStyle(.white)
-                .lineLimit(2)
+                .lineLimit(AppLanguage.isChinese ? 2 : 3)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -72,7 +72,8 @@ struct UndoToast: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.7)
+                    .hug(most: 120)
                     .padding(.horizontal, 8)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
@@ -124,7 +125,7 @@ struct UndoToastHost: View {
         .task(id: note?.id) {
             guard let current = note else { return }
             // 換了一條新的，讀螢幕的人也要知道。
-            UIAccessibility.post(notification: .announcement, argument: "\(current.text)，\(current.actionTitle)")
+            UIAccessibility.post(notification: .announcement, argument: L("\(current.text)，\(current.actionTitle)"))
             guard !current.stays else { return }
             // VoiceOver 開著時要先唸完、再找到按鈕，留久一點。
             let wait: Double = UIAccessibility.isVoiceOverRunning ? max(seconds, 15) : seconds

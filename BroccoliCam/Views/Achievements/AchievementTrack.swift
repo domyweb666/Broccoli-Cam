@@ -4,18 +4,18 @@ import SwiftUI
 struct AchievementTrack: Identifiable {
     let id: String
     let title: String
-    let unit: String
+    let unit: AchievementUnit
     let achievements: [Achievement]
 
     /// 三條線。存進照片算的是次數（同一支存兩次算兩次），所以標題寫動作、單位寫「次」。
     static let all: [AchievementTrack] = [
-        AchievementTrack(id: "recording", title: L("錄影"), unit: L("段"), achievements: counting(.recording)),
-        AchievementTrack(id: "days", title: L("有錄影的日子"), unit: L("天"),
+        AchievementTrack(id: "recording", title: L("錄影"), unit: .recording, achievements: counting(.recording)),
+        AchievementTrack(id: "days", title: L("有錄影的日子"), unit: .day,
                          achievements: Achievement.all.filter { achievement in
             if case .days = achievement.rule { return true }
             return false
         }),
-        AchievementTrack(id: "export", title: L("存進照片"), unit: L("次"), achievements: counting(.export))
+        AchievementTrack(id: "export", title: L("存進照片"), unit: .save, achievements: counting(.export))
     ]
 
     /// 不在線上的，做過一次就拿到。
@@ -30,6 +30,15 @@ struct AchievementTrack: Identifiable {
     func value(in store: AchievementStore) -> Int {
         guard let first = achievements.first else { return 0 }
         return AchievementRules.value(first, counts: store.counts, dayCount: store.dayCount)
+    }
+
+    /// 標題那一列唸成一句：「錄影，12 段」。
+    func spoken(_ value: Int) -> Text {
+        switch unit {
+        case .recording: return Text("錄影，\(value) 段")
+        case .day: return Text("有錄影的日子，\(value) 天")
+        case .save: return Text("存進照片，\(value) 次")
+        }
     }
 
     private static func counting(_ event: AchievementEvent) -> [Achievement] {
@@ -135,7 +144,7 @@ struct AchievementTrackCard: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(track.title)，\(value) \(track.unit)")
+        .accessibilityLabel(track.spoken(value))
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -149,7 +158,7 @@ struct AchievementTrackCard: View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(verbatim: "\(value)")
                 .font(.system(size: numberSize, weight: .black).monospacedDigit())
-            Text(track.unit)
+            Text(track.unit.word(value))
                 .font(.callout.weight(.bold))
         }
         .foregroundStyle(AchievementPalette.accent)
@@ -186,7 +195,7 @@ struct AchievementTrackCard: View {
                     AchievementNewTag()
                         .padding(.top, 2)
                 } else {
-                    Text(date.map { AchievementText.gotOn($0) } ?? L("\(achievement.goal) \(achievement.unit)"))
+                    Text(date.map { AchievementText.gotOn($0) } ?? L("\(achievement.goal) \(achievement.unit.word(achievement.goal))"))
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(AchievementPalette.creamSecondary)
                 }
@@ -233,8 +242,10 @@ struct AchievementRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if !isLarge {
+                    // 外文長，折成兩行，名稱和條件才有地方放。
                     status(date: date, isNew: isNew)
-                        .fixedSize()
+                        .multilineTextAlignment(.trailing)
+                        .hug(most: AppLanguage.isChinese ? .infinity : 128)
                 }
             }
             .padding(.vertical, 8)

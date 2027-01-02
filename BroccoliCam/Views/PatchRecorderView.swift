@@ -428,8 +428,14 @@ struct PatchRecorderView: View {
 
     /// 補錄會插在哪。只留靠近接點的那幾個字，長句才不會佔掉稿子的位置。
     private var placeText: String? {
-        let before: String? = target.before.map { $0.count > 10 ? "…\($0.suffix(10))" : $0 }
-        let after: String? = target.after.map { $0.count > 10 ? "\($0.prefix(10))…" : $0 }
+        let before: String? = target.before.map { (text: String) -> String in
+            let end: String = Snippet.tail(text, 10)
+            return end.count < text.count ? "…\(end)" : text
+        }
+        let after: String? = target.after.map { (text: String) -> String in
+            let start: String = Snippet.head(text, 10)
+            return start.count < text.count ? "\(start)…" : text
+        }
         switch (before, after) {
         case let (before?, after?): return L("會接在「\(before)」和「\(after)」中間，這兩句不用唸")
         case let (before?, nil): return L("會接在「\(before)」後面，那句不用唸")
@@ -606,15 +612,22 @@ struct PatchRecorderView: View {
         }
     }
 
+    /// 左右兩顆一樣寬，紅色鍵才在正中間。
+    private static let sideKeyWidth: CGFloat = AppLanguage.isChinese ? 96 : 108
+    private static let sideKeyInset: CGFloat = AppLanguage.isChinese ? 0 : 8
+
     /// 重錄、紅色鍵、補進去。還不能按的時候換成灰底淺灰字，不用整顆調淡：深色字配粉底一調淡就看不清楚。
     private func controlBar(canRetake: Bool, retake: @escaping () -> Void, title: String, usable: Bool,
                             accept: @escaping () -> Void) -> some View {
         HStack {
             Button(action: retake) {
                 Text("重錄")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .font(.subheadline)
                     .foregroundStyle(canRetake ? Color.white : CutLook.text60)
-                    .frame(width: 96, height: 44)
+                    .padding(.horizontal, Self.sideKeyInset)
+                    .frame(width: Self.sideKeyWidth, height: 44)
                     .background(CutLook.sheet, in: Capsule())
             }
             .buttonStyle(SteadyButtonStyle())
@@ -628,7 +641,8 @@ struct PatchRecorderView: View {
                     .minimumScaleFactor(0.7)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(usable ? Color(red: 0.16, green: 0.10, blue: 0.13) : CutLook.text60)
-                    .frame(width: 96, height: 44)
+                    .padding(.horizontal, Self.sideKeyInset)
+                    .frame(width: Self.sideKeyWidth, height: 44)
                     .background(usable ? Theme.accent : CutLook.sheet, in: Capsule())
             }
             .buttonStyle(SteadyButtonStyle())

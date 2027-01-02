@@ -228,7 +228,7 @@ enum SupportChatError: Error, Equatable {
     }
 }
 
-/// 時間：解析官網的 ISO 8601、顯示「下午 2:18」「今天」「昨天」「12 月 14 日」。只做繁體中文，日期用西曆
+/// 時間：解析官網的 ISO 8601、顯示「下午 2:18」「今天」「昨天」「12 月 14 日」（其他語言照語言排），日期用西曆
 enum SupportChatDates {
     static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -280,6 +280,7 @@ enum SupportChatDates {
         if let yesterday, calendar.isDate(date, inSameDayAs: yesterday) {
             return L("昨天")
         }
+        guard AppLanguage.isChinese else { return foreignDay(date, now: now, calendar: calendar) }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         let monthDay = "\(parts.month ?? 0)/\(parts.day ?? 0)"
         guard let year = parts.year, year != calendar.component(.year, from: now) else {
@@ -297,6 +298,7 @@ enum SupportChatDates {
         if let yesterday, calendar.isDate(date, inSameDayAs: yesterday) {
             return L("昨天")
         }
+        guard AppLanguage.isChinese else { return foreignDay(date, now: now, calendar: calendar) }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         let month = parts.month ?? 0
         let day = parts.day ?? 0
@@ -304,5 +306,10 @@ enum SupportChatDates {
             return L("\(month) 月 \(day) 日")
         }
         return L("\(year) 年 \(month) 月 \(day) 日")
+    }
+
+    /// 中文以外：「Dec 14」，不是今年的「Dec 14, 2025」
+    private static func foreignDay(_ date: Date, now: Date, calendar: Calendar) -> String {
+        ForeignDay.text(date, year: !calendar.isDate(date, equalTo: now, toGranularity: .year), calendar: calendar)
     }
 }

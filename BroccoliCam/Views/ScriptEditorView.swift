@@ -483,7 +483,8 @@ private struct UsePill: ViewModifier {
     func body(content: Content) -> some View {
         content
             .lineLimit(1)
-            .fixedSize()
+            .minimumScaleFactor(0.7)
+            .hug(most: 120)
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .background(background, in: Capsule())

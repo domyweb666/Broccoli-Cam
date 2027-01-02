@@ -1098,7 +1098,7 @@ struct RecordingView: View {
             Text(viewModel.recordingError ?? "")
         }
         .alert(scriptChangeTitle, isPresented: scriptChangeShown) {
-            Button(scriptChangeAction, role: .destructive) { viewModel.acceptScriptChange() }
+            Button("換稿", role: .destructive) { viewModel.acceptScriptChange() }
             Button("保留已錄的", role: .cancel) { viewModel.declineScriptChange() }
         } message: {
             // 換稿丟掉的段落收進最近丟掉，不是馬上刪。
@@ -1221,13 +1221,9 @@ struct RecordingView: View {
         )
     }
 
-    private var scriptChangeAction: String {
-        viewModel.scriptChange?.action ?? L("換稿")
-    }
-
     private var scriptChangeTitle: String {
         let count: Int = viewModel.scriptChange?.count ?? 0
-        return L("\(scriptChangeAction)會丟掉已錄的 \(count) 段")
+        return L("換稿會丟掉已錄的 \(count) 段")
     }
 
     /// 聆聽者現在會不會畫出來。橫放又有字的時候沒有放的位置，不用一直解碼。
@@ -1720,6 +1716,7 @@ private struct PreviewStack: View {
                     .font(.headline)
                     .foregroundStyle(.white)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .background(.black.opacity(0.65), in: Capsule())
@@ -1822,9 +1819,11 @@ private struct PreviewStack: View {
             Text(note)
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(.black.opacity(0.7), in: Capsule())
+                .padding(.horizontal, 16)
                 .rotationEffect(.degrees(angle))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .zIndex(6)
@@ -1896,11 +1895,10 @@ private struct HomeInfoRow: View {
     var body: some View {
         Group {
             if isLive {
-                HStack {
-                    if sendsVoice {
-                        SendingLine()
-                    }
-                    Spacer(minLength: 0)
+                // 放不下就只留雲的圖示。
+                ViewThatFits(in: .horizontal) {
+                    sendingRow()
+                    sendingRow(compact: true)
                 }
             } else {
                 // 放不下就先不寫外接麥的名字，再拿掉預估。
@@ -1913,6 +1911,15 @@ private struct HomeInfoRow: View {
         }
         .frame(height: 44)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func sendingRow(compact: Bool = false) -> some View {
+        HStack {
+            if sendsVoice {
+                SendingLine(compact: compact)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private func row(showsName: Bool = true, showsEstimate: Bool = true) -> some View {
@@ -2096,10 +2103,15 @@ private struct StatusRow: View {
             row(compactSending: true, showsEstimate: false)
             // 錄影中又接了外接麥：只留錄了多久，麥克風不寫名字。
             row(compactSending: true, showsEstimate: false, tight: true)
+            // 外文再長一點：模式膠囊和收音警告也只留圖示，旁白照樣唸。
+            if !AppLanguage.isChinese {
+                row(compactSending: true, showsEstimate: false, tight: true, iconsOnly: true)
+            }
         }
     }
 
-    private func row(compactSending: Bool = false, showsEstimate: Bool = true, tight: Bool = false) -> some View {
+    private func row(compactSending: Bool = false, showsEstimate: Bool = true, tight: Bool = false,
+                     iconsOnly: Bool = false) -> some View {
         HStack(spacing: 10) {
             if phase == .recording || phase == .finishing {
                 HStack(spacing: 6) {
@@ -2121,7 +2133,7 @@ private struct StatusRow: View {
                 SendingLine(compact: compactSending)
             }
 
-            MicIndicator(meter: camera.meter, route: camera.micRoute, showsName: !tight)
+            MicIndicator(meter: camera.meter, route: camera.micRoute, showsName: !tight, showsWarning: !iconsOnly)
                 .fixedSize()
                 .onLongPressGesture(minimumDuration: 1.0) {
                     settings.showDebug.toggle()
@@ -2131,7 +2143,7 @@ private struct StatusRow: View {
                 Button {
                     showModes = true
                 } label: {
-                    modeLabel
+                    modeLabel(showsText: !iconsOnly)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(ModeWords.name(settings))
@@ -2190,14 +2202,16 @@ private struct StatusRow: View {
 
     /// 模式膠囊：能按，不透明深灰實心底加 ⌄（研究 21 改善 10、30-prototype-spec A1 第 13 項）。只在橫放出現。
     /// A 版字寫兩三個狀態「全稿・有人聽」，自己黑屏時加眼睛劃線；B 版只寫看稿方式，其他狀態放在旁邊的小圖示。
-    private var modeLabel: some View {
+    private func modeLabel(showsText: Bool) -> some View {
         let states: Bool = settings.modeChipStyle == .states
         let text: String = ModeWords.text(settings)
         return HStack(spacing: 5) {
             Image(systemName: settings.promptAmount.symbol)
-            Text(states ? ModeWords.states(settings) : text)
-                .fontWeight(.semibold)
-                .lineLimit(1)
+            if showsText {
+                Text(states ? ModeWords.states(settings) : text)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+            }
             if states && settings.hideSelf {
                 Image(systemName: "eye.slash")
             }
@@ -2257,7 +2271,7 @@ private enum ModeWords {
         var parts: [String] = [L("拍攝模式"), text(settings)]
         if settings.hasListener { parts.append(L("有人聽")) }
         if settings.hideSelf { parts.append(L("自己黑屏")) }
-        return parts.joined(separator: "，")
+        return JoinedText.clauses(parts)
     }
 }
 
@@ -2522,9 +2536,11 @@ private struct SegmentBar: View {
                     } label: {
                         Text("重錄這段")
                             .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(Self.decisionLines)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(.white)
+                            .padding(.horizontal, Self.decisionInset)
                             .frame(maxWidth: .infinity, minHeight: 52)
                             // 壓在預覽上要不透明（--bc-cell-2 #3A3A3C）。
                             .background(Self.cell2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -2535,9 +2551,11 @@ private struct SegmentBar: View {
                     } label: {
                         Text(isLastMissing ? "留用並接成一支" : "留用，下一段")
                             .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(Self.decisionLines)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(.black)
+                            .padding(.horizontal, Self.decisionInset)
                             .frame(maxWidth: .infinity, minHeight: 52)
                             .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
@@ -2615,6 +2633,11 @@ private struct SegmentBar: View {
     private static let cell = Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255)
     private static let cell2 = Color(red: 58 / 255, green: 58 / 255, blue: 60 / 255)
 
+    /// 決定列三顆鍵：中文一行；外文長，左右兩顆可以折成兩行，中鍵寬一點。
+    private static let decisionLines: Int = AppLanguage.isChinese ? 1 : 2
+    private static let decisionInset: CGFloat = AppLanguage.isChinese ? 0 : 6
+    private static let watchWidth: CGFloat = AppLanguage.isChinese ? 82 : 90
+
     /// 原地播著、而且正在播。
     private var isPlayingHere: Bool {
         viewModel.watchingPending && player.isPlaying
@@ -2645,7 +2668,7 @@ private struct SegmentBar: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .foregroundStyle(.white)
-            .frame(width: 82)
+            .frame(width: Self.watchWidth)
             .frame(minHeight: 52)
             .background(Self.cell, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
@@ -2768,6 +2791,8 @@ private struct BarButton: View {
                     .frame(height: 24)
                 Text(title)
                     .font(.caption2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .rotationEffect(.degrees(angle))
             .animation(.easeInOut(duration: 0.25), value: angle)

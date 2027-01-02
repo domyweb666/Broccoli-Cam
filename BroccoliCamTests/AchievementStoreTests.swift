@@ -86,7 +86,7 @@ final class AchievementStoreTests: XCTestCase {
             ["firstRecording", "tenRecordings", "fiftyRecordings"], ["days7", "days30"], ["firstExport", "tenExports"]
         ])
         XCTAssertEqual(AchievementTrack.once.map(\.id), ["firstCut", "firstPatch", "firstCaption", "firstTidy", "longTake"])
-        XCTAssertEqual(AchievementTrack.all.map(\.unit), ["段", "天", "次"])
+        XCTAssertEqual(AchievementTrack.all.map { $0.unit.word(2) }, ["段", "天", "次"])
         for track in AchievementTrack.all {
             XCTAssertEqual(Set(track.achievements.map(\.unit)), [track.unit], track.title)
         }
@@ -371,6 +371,9 @@ final class AchievementStoreTests: XCTestCase {
     func testProgressWords() {
         XCTAssertEqual(AchievementText.progress(5, of: achievement("days7")), "5／7 天，還差 2 天")
         XCTAssertEqual(AchievementText.progress(4, of: achievement("tenExports")), "4／10 次，還差 6 次", "存進照片算次數，不寫支")
+        XCTAssertEqual(AchievementText.progress(4, of: achievement("tenRecordings")), "4／10 段，還差 6 段")
+        XCTAssertEqual(AchievementText.spokenProgress(4, of: achievement("tenRecordings")), "已經 4 段，還差 6 段")
+        XCTAssertEqual(AchievementText.spokenProgress(9, of: achievement("tenExports")), "已經 9 次，還差 1 次")
         XCTAssertEqual(AchievementText.reward(achievement("days7")), "就拿到「熟面孔」：有錄影的日子，加起來 7 天")
         XCTAssertEqual(AchievementText.spoken(achievement("days7"), date: nil, progress: 5),
                        "熟面孔，還沒拿到，有錄影的日子，加起來 7 天，已經 5 天，還差 2 天")

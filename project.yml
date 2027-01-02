@@ -115,6 +115,9 @@ schemes:
       storeKitConfiguration: BroccoliCamTests/Pass.storekit
     test:
       config: Debug
+      # 雲端的模擬器是英文，測試都是照中文找按鍵，所以固定中文。英文截圖用 xcodebuild -testLanguage en 蓋過去。
+      language: zh-Hant
+      region: TW
       targets:
         - BroccoliCamTests
         - BroccoliCamUITests

@@ -37,13 +37,13 @@ struct ScriptTemplate: Identifiable, Equatable {
 enum ScriptTemplates {
     /// 一種語言一套內文，照畫面語言挑。整篇用當地人的講法重寫，不逐句翻；要加語言就在 byLanguage 多放一套。
     /// 提示行一樣用全形（），要填的地方一樣用＿，範本頁靠這兩個認（TemplateLine）。
-    private struct Writing {
+    struct Writing {
         let note: String
         /// 鑰匙是範本的 id。
         let bodies: [String: String]
     }
 
-    private static let byLanguage: [String: Writing] = [AppLanguage.source: chinese]
+    static let byLanguage: [String: Writing] = [AppLanguage.source: chinese, "en": english]
     private static let current: Writing = byLanguage[AppLanguage.code] ?? chinese
 
     /// 每一份的第一行。
@@ -339,6 +339,273 @@ enum ScriptTemplates {
 
     （結尾：請觀眾做一件事）
     有問題留言問我。
+    """
+
+    private static let english = Writing(
+        note: "（The lines in parentheses are tips. Delete them when you're done. Fill in the blanks with your own words.）",
+        bodies: [
+            "howto": englishHowto,
+            "review": englishReview,
+            "opinion": englishOpinion,
+            "story": englishStory,
+            "three": englishThree,
+            "mistake": englishMistake,
+            "answer": englishAnswer,
+            "compare": englishCompare,
+            "book": englishBook,
+            "trial": englishTrial,
+            "news": englishNews,
+            "intro": englishIntro,
+            "event": englishEvent
+        ]
+    )
+
+    private static let englishHowto = """
+    （Opening: say what people will learn）
+    You can ＿＿ in just three steps. Watch me do it.
+
+    （How you learned it yourself）
+    I've been ＿＿ for ＿＿. When I started, I ＿＿ too.
+
+    （Step one）
+    First, ＿＿. The part where most people get stuck is ＿＿.
+
+    （Step two）
+    Next, ＿＿.
+
+    （Step three）
+    Last, ＿＿.
+
+    （The mistake most people make）
+    The mistake I see the most is ＿＿. Just ＿＿, and you'll be fine.
+
+    （Ending: ask viewers to do one thing）
+    Which step are you stuck on? Tell me in the comments.
+    """
+
+    private static let englishReview = """
+    （Opening: what it is, and how long you've used it）
+    I've been using this ＿＿ for ＿＿. Here's my honest review.
+
+    （What bugged you before you had it）
+    Before this, every time I ＿＿, the worst part was ＿＿.
+
+    （What it's like to use. Talk about the part you use most）
+    Now I ＿＿. The part I use the most is ＿＿.
+
+    （Say what's bad too, so people trust you）
+    It's not perfect, though. ＿＿.
+
+    （Who it's for, and who can skip it）
+    If you ＿＿ too, give it a try. If you ＿＿, you can skip it.
+
+    （Ending: ask viewers to do one thing）
+    What ＿＿ do you use? Tell me in the comments.
+    """
+
+    private static let englishOpinion = """
+    （Opening: say what you think, in one sentence）
+    I'm just going to say it. I think ＿＿.
+
+    （Why you think so. Share something that happened to you）
+    Last month, I ＿＿. That's when I realized ＿＿.
+
+    （Give an example or a number）
+    For example, ＿＿.
+
+    （What people might say back, and your answer）
+    Some people will say ＿＿. Here's how I see it: ＿＿.
+
+    （Ending: ask viewers a question）
+    What about you? Do you think ＿＿?
+    """
+
+    private static let englishStory = """
+    （Opening: start with the moment people can picture best）
+    So there I was, ＿＿, and then ＿＿.
+
+    （How it all started）
+    All I wanted to do was ＿＿.
+
+    （What went wrong）
+    Then, out of nowhere, ＿＿. Right then, I ＿＿.
+
+    （How it ended）
+    In the end, I ＿＿.
+
+    （What you changed after that）
+    Ever since that day, I ＿＿.
+
+    （Ending: ask viewers to do one thing）
+    Have you ever ＿＿? Tell me in the comments.
+    """
+
+    private static let englishThree = """
+    （Opening: how long you've been doing this）
+    I've been ＿＿ for ＿＿ years. Here are three tips I still use today.
+
+    （Number one: start with your best tip）
+    Number one: ＿＿. I use this when I ＿＿.
+
+    （Number two）
+    Number two: ＿＿.
+
+    （Number three）
+    Number three: ＿＿. Not many people talk about this one.
+
+    （Pick one for viewers to start with）
+    Don't try all three at once. Just pick one. I'd start with ＿＿, because ＿＿.
+
+    （Ending: ask viewers to do one thing）
+    Which one will you try first? Tell me in the comments.
+    """
+
+    private static let englishMistake = """
+    （Opening: go straight to the mistake）
+    When you ＿＿, don't ＿＿. I used to do that too, and ＿＿.
+
+    （What it looks like）
+    I see this all the time. People ＿＿, and then ＿＿.
+
+    （How to fix it. Give one thing they can do right now）
+    Do this instead: ＿＿.
+
+    （Show it on camera）
+    Here, watch me do it. ＿＿.
+
+    （Ending: ask viewers to do one thing）
+    Have you done this too? Tell me in the comments.
+    """
+
+    private static let englishAnswer = """
+    （Opening: read the question out loud）
+    Someone asked me, ＿＿?
+
+    （Answer first, in one sentence）
+    The short answer is ＿＿.
+
+    （Why that's your answer）
+    When I ＿＿, ＿＿.
+
+    （Who should do something else）
+    But if you're ＿＿, then ＿＿.
+
+    （Ending: ask viewers to do one thing）
+    Got another question? Leave it in the comments, and I'll answer it in my next video.
+    """
+
+    private static let englishCompare = """
+    （Opening: say which one you'd pick）
+    I've used both ＿＿ and ＿＿. I'd go with ＿＿.
+
+    （The first one: what's good and what's not）
+    The good thing about ＿＿ is ＿＿. The bad thing is ＿＿.
+
+    （The second one: what's good and what's not）
+    The good thing about ＿＿ is ＿＿. The bad thing is ＿＿.
+
+    （How far apart they are. Use a number）
+    The difference between the two is ＿＿.
+
+    （Who each one is for）
+    If you ＿＿, get ＿＿.
+
+    （Ending: ask viewers to do one thing）
+    Which one do you use? Tell me in the comments.
+    """
+
+    private static let englishBook = """
+    （Opening: the one thing from the book you want to share）
+    I just read ＿＿, and there's one thing I can't stop thinking about: ＿＿.
+
+    （Who wrote it. One sentence is enough）
+    The author, ＿＿, used to be ＿＿.
+
+    （An example from the book, in your own words）
+    There's a part in the book about ＿＿.
+
+    （Where it fits in your own life）
+    It made me think about myself, because I ＿＿. So now I ＿＿.
+
+    （Who should read it）
+    If you've been ＿＿ lately too, this book is worth a read.
+
+    （Ending: ask viewers to do one thing）
+    What are you reading right now? Tell me in the comments.
+    """
+
+    private static let englishTrial = """
+    （Opening: what you tried, for how long, and how it went）
+    I did this for ＿＿ days in a row: ＿＿. Here's what happened: ＿＿.
+
+    （Why you wanted to try it）
+    I wanted to try it because ＿＿.
+
+    （What the first few days were like）
+    For the first ＿＿ days, I ＿＿. The hardest part was ＿＿.
+
+    （What changed later. If you have a number, use it）
+    By day ＿＿, ＿＿.
+
+    （Will you keep going?）
+    From now on, I'm going to ＿＿.
+
+    （Ending: ask viewers to do one thing）
+    What should I try next? Tell me in the comments.
+    """
+
+    private static let englishNews = """
+    （Opening: what happened, in one sentence）
+    A lot of people are talking about ＿＿ right now.
+
+    （The story. Check the facts before you talk about it）
+    Here's what happened. ＿＿.
+
+    （What it has to do with your viewers）
+    Here's why it matters to you. ＿＿.
+
+    （What you think）
+    Here's what I think. ＿＿.
+
+    （Ending: ask viewers a question）
+    If it were you, would you ＿＿?
+    """
+
+    private static let englishIntro = """
+    （Opening: your name and what you do）
+    Hi, I'm ＿＿, and I ＿＿.
+
+    （One thing you've done, so people remember you）
+    The most ＿＿ thing I've ever done is ＿＿.
+
+    （How you got started）
+    I got into this because ＿＿.
+
+    （What you'll talk about on this account）
+    On this account, I'll be talking about ＿＿.
+
+    （Ending: ask viewers to do one thing）
+    What do you want to hear about first? Tell me in the comments.
+    """
+
+    private static let englishEvent = """
+    （Opening: who needs this）
+    If you've been ＿＿ lately, this video is for you.
+
+    （What it is, and when）
+    I'm hosting ＿＿. It's on ＿＿.
+
+    （What you'll do there. Be specific）
+    I'll show you how to ＿＿. By the end, you'll have ＿＿.
+
+    （Who can skip it）
+    If you already know how to ＿＿, you don't need this one.
+
+    （The price, the deadline, and where to sign up）
+    It costs ＿＿. Sign up by ＿＿. The link is in ＿＿.
+
+    （Ending: ask viewers to do one thing）
+    Any questions? Ask me in the comments.
     """
     // i18n-on
 }

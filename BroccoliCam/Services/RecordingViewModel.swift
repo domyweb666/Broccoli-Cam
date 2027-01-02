@@ -56,8 +56,6 @@ struct ScriptChange: Identifiable {
     let id = UUID()
     /// 已經錄了幾段。
     let count: Int
-    /// 「換稿」；只是換了看多少字就寫「換成提綱」。
-    let action: String
 }
 
 /// 一段錄好的影片，以及錄影當下量到的「有聲音」範圍（秒）。
@@ -795,7 +793,7 @@ final class RecordingViewModel: ObservableObject {
             return
         }
         guard next != declinedPieces else { return }
-        scriptChange = ScriptChange(count: recordedCount, action: L("換稿"))
+        scriptChange = ScriptChange(count: recordedCount)
     }
 
     /// 全稿和提綱之間換（取代第十輪的換稿詢問）。已錄的先收著不刪；收著的那份剛好是要換過去的就放回來。

@@ -296,7 +296,7 @@ struct ScriptListView: View {
 
     private var deleteTitle: String {
         guard let item = pendingDelete else { return L("刪除這篇？") }
-        return L("刪除「\(String(item.displayTitle.prefix(20)))」？")
+        return L("刪除「\(Snippet.head(item.displayTitle, 20))」？")
     }
 
     private var deleteShown: Binding<Bool> {

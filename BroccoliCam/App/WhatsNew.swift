@@ -19,12 +19,13 @@
 //
 // 1.0 是第一版，沒有舊版可以更新上來，不用寫。
 //
-// 一種語言一份，照畫面語言挑。要加語言：照 chinese 的樣子再寫一份，放進 byLanguage。
+// 一種語言一份，照畫面語言挑。加新版本時每一份都要加，條數一樣（EnglishContentTests 會對）。
+// 要加語言：照 chinese 的樣子再寫一份，放進 byLanguage。
 
 enum WhatsNew {
     static let notes: KeyValuePairs<String, [String]> = byLanguage[AppLanguage.code] ?? chinese
 
-    private static let byLanguage: [String: KeyValuePairs<String, [String]>] = [AppLanguage.source: chinese]
+    static let byLanguage: [String: KeyValuePairs<String, [String]>] = [AppLanguage.source: chinese, "en": english]
 
     // i18n-off: 整份內容，別的語言另外寫一份
     private static let chinese: KeyValuePairs<String, [String]> = [
@@ -42,6 +43,24 @@ enum WhatsNew {
             "字幕多了三款樣式，字型也能換。",
             "到設定的「我的風格」選好，之後的影片都會自動套用。",
             "稿子和範本可以在設定匯出成一個檔案，換手機再匯入。"
+        ]
+    ]
+
+    private static let english: KeyValuePairs<String, [String]> = [
+        "1.2": [
+            "The camera fills the whole screen now, with fewer words and buttons.",
+            "The face guide is off until you turn it on. Tap “Recording mode” to the right of the record button.",
+            "When you record in parts, the part you're on shows next to the time.",
+            "Tap a line in the captions list, then tap the words to edit them. You can split a line in two right there.",
+            "To save a video, tap “Export” at the top right, then tap “Save to Photos”."
+        ],
+        "1.1": [
+            "The app has a new name: 河馬相機. Your scripts and videos are all still here.",
+            "Not sure how to start? Tap “All templates” in a new script. There are 13 to pick from.",
+            "Your videos can zoom in on their own, and you can add a picture to a line.",
+            "Captions have three new styles, and you can change the font.",
+            "Set up “My style” in Settings, and every new video will use it.",
+            "You can export your scripts and templates as one file in Settings, then import it on your new phone."
         ]
     ]
     // i18n-on

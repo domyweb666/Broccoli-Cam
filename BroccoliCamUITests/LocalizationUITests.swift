@@ -1,8 +1,8 @@
 import XCTest
 
-/// 找換語言時漏掉的字。平常不跑，只有 ios-check.yml 選 only=i18n 才跑（環境變數 I18N_SHOTS）。
-/// 那時 App 裡多一份假英文，每句都用 ⟦ ⟧ 包住；用英文打開每個畫面，截圖，
-/// 再把畫面上有中文、卻沒被包住的字列進附件 screen-i18n-missing（示範稿子本來就是中文，會混在裡面）。
+/// 用英文打開每個畫面：截圖看版面有沒有擠壞，再把還露出中文的字列進附件 screen-i18n-missing。
+/// 平常不跑，只有 ios-check.yml 選 only=i18n 才跑（環境變數 I18N_SHOTS）。
+/// 示範稿子和 App 名字本來就是中文，會混在清單裡。
 final class LocalizationUITests: XCTestCase {
     private var missing: [String] = []
 
@@ -21,13 +21,13 @@ final class LocalizationUITests: XCTestCase {
 
     // 一個畫面一條測試：哪一個開不起來，不拖累別的。
     private let camera = ["-debugFakePreview", "YES"]
-    func testHomeMore() { visit("home", camera, taps: ["更多"]) }
-    func testHomeScripts() { visit("home", camera, taps: ["腳本"]) }
-    func testHomeMode() { visit("home", camera, taps: ["拍攝模式"]) }
-    func testFinishCaptions() { visit("finish", taps: ["字幕"]) }
-    func testFinishSound() { visit("finish", taps: ["聲音"]) }
-    func testFinishLook() { visit("finish", taps: ["畫面"]) }
-    func testFinishExport() { visit("finish", taps: ["匯出"]) }
+    func testHomeMore() { visit("home", camera, taps: ["More"]) }
+    func testHomeScripts() { visit("home", camera, taps: ["Script"]) }
+    func testHomeMode() { visit("home", camera, taps: ["Recording mode"]) }
+    func testFinishCaptions() { visit("finish", taps: ["Captions"]) }
+    func testFinishSound() { visit("finish", taps: ["Sound"]) }
+    func testFinishLook() { visit("finish", taps: ["Visuals"]) }
+    func testFinishExport() { visit("finish", taps: ["Export"]) }
     func testSettings() { visit("settings", scrolls: 4) }
     func testCut() { visit("cut") }
     func testLook() { visit("look") }
@@ -55,7 +55,7 @@ final class LocalizationUITests: XCTestCase {
         sleep(3)
         record(app, mode)
         for label in taps {
-            let key = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "⟦\(label)")).firstMatch
+            let key = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
             guard key.waitForExistence(timeout: slow(10)), key.isHittable else {
                 missing.append("\(mode)：找不到按鍵 \(label)")
                 continue
@@ -85,9 +85,8 @@ final class LocalizationUITests: XCTestCase {
     private func collect(_ element: XCUIElementSnapshot, into seen: inout Set<String>) {
         let texts: [String] = [element.label, element.value as? String ?? "", element.placeholderValue ?? ""]
         for text in texts {
-            let bare = text.replacingOccurrences(of: "⟦[^⟦⟧]*⟧", with: "", options: .regularExpression)
-            let hasNested = text.contains("⟦") && bare.contains("⟧")
-            if !hasNested, bare.range(of: "\\p{Han}", options: .regularExpression) != nil { seen.insert(text) }
+            let bare = text.replacingOccurrences(of: "河馬相機", with: "")
+            if bare.range(of: "[\\p{Han}，。、：「」？！（）]", options: .regularExpression) != nil { seen.insert(text) }
         }
         for child in element.children { collect(child, into: &seen) }
     }
