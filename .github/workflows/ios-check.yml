@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: 要跑哪些（store-shots 只截商店截圖的原圖，其他都不跑）
+        description: 要跑哪些（store-shots 只截商店截圖的原圖；i18n 只查多語：抽字、單元測試、假語言截圖）
         type: choice
-        options: [all, store-shots]
+        options: [all, store-shots, i18n]
         default: all
 
 # 只截商店截圖的那種自己一組，不會取消同一條分支正在跑的測試。
@@ -21,7 +21,7 @@ concurrency:
 jobs:
   build:
     name: 模擬器版與真機版 Release、單元測試與截圖
-    if: inputs.only != 'store-shots'
+    if: inputs.only != 'store-shots' && inputs.only != 'i18n'
     # 要用 Apple 晶片的機器：Intel（macos-26-intel）排得快，但模擬器太慢，
     # 2026-12-25 跑到 150 分鐘被切掉，匯出和聲音的畫面測試等不到結果。
     runs-on: macos-latest
@@ -140,7 +140,7 @@ jobs:
   # Intel 排得快，先拿來看編不編得過、單元測試過不過；畫面測試只跑這條分支新加的。
   quick:
     name: 快速檢查（Intel，${{ matrix.name }}）
-    if: inputs.only != 'store-shots'
+    if: inputs.only != 'store-shots' && inputs.only != 'i18n'
     runs-on: macos-26-intel
     timeout-minutes: 120
     strategy:
@@ -311,4 +311,91 @@ jobs:
             raw
             build.log
             test.log
+          if-no-files-found: ignore
+
+  # 多語檢查。手動執行、only 選 i18n 才跑：gh workflow run ios-check.yml --ref <分支> -f only=i18n
+  # artifact「i18n」：Localizable.xcstrings 是剛從程式抽出來的表，raw 是假語言截圖和漏掉的字。
+  i18n:
+    name: 多語檢查（Intel）
+    if: inputs.only == 'i18n'
+    runs-on: macos-26-intel
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 選用最新的正式版 Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: 產生 Xcode 專案
+        run: bash .github/scripts/generate-project.sh
+
+      - name: 編譯
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          print([d['udid'] for r in sorted(data) if 'iOS' in r for d in data[r] if d['name'].startswith('iPhone')][-1])
+          ")
+          echo "DEST=platform=iOS Simulator,id=$UDID" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -project BroccoliCam.xcodeproj -scheme BroccoliCam \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath dd 2>&1 | tee build.log | xcbeautify --renderer github-actions
+
+      - name: 從程式抽出所有的字
+        run: |
+          cp BroccoliCam/Resources/Localizable.xcstrings Localizable.xcstrings
+          find dd -path '*BroccoliCam.build*' -name '*.stringsdata' > stringsdata.txt
+          wc -l stringsdata.txt
+          xcrun xcstringstool help sync || true
+          ARGS=()
+          while read -r f; do ARGS+=(--stringsdata "$f"); done < stringsdata.txt
+          xcrun xcstringstool sync Localizable.xcstrings "${ARGS[@]}"
+          python3 tools/i18n_catalog.py diff BroccoliCam/Resources/Localizable.xcstrings Localizable.xcstrings > diff.txt || true
+          head -50 diff.txt
+
+      - name: 單元測試
+        if: success() || failure()
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project BroccoliCam.xcodeproj -scheme BroccoliCam -only-testing:BroccoliCamTests \
+            -derivedDataPath dd -destination "$DEST" 2>&1 | tee unit.log | xcbeautify --renderer github-actions
+
+      - name: 假語言截圖
+        if: success() || failure()
+        run: |
+          set -o pipefail
+          cp Localizable.xcstrings BroccoliCam/Resources/Localizable.xcstrings
+          python3 tools/i18n_catalog.py pseudo BroccoliCam/Resources/Localizable.xcstrings BroccoliCam/Resources/InfoPlist.xcstrings
+          bash .github/scripts/generate-project.sh
+          TEST_RUNNER_I18N_SHOTS=1 TEST_RUNNER_UITEST_SLOW=4 xcodebuild test -project BroccoliCam.xcodeproj -scheme BroccoliCam \
+            -only-testing:BroccoliCamUITests/LocalizationUITests -derivedDataPath dd -destination "$DEST" \
+            -resultBundlePath TestResults.xcresult 2>&1 | tee shots.log | xcbeautify --renderer github-actions
+
+      - name: 沒有寫死的中文、沒有沒排過的小數
+        if: success() || failure()
+        run: |
+          python3 tools/i18n_catalog.py specs Localizable.xcstrings
+          python3 tools/i18n_check.py
+
+      - name: 匯出附件
+        if: always()
+        run: |
+          mkdir -p raw
+          if [ -d TestResults.xcresult ]; then xcrun xcresulttool export attachments --path TestResults.xcresult --output-path raw || true; fi
+
+      - name: 留下紀錄和截圖
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: i18n
+          path: |
+            Localizable.xcstrings
+            diff.txt
+            build.log
+            unit.log
+            shots.log
+            raw
           if-no-files-found: ignore
