@@ -425,8 +425,7 @@ enum UnsavedText {
     static func dayTime(_ date: Date) -> String {
         let calendar = Calendar.current
         let formatter = DateFormatter()
-        formatter.locale = AppLanguage.code.hasPrefix("zh")
-            ? Locale(identifier: "zh_Hant_TW") : Locale(identifier: AppLanguage.code)
+        formatter.locale = AppLanguage.dateLocale
         formatter.dateFormat = "HH:mm"
         let time: String = formatter.string(from: date)
         if calendar.isDateInToday(date) { return L("今天 \(time)") }

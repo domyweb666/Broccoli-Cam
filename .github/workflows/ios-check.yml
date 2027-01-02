@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: 要跑哪些（quick 編譯加單元測試；all 整套，送審前才跑；store-shots 商店截圖原圖；i18n 多語：抽字、單元測試、英文截圖）
+        description: 要跑哪些（quick 編譯加單元測試；all 整套，送審前才跑；store-shots 商店截圖原圖；i18n 多語：抽字、單元測試、一種語言的截圖）
         type: choice
         options: [quick, all, store-shots, i18n]
         default: quick
@@ -18,10 +18,15 @@ on:
         description: quick 要多跑的畫面測試，空白隔開，例如 PaywallUITests ScreensUITests/testHome
         type: string
         default: ''
+      lang:
+        description: i18n 要截哪種語言的畫面，一次一種
+        type: choice
+        options: [en, ja, ko]
+        default: en
 
-# 只截商店截圖的那種自己一組，不會取消同一條分支正在跑的測試。
+# 只截商店截圖的那種自己一組，不會取消同一條分支正在跑的測試。日文、韓文的截圖也各一組，不會互相取消。
 concurrency:
-  group: ios-check-${{ github.ref }}-${{ inputs.only || 'quick' }}
+  group: ios-check-${{ github.ref }}-${{ inputs.only || 'quick' }}${{ inputs.only == 'i18n' && inputs.lang != 'en' && format('-{0}', inputs.lang) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -309,7 +314,8 @@ jobs:
           if-no-files-found: ignore
 
   # 多語檢查。手動執行、only 選 i18n 才跑：gh workflow run ios-check.yml --ref <分支> -f only=i18n
-  # artifact「i18n」：Localizable.xcstrings 是剛從程式抽出來的表，raw 是英文截圖和還露出中文的字。
+  # 日文、韓文加 -f lang=ja、-f lang=ko，不加是英文。一次一種、1 台機器，artifact 多一截 -ja、-ko。
+  # artifact「i18n」：Localizable.xcstrings 是剛從程式抽出來的表，raw 是截圖和還露出中文的字。
   i18n:
     name: 多語檢查（Intel）
     if: inputs.only == 'i18n'
@@ -358,10 +364,13 @@ jobs:
           xcodebuild test-without-building -project BroccoliCam.xcodeproj -scheme BroccoliCam -only-testing:BroccoliCamTests \
             -derivedDataPath dd -destination "$DEST" 2>&1 | tee unit.log | xcbeautify --renderer github-actions
 
-      - name: 英文截圖
+      - name: 截圖（一種語言）
         if: success() || failure()
+        env:
+          SCREEN: ${{ inputs.lang || 'en' }}
         run: |
           set -o pipefail
+          case "$SCREEN" in ja) REGION=JP ;; ko) REGION=KR ;; *) REGION=US ;; esac
           # 跟 quick 一樣，示範影片先做好。
           UDID="${DEST##*id=}"
           BUNDLE=org.domyweb.broccolicam
@@ -374,8 +383,8 @@ jobs:
             sleep 15
           done
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
-          TEST_RUNNER_I18N_SHOTS=1 TEST_RUNNER_UITEST_SLOW=4 xcodebuild test-without-building -project BroccoliCam.xcodeproj -scheme BroccoliCam \
-            -testLanguage en -testRegion US -only-testing:BroccoliCamUITests/LocalizationUITests -derivedDataPath dd -destination "$DEST" \
+          TEST_RUNNER_I18N_SHOTS=1 TEST_RUNNER_I18N_LANG="$SCREEN" TEST_RUNNER_UITEST_SLOW=4 xcodebuild test-without-building -project BroccoliCam.xcodeproj -scheme BroccoliCam \
+            -testLanguage "$SCREEN" -testRegion "$REGION" -only-testing:BroccoliCamUITests/LocalizationUITests -derivedDataPath dd -destination "$DEST" \
             -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath TestResults.xcresult 2>&1 | tee shots.log | xcbeautify --renderer github-actions
 
@@ -395,7 +404,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: i18n
+          name: i18n${{ inputs.lang != 'en' && format('-{0}', inputs.lang) || '' }}
           path: |
             Localizable.xcstrings
             diff.txt

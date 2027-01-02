@@ -15,6 +15,18 @@
             "state" : "translated",
             "value" : "河馬相機"
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "河馬相機"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "河馬相機"
+          }
         }
       }
     },
@@ -31,6 +43,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The camera is used to record your videos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "話しているようすを動画に撮るために、カメラを使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "말하는 모습을 영상으로 녹화하려면 카메라가 필요해요."
           }
         }
       }
@@ -49,6 +73,18 @@
             "state" : "translated",
             "value" : "The mic is used to record your voice."
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声を録音するために、マイクを使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목소리를 녹음하려면 마이크가 필요해요."
+          }
         }
       }
     },
@@ -66,6 +102,18 @@
             "state" : "translated",
             "value" : "Speech recognition lets the script follow your voice, checks for lines you missed or misread, and times the captions to your video."
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識を使うと、読んでいる所に合わせて台本が進みます。台本を使って、字幕を動画の声に合わせることもできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프롬프터가 지금 읽는 곳을 따라가고, 대본으로 영상에 맞는 자막을 만들려면 음성 인식이 필요해요."
+          }
         }
       }
     },
@@ -82,6 +130,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This lets the app save your finished videos to Photos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撮った動画を「写真」に保存するために使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "녹화한 영상을 사진 보관함에 저장하려면 권한이 필요해요."
           }
         }
       }

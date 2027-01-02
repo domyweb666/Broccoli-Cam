@@ -204,7 +204,7 @@ struct PassView: View {
                 .padding(.horizontal, 16)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
-                item(L("剪輯"), icon: "scissors", detail: L("一鍵整理、剪一剪、口頭禪"))
+                item(L("剪輯"), icon: "scissors", detail: Self.cutDetail)
                 item(L("補錄"), icon: "mic")
                 item(L("聲音優化"), icon: "waveform")
                 item(L("字幕"), icon: "captions.bubble", detail: L("燒進影片、SRT 字幕檔"))
@@ -214,6 +214,10 @@ struct PassView: View {
             .background(CutLook.sheet, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
+
+    /// 付錢前不知道他講哪種語言，照畫面的語言猜：那種語言還不會找口頭禪，就不要列出來。
+    private static let cutDetail: String = SpokenLanguage.ofScreen.findsFillers
+        ? L("一鍵整理、剪一剪、口頭禪") : L("一鍵整理、剪一剪")
 
     private func item(_ title: String, icon: String, detail: String? = nil, isLast: Bool = false) -> some View {
         VStack(spacing: 0) {

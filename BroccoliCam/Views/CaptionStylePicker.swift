@@ -20,8 +20,11 @@ struct CaptionStylePicker: View {
             // 底色只有彩色底看得到，別款不列。
             if style.look == .tint { boxColorRow }
             fontRow
-            emphasisRow
-            if style.emphasize { markColorRow }
+            // 日文、韓文還不會挑重點字，不列。
+            if fontLanguage.picksEmphasis {
+                emphasisRow
+                if style.emphasize { markColorRow }
+            }
             resetButton(L("顏色字型回到預設"), isDefault: isDefaultInk) { resetInk() }
             sizeRow
             CaptionSliderRow(title: L("字級"), value: scaleBinding, range: CaptionStyle.scaleRange,
@@ -107,7 +110,8 @@ struct CaptionStylePicker: View {
             style.look = look
         } label: {
             VStack(spacing: 8) {
-                CaptionLookSample(style: sample(look), fontName: CaptionFontStore.shared.usableName(shownFont))
+                CaptionLookSample(style: sample(look), fontName: CaptionFontStore.shared.usableName(shownFont),
+                                  marksWord: fontLanguage.picksEmphasis)
                     .frame(maxWidth: .infinity, minHeight: 64)
                     .background(Color(white: 0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay {
@@ -353,12 +357,14 @@ private struct CaptionLookSample: View {
     let style: CaptionStyle
     /// 現在真的畫得出來的字型。字型下載好時這個值會變，SwiftUI 才知道要重畫。
     let fontName: String
+    /// 這種語言會不會挑重點字。不會的樣本也不放大，免得以為有。
+    let marksWord: Bool
 
     private static let canvas = CGSize(width: 600, height: 600)
 
     var body: some View {
         // 翻譯時「重點」要是「看重點」裡的一截，不然樣本沒有放大的字。
-        if let drawn = CaptionRenderer.preview(text: L("看重點"), emphasis: L("重點"), style: style,
+        if let drawn = CaptionRenderer.preview(text: L("看重點"), emphasis: marksWord ? L("重點") : nil, style: style,
                                                canvas: Self.canvas) {
             Image(decorative: drawn.image, scale: 3)
         } else {

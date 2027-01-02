@@ -36,6 +36,7 @@ struct ScriptTemplate: Identifiable, Equatable {
 /// 不提醒長度：短影音不限時數。
 enum ScriptTemplates {
     /// 一種語言一套內文，照畫面語言挑。整篇用當地人的講法重寫，不逐句翻；要加語言就在 byLanguage 多放一套。
+    /// 日文、韓文的在 JapaneseContent.swift、KoreanContent.swift。
     /// 提示行一樣用全形（），要填的地方一樣用＿，範本頁靠這兩個認（TemplateLine）。
     struct Writing {
         let note: String
@@ -43,7 +44,9 @@ enum ScriptTemplates {
         let bodies: [String: String]
     }
 
-    static let byLanguage: [String: Writing] = [AppLanguage.source: chinese, "en": english]
+    static let byLanguage: [String: Writing] = [
+        AppLanguage.source: chinese, "en": english, "ja": japanese, "ko": korean
+    ]
     private static let current: Writing = byLanguage[AppLanguage.code] ?? chinese
 
     /// 每一份的第一行。

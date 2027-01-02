@@ -378,8 +378,7 @@ private struct ScriptRow: View {
 private enum ScriptRelativeTime {
     private static let formatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = AppLanguage.code.hasPrefix("zh")
-            ? Locale(identifier: "zh_Hant_TW") : Locale(identifier: AppLanguage.code)
+        formatter.locale = AppLanguage.dateLocale
         formatter.dateTimeStyle = .named
         formatter.unitsStyle = .full
         return formatter

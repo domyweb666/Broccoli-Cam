@@ -273,8 +273,10 @@ private struct QuickButton: View {
             .accessibilityHidden(true)
     }
 
-    /// 中文的「強」一個字，圓的剛好；外文是一個單字，圓的包不住。
-    private static let badgeShape: AnyShape = AppLanguage.isChinese ? AnyShape(Circle()) : AnyShape(Capsule())
+    /// 「強」一個字（中文、日文），圓的剛好；英文、韓文是好幾個字，圓的包不住。
+    private static func badgeShape(_ badge: String) -> AnyShape {
+        badge.count == 1 ? AnyShape(Circle()) : AnyShape(Capsule())
+    }
 
     private var icon: some View {
         Image(systemName: systemImage)
@@ -292,7 +294,7 @@ private struct QuickButton: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .padding(3)
-                        .background(.black.opacity(0.75), in: Self.badgeShape)
+                        .background(.black.opacity(0.75), in: Self.badgeShape(badge))
                 }
             }
     }

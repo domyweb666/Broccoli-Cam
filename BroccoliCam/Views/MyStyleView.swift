@@ -81,7 +81,10 @@ struct MyStyleView: View {
     private var pushCard: some View {
         VStack(alignment: .leading, spacing: 4) {
             toggle(L("一鍵整理時自動推近"), isOn: $preset.pushIn)
-            note(L("按「一鍵整理」時，剪接的地方和講到重點的句子，畫面會放大一點。"))
+            // 日文、韓文還不會挑重點字，只有剪接的地方會推近。
+            note(settings.spokenLanguage.picksEmphasis
+                 ? L("按「一鍵整理」時，剪接的地方和講到重點的句子，畫面會放大一點。")
+                 : L("按「一鍵整理」時，剪接的地方畫面會放大一點。"))
         }
         .modifier(MyStyleCard())
     }
@@ -294,7 +297,9 @@ private enum MyStyleSketch {
 
     private static func paint(_ wanted: MyStyleWanted) -> [MyStyleLayer] {
         var made: [MyStyleLayer] = []
-        if let caption = CaptionRenderer.preview(text: L("每天先做 1 件事"), emphasis: L("1 件事"), style: wanted.style,
+        // 樣式的字型已經換成口播那種語言的。那種語言還不會挑重點字，就不放大。
+        let marked: String? = wanted.style.font.language.picksEmphasis ? L("1 件事") : nil
+        if let caption = CaptionRenderer.preview(text: L("每天先做 1 件事"), emphasis: marked, style: wanted.style,
                                                  canvas: canvas) {
             made.append(MyStyleLayer(id: 0, image: caption.image, frame: caption.frame))
         }

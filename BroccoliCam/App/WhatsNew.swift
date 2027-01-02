@@ -19,13 +19,16 @@
 //
 // 1.0 是第一版，沒有舊版可以更新上來，不用寫。
 //
-// 一種語言一份，照畫面語言挑。加新版本時每一份都要加，條數一樣（EnglishContentTests 會對）。
+// 一種語言一份，照畫面語言挑。加新版本時每一份都要加，條數一樣（EnglishContentTests、JapaneseKoreanContentTests 會對）。
+// 中文、英文在這個檔；日文、韓文在 Models/JapaneseContent.swift、KoreanContent.swift。
 // 要加語言：照 chinese 的樣子再寫一份，放進 byLanguage。
 
 enum WhatsNew {
     static let notes: KeyValuePairs<String, [String]> = byLanguage[AppLanguage.code] ?? chinese
 
-    static let byLanguage: [String: KeyValuePairs<String, [String]>] = [AppLanguage.source: chinese, "en": english]
+    static let byLanguage: [String: KeyValuePairs<String, [String]>] = [
+        AppLanguage.source: chinese, "en": english, "ja": japanese, "ko": korean
+    ]
 
     // i18n-off: 整份內容，別的語言另外寫一份
     private static let chinese: KeyValuePairs<String, [String]> = [

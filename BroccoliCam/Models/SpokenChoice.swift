@@ -52,6 +52,9 @@ extension SpokenLanguage {
         return .taiwanMandarin
     }
 
+    /// 只看畫面語言猜他會講哪種。還沒有稿子、也還沒設定的地方用（付費頁）。
+    static let ofScreen: SpokenLanguage = pick(script: "", choice: .auto, screen: AppLanguage.code)
+
     /// 照現在的設定和畫面語言挑。
     static func pick(script: String, outline: String? = nil) -> SpokenLanguage {
         pick(script: script, choice: .stored, screen: AppLanguage.code, outline: outline)

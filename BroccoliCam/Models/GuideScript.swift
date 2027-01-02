@@ -9,13 +9,16 @@ enum GuideScript {
     static let version = 3
 
     /// 一種語言一篇，照畫面語言挑。整篇用當地人的講法重寫，不逐句翻；要加語言就在 byLanguage 多放一份。
+    /// 日文、韓文的在 JapaneseContent.swift、KoreanContent.swift。
     struct Writing {
         let title: String
         let body: String
     }
 
-    /// 英文那篇引號裡的鍵名，要跟翻譯表裡那顆鍵的英文一樣。
-    static let byLanguage: [String: Writing] = [AppLanguage.source: chinese, "en": english]
+    /// 外文那幾篇引號裡的鍵名，要跟翻譯表裡那顆鍵的譯文一樣。
+    static let byLanguage: [String: Writing] = [
+        AppLanguage.source: chinese, "en": english, "ja": japanese, "ko": korean
+    ]
     private static let current: Writing = byLanguage[AppLanguage.code] ?? chinese
 
     static var title: String { current.title }

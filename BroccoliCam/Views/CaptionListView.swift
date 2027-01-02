@@ -172,9 +172,7 @@ private struct CaptionEntryRow: View {
     private var dateText: String {
         guard let project = entry.project else { return "—" }
         // 中文版固定照台灣的寫法，其他語言照各自的習慣。
-        let locale: Locale = AppLanguage.code.hasPrefix("zh")
-            ? Locale(identifier: "zh_Hant_TW") : Locale(identifier: AppLanguage.code)
-        let style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale)
+        let style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: AppLanguage.dateLocale)
         return project.createdAt.formatted(style)
     }
 

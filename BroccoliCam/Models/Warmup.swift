@@ -42,6 +42,7 @@ enum Warmup {
     static let smileSeconds: Double = 3
 
     /// 開口唸的字，一種語言一份。現在先照畫面語言挑；要加語言就在 byLanguage 多放一份。
+    /// 日文、韓文的在 JapaneseContent.swift、KoreanContent.swift。
     struct Writing {
         /// 拉長音唸的三個母音，照這個順序。
         let vowels: [String]
@@ -49,7 +50,9 @@ enum Warmup {
         let twisters: [String]
     }
 
-    static let byLanguage: [String: Writing] = [AppLanguage.source: chinese, "en": english]
+    static let byLanguage: [String: Writing] = [
+        AppLanguage.source: chinese, "en": english, "ja": japanese, "ko": korean
+    ]
     private static let current: Writing = byLanguage[AppLanguage.code] ?? chinese
 
     static var vowels: [String] { current.vowels }

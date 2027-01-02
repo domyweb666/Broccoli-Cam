@@ -236,7 +236,9 @@ struct LookEditorView: View {
     private var pushCard: some View {
         card {
             toggleRow(L("自動推近"), isOn: Binding(get: { model.project.visuals.pushIn }, set: { model.setPushIn($0) }))
-            small(L("剪掉的地方和重點句，畫面會稍微放大。"))
+            // 日文、韓文還不會挑重點字，只有剪掉的地方會推近。
+            small(model.project.spokenLanguage.picksEmphasis
+                  ? L("剪掉的地方和重點句，畫面會稍微放大。") : L("剪掉的地方，畫面會稍微放大。"))
             if model.project.visuals.pushIn {
                 Text(pushStatus)
                     .font(.footnote.weight(.semibold))
