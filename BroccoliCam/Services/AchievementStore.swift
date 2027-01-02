@@ -76,9 +76,14 @@ struct Achievement: Identifiable, Hashable {
     }
 
     /// Assets.xcassets 裡的郵票圖名稱。
-    var imageName: String { "sticker-" + id }
+    var imageName: String { Achievement.stampImage(id, locked: false) }
     /// 沒拿到時用的深灰那張。兩張都由 tools/achievement_stamps.py 畫。
-    var lockedImageName: String { imageName + "-locked" }
+    var lockedImageName: String { Achievement.stampImage(id, locked: true) }
+
+    /// 郵票左上角的「10 段」畫在圖裡，所以照畫面語言換整張圖。中文用原本的，其他語言都用英文那套（-en）。
+    static func stampImage(_ id: String, locked: Bool, chinese: Bool = AppLanguage.isChinese) -> String {
+        "sticker-" + id + (locked ? "-locked" : "") + (chinese ? "" : "-en")
+    }
 
     static func named(_ id: String) -> Achievement? {
         all.first { $0.id == id }

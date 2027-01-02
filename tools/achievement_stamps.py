@@ -4,8 +4,9 @@
 尺寸要跟 AchievementStyle.swift 的 stampSize 一樣。
 陰影、郵戳、沒拿到那圈會亮的小孔都由 App 畫，圖裡不帶。
 跑 python tools/achievement_stamps.py 會重新匯出 Assets.xcassets 的 sticker-<id>（拿到的）和 sticker-<id>-locked（沒拿到的）。
+左上角的「10 段」是畫在圖裡的，所以英文另外一套，檔名後面多 -en。只要其中一種語言：python tools/achievement_stamps.py en（中文是 zh）。
 要裝 playwright 和 Noto Sans TC 字型。改圖就改這支再重跑，不要直接改 png。"""
-import json, os
+import json, os, sys
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'BroccoliCam', 'Assets.xcassets')
 # 郵票 1 單位輸出幾 px。詳情頁的橫郵票最寬 330pt，三倍差不多是 1080px
 SCALE = 6
@@ -80,6 +81,13 @@ LIST = [('firstRecording', TALL, RECORD, '1', '段', phone), ('tenRecordings', T
         ('firstCut', WIDE, EDIT, '1', '刀', cut), ('firstPatch', WIDE, EDIT, '1', '句', patch), ('firstCaption', WIDE, EDIT, '1', '次', caption), ('firstTidy', WIDE, EDIT, '1', '鍵', tidy),
         ('firstExport', TALL, EXPORT, '1', '支', export), ('tenExports', TALL, EXPORT, '10', '支', ten), ('longTake', TALL, EXPORT, '1', '分', minute)]
 
+# 左上角的單位，英文版。說法跟翻譯表的 achievement.unit.* 一樣，長度要留在圖案上面那一條裡
+EN = {'firstRecording': 'recording', 'tenRecordings': 'recordings', 'fiftyRecordings': 'recordings', 'days7': 'days', 'days30': 'days',
+      'firstCut': 'cut', 'firstPatch': 'line', 'firstCaption': 'video', 'firstTidy': 'tap',
+      'firstExport': 'video', 'tenExports': 'videos', 'longTake': 'min'}
+# 語言：檔名後面加什麼
+LANGS = {'zh': '', 'en': '-en'}
+
 def paper(w, h, r=2.7, pitch=8.2):
     """打孔的紙邊"""
     d = 'M0 0'
@@ -89,8 +97,10 @@ def paper(w, h, r=2.7, pitch=8.2):
         d += f'l{dx * a:.2f} {dy * a:.2f}a{r} {r} 0 0 0 {dx * 2 * r:.2f} {dy * 2 * r:.2f}l{dx * a:.2f} {dy * a:.2f}' * n
     return p(d + 'z', PAPER)
 
-def stamp(item, off=False):
+def stamp(item, off=False, lang='zh'):
     i, (w, h), colors, n, u, draw = item
+    if lang == 'en':
+        u = EN[i]
     k, m = LOCKED if off else colors, 7.5
     g = rr(0, 0, w, h, 4, k['BG']) if off else paper(w, h) + rr(m, m, w - 2 * m, h - 2 * m, 1.5, k['BG'])
     if off and i == 'longTake':
@@ -101,20 +111,20 @@ def stamp(item, off=False):
         g += f'<text x="14" y="25" fill="{k["T"]}" font-weight="900" font-size="16">{n}<tspan font-size="9" dx="2" font-weight="700">{u}</tspan></text>'
     return f'<svg width="{w * SCALE}" height="{h * SCALE}" viewBox="0 0 {w} {h}" style="display:block">{g}</svg>'
 
-def export_all():
+def export_all(langs=tuple(LANGS)):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as w:
         b = w.chromium.launch(); g = b.new_page(device_scale_factor=1)
         for item in LIST:
             g.set_viewport_size({'width': item[1][0] * SCALE, 'height': item[1][1] * SCALE})
-            for off in (False, True):
-                name = 'sticker-' + item[0] + ('-locked' if off else '')
+            for lang, off in ((lang, off) for lang in langs for off in (False, True)):
+                name = 'sticker-' + item[0] + ('-locked' if off else '') + LANGS[lang]
                 folder = os.path.join(ASSETS, name + '.imageset'); os.makedirs(folder, exist_ok=True)
-                g.set_content('<meta charset="utf-8"><style>*{margin:0}body{background:transparent;font-family:"Noto Sans TC",sans-serif}</style>' + stamp(item, off))
+                g.set_content('<meta charset="utf-8"><style>*{margin:0}body{background:transparent;font-family:"Noto Sans TC",sans-serif}</style>' + stamp(item, off, lang))
                 g.wait_for_timeout(80)
                 g.screenshot(path=os.path.join(folder, name + '.png'), omit_background=True)
                 with open(os.path.join(folder, 'Contents.json'), 'w', encoding='utf-8', newline='\n') as f:
                     json.dump({'images': [{'filename': name + '.png', 'idiom': 'universal'}], 'info': {'author': 'xcode', 'version': 1}}, f, indent=2)
         b.close()
 if __name__ == '__main__':
-    export_all()
+    export_all(sys.argv[1:] or tuple(LANGS))
