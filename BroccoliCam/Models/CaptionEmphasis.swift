@@ -254,23 +254,31 @@ enum CaptionEmphasis {
 
 extension CaptionProject {
     /// 整個專案重複出現的詞。用全部沒藏起來的句子和稿子算，不管是哪一條路要畫，挑出來的都一樣。
-    var emphasisKeywords: [String: Int] {
-        CaptionEmphasis.keywords(script: script, captions: lines.filter { !$0.isHidden }.map(\.text))
+    var emphasisKeywords: [String: Int] { emphasisKeywords(spokenLanguage) }
+
+    private func emphasisKeywords(_ language: SpokenLanguage) -> [String: Int] {
+        CaptionEmphasis.keywords(script: script, captions: lines.filter { !$0.isHidden }.map(\.text), language: language)
     }
 
     /// 這句要放大的詞。樣式關掉、或這句沒有可以放大的，回 nil。
     func emphasisWord(of line: CaptionLine, keywords: [String: Int]? = nil) -> String? {
+        emphasisWord(of: line, keywords: keywords, language: spokenLanguage)
+    }
+
+    private func emphasisWord(of line: CaptionLine, keywords: [String: Int]?, language: SpokenLanguage) -> String? {
         guard style.emphasize else { return nil }
-        return CaptionEmphasis.resolve(text: line.text, pick: line.emphasis, keywords: keywords ?? emphasisKeywords)
+        return CaptionEmphasis.resolve(text: line.text, pick: line.emphasis,
+                                       keywords: keywords ?? emphasisKeywords(language), language: language)
     }
 
     /// 要交給畫字幕那條路的句子：每句的 emphasis 換成真的要放大的詞（沒有就是空字串）。
     /// 校對頁的預覽、完成頁的預覽、匯出都從這裡拿，三邊放大的字才一樣。
     func withEmphasis(_ lines: [CaptionLine]) -> [CaptionLine] {
-        let keywords: [String: Int] = style.emphasize ? emphasisKeywords : [:]
+        let language: SpokenLanguage = spokenLanguage
+        let keywords: [String: Int] = style.emphasize ? emphasisKeywords(language) : [:]
         return lines.map { line in
             var stamped = line
-            stamped.emphasis = emphasisWord(of: line, keywords: keywords) ?? ""
+            stamped.emphasis = emphasisWord(of: line, keywords: keywords, language: language) ?? ""
             return stamped
         }
     }

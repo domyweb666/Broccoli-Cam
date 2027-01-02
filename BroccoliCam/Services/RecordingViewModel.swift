@@ -112,8 +112,10 @@ final class RecordingViewModel: ObservableObject {
     @Published private(set) var followLost = false
     /// 語音辨識權限被拒或受限。跟讀鈕換成灰底加斜線，不再假裝亮著（研究 21 改善 6）。
     @Published private(set) var speechDenied = false
-    /// 這支手機跟讀要把聲音送到 Apple 辨識。開 App 時看一次就好。
+    /// 這支手機跟讀要把聲音送到 Apple 辨識。每種語言不一樣，換語言才重看。
     private(set) var followNeedsNetwork = false
+    /// followNeedsNetwork 是哪種語言的。還沒看過是 nil。
+    private var followNetworkID: String?
     @Published var review: RecordedVideo?
     /// 主畫面控制列上方的復原條（例：「已丟掉上一條 0:42・復原」「已錄的 2 段先收起來・復原」）。
     @Published var undo: UndoNote?
@@ -132,7 +134,7 @@ final class RecordingViewModel: ObservableObject {
         didSet {
             // 換稿了：語音跟隨要用的拼音先在背景算好，開錄那一刻才不用在主執行緒整篇轉。
             if pieces != oldValue {
-                SpokenScriptCache.shared.prepare(pieces.filter { !$0.isPoint }.map(\.text))
+                prepareFollow()
             }
         }
     }
@@ -305,6 +307,31 @@ final class RecordingViewModel: ObservableObject {
         pieces.map(\.captionScript).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
+    /// 現在這支影片講哪種語言。一支影片一種，看整篇稿子；設定裡選了就照選的。
+    var spokenLanguage: SpokenLanguage {
+        .pick(script: joinedScript, choice: settings?.spokenChoice ?? .stored, screen: AppLanguage.code)
+    }
+
+    /// 設定裡的口播語言改了：跟讀要用的音重算，錄好的重新檢查。
+    func spokenChoiceChanged() {
+        prepareFollow()
+        syncChecks()
+    }
+
+    /// 換稿、換語言：跟讀要用的音先在背景算好。
+    private func prepareFollow() {
+        let language: SpokenLanguage = spokenLanguage
+        SpokenScriptCache.shared.prepare(pieces.filter { !$0.isPoint }.map(\.text), language: language)
+        refreshFollowNetwork(language)
+    }
+
+    private func refreshFollowNetwork(_ language: SpokenLanguage) {
+        // 設定還沒接上，語言不準，等 attach。
+        guard settings != nil, followNetworkID != language.id else { return }
+        followNetworkID = language.id
+        followNeedsNetwork = SpeechFollower.needsNetwork(language: language)
+    }
+
     var allRecorded: Bool {
         isSegmented && takes.count == pieces.count
     }
@@ -318,7 +345,7 @@ final class RecordingViewModel: ObservableObject {
         self.camera = camera
         self.settings = settings
         isOff = Self.shelvesTakes(settings)
-        followNeedsNetwork = SpeechFollower.needsNetwork
+        refreshFollowNetwork(spokenLanguage)
         refreshSpeechPermission()
         camera.onRecordingFinished = { [weak self] url, note in
             self?.recordingFinished(url, damaged: note != nil)
@@ -1324,20 +1351,30 @@ final class RecordingViewModel: ObservableObject {
         // 和校對頁用同一個斷行長度，兩邊抓到的才會一樣。
         let portrait = Int(settings.captionCharsPortrait)
         let landscape = Int(settings.captionCharsLandscape)
-        func add(_ url: URL, _ script: String, isLandscape: Bool) {
+        // 一支影片一種語言，各段不分開猜。
+        let current: SpokenLanguage = spokenLanguage
+        func add(_ url: URL, _ script: String, isLandscape: Bool, language: SpokenLanguage) {
             // 提綱的重點沒有稿子，不檢查。
-            guard TakeChecker.canCheck(script) else { return }
+            guard TakeChecker.canCheck(script, language: language) else { return }
             jobs.append(TakeChecker.Job(url: url, script: script, maxChars: isLandscape ? landscape : portrait,
-                                        hearing: hearings[url.lastPathComponent]))
+                                        hearing: hearings[url.lastPathComponent], languageID: language.id))
         }
         if let pending, pieces.indices.contains(currentIndex) {
-            add(pending.url, pieces[currentIndex].captionScript, isLandscape: lockedAngle != 0)
+            add(pending.url, pieces[currentIndex].captionScript, isLandscape: lockedAngle != 0, language: current)
         }
         // 接好的那種看各段就好，不用整支再聽一次。
-        if let review, !review.isStitched { add(review.url, review.script, isLandscape: review.isLandscape) }
+        if let review, !review.isStitched {
+            // 也在分段裡的照這支的語言，同一個檔不可以一下這種、一下那種。之前錄的看它自己的稿子。
+            let file: String = review.url.lastPathComponent
+            let isHere: Bool = pending?.url.lastPathComponent == file
+                || takes.values.contains { $0.url.lastPathComponent == file }
+            let language: SpokenLanguage = isHere ? current
+                : .pick(script: review.script, choice: settings.spokenChoice, screen: AppLanguage.code)
+            add(review.url, review.script, isLandscape: review.isLandscape, language: language)
+        }
         for index in takes.keys.sorted() where pieces.indices.contains(index) {
             if let take = takes[index] {
-                add(take.url, pieces[index].captionScript, isLandscape: takesLandscape ?? false)
+                add(take.url, pieces[index].captionScript, isLandscape: takesLandscape ?? false, language: current)
             }
         }
         return jobs
@@ -1350,10 +1387,12 @@ final class RecordingViewModel: ObservableObject {
         persist()
     }
 
-    /// 對字幕時聽到的，自己還沒聽過才收。
+    /// 對字幕時聽到的，自己還沒聽過才收。當成別種語言聽的不收，也不算聽過。
     func adoptHearing(_ hearing: TakeHearing, for file: String) {
-        guard hearing.isComplete, !(hearings[file]?.isComplete ?? false),
-              checker.checks[file] != nil else { return }
+        guard hearing.isComplete, let check = checker.checks[file] else { return }
+        let language: String = SpokenLanguage.named(check.languageID).id
+        guard hearing.languageID == language else { return }
+        if let known = hearings[file], known.isComplete, known.languageID == language { return }
         keepHearing(hearing, for: file)
     }
 
@@ -1789,7 +1828,8 @@ final class RecordingViewModel: ObservableObject {
             return
         } else {
             // 已經唸進這段了就先回這段開頭，還在開頭附近才到上一段。
-            target = spokenCount(from: starts[current], to: here, in: text) > 3 ? current : current - 1
+            target = spokenCount(from: starts[current], to: here, in: text) > spokenLanguage.follow.enteredKeys
+                ? current : current - 1
         }
         moveReading(to: starts[target])
         if currentIsPoint {
@@ -1823,7 +1863,8 @@ final class RecordingViewModel: ObservableObject {
     /// 這兩個位置之間有幾個會唸出來的字。
     private func spokenCount(from start: Int, to end: Int, in text: String) -> Int {
         guard end > start else { return 0 }
-        return SpokenScriptCache.shared.keys(for: text).filter { $0.utf16Offset >= start && $0.utf16Offset < end }.count
+        return SpokenScriptCache.shared.keys(for: text, language: spokenLanguage)
+            .filter { $0.utf16Offset >= start && $0.utf16Offset < end }.count
     }
 
     /// 提詞捲過去，語音跟隨也從那裡接著聽。
@@ -1994,7 +2035,10 @@ final class RecordingViewModel: ObservableObject {
         #if targetEnvironment(simulator)
         if startFakeFollow(text: text, from: here) { return }
         #endif
-        guard follower.start(text: text, from: here, charsPerMinute: settings?.speechRate ?? 220) else {
+        let language: SpokenLanguage = spokenLanguage
+        refreshFollowNetwork(language)
+        guard follower.start(text: text, from: here, charsPerMinute: settings?.speechRate ?? 220,
+                             language: language) else {
             camera.log("語音跟隨無法啟動，使用固定速度")
             // 有權限卻開不起來（辨識暫時不能用）：這一條算跟丟，鈕照實換樣子。
             if phase == .recording, SpeechFollower.isAuthorized { followLost = true }

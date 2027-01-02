@@ -1029,7 +1029,7 @@ struct VideoReviewView: View {
         didStart = true
         showNotice = video.notice != nil
         finish.player.play()
-        sendsAudioOut = CaptionBridge.sendsAudioOut
+        sendsAudioOut = CaptionBridge.sendsAudioOut(language: .pick(script: video.script))
         Task { @MainActor in
             await finish.refresh()
             // 「我的風格」有大標題或人名條的，新影片先放好，直接匯出也會有。

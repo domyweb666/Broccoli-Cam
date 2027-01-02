@@ -781,7 +781,7 @@ final class CaptionEditorModel: ObservableObject {
         change { project in
             project.lines.removeAll { $0.id == next.id }
             guard let index = project.lines.firstIndex(where: { $0.id == lineID }) else { return }
-            project.lines[index] = CaptionEditing.merged(line, next)
+            project.lines[index] = CaptionEditing.merged(line, next, language: project.spokenLanguage)
         }
         cursor = 0
     }

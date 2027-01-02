@@ -140,6 +140,8 @@ struct TakeCheck: Equatable {
     var earlier: TakeReport?
     /// 沒檢查到之後再試過幾次。
     var retries = 0
+    /// 當成哪種語言檢查的（SpokenLanguage.id）。nil 是國語。
+    var languageID: String?
 
     var report: TakeReport? {
         if case .done(let report) = state { return report }

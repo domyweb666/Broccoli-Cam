@@ -94,19 +94,20 @@ enum CaptionEditing {
     }
 
     /// 併成一句。任何一句還沒確認，併完就還要看。
-    static func merged(_ first: CaptionLine, _ second: CaptionLine) -> CaptionLine {
+    static func merged(_ first: CaptionLine, _ second: CaptionLine,
+                       language: SpokenLanguage = .current) -> CaptionLine {
         var result = first
-        result.text = joined(first.text, second.text)
+        result.text = joined(first.text, second.text, language)
         result.start = min(first.start, second.start)
         result.end = max(first.end, second.end)
         result.words = (first.words + second.words).sorted { $0.start < $1.start }
         if let a = first.scriptText, let b = second.scriptText {
-            result.scriptText = joined(a, b)
+            result.scriptText = joined(a, b, language)
         } else {
             result.scriptText = nil
         }
         if let a = first.heardText, let b = second.heardText {
-            result.heardText = joined(a, b)
+            result.heardText = joined(a, b, language)
         } else {
             result.heardText = nil
         }
@@ -134,7 +135,9 @@ enum CaptionEditing {
         return result
     }
 
-    private static func joined(_ first: String, _ second: String) -> String {
+    private static func joined(_ first: String, _ second: String, _ language: SpokenLanguage) -> String {
+        // 英文、韓文的句尾留著標點，「home.」後面也要空一格。
+        if language.spacesWords { return language.join([first, second]) }
         guard let left = first.last, let right = second.first else { return first + second }
         // 英文字接英文字才需要空格。
         let needsSpace = left.isASCII && right.isASCII && (left.isLetter || left.isNumber)

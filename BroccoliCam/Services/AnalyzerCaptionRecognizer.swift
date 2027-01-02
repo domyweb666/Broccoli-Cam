@@ -60,13 +60,14 @@ enum CaptionEngines {
 
     /// 新引擎一截可能是好幾個字，還帶標點。切成和舊引擎一樣：中文一個字一個詞、連著的英數一個詞、不要標點，
     /// 時間照字數平均分。duration 是這段聲音多長，時間不會超出去。
-    static func words(from phrases: [AnalyzerPhrase], duration: Double) -> [HeardWord] {
+    static func words(from phrases: [AnalyzerPhrase], duration: Double,
+                      language: SpokenLanguage = .current) -> [HeardWord] {
         let limit: Double = max(0, duration)
         var result: [HeardWord] = []
         for phrase in phrases {
             var spoken: [(pieces: [String], run: AnalyzerRun)] = []
             for run in phrase.runs {
-                let found: [String] = pieces(run.text)
+                let found: [String] = pieces(run.text, language: language)
                 if !found.isEmpty { spoken.append((pieces: found, run: run)) }
             }
             guard !spoken.isEmpty else { continue }
@@ -86,8 +87,9 @@ enum CaptionEngines {
         return result
     }
 
-    /// 中文一個字一個詞，連著的英數算一個詞（30%、1,000），標點和空白不要。
-    static func pieces(_ text: String) -> [String] {
+    /// 中文一個字一個詞，連著的英數算一個詞（30%、1,000），標點和空白不要。有空格的語言照空格切。
+    static func pieces(_ text: String, language: SpokenLanguage = .current) -> [String] {
+        guard !language.spacesWords else { return spacedPieces(text) }
         let characters: [Character] = Array(text)
         var result: [String] = []
         var canJoin = false
@@ -113,6 +115,25 @@ enum CaptionEngines {
             }
         }
         return result
+    }
+
+    /// 照空格切，去掉頭尾的標點，don't、1,000、well-known 都是一個詞。$20、50%、#1 的符號跟著數字留著。
+    private static func spacedPieces(_ text: String) -> [String] {
+        let marks: Set<Character> = ["$", "£", "€", "¥", "₩", "#"]
+        return text.split { $0.isWhitespace || "—–…".contains($0) }.compactMap { part -> String? in
+            let token: [Character] = Array(part)
+            guard var first = token.firstIndex(where: { SpokenKeys.isSpoken($0) }),
+                  var last = token.lastIndex(where: { SpokenKeys.isSpoken($0) }) else { return nil }
+            if first > 0, token[first].isNumber, marks.contains(token[first - 1]) { first -= 1 }
+            if last + 1 < token.count, token[last].isNumber, token[last + 1] == "%" { last += 1 }
+            // U.S.、a.m. 最後那一點是寫法的一部分。
+            let letters: [Character] = Array(token[first...last])
+            let isInitials: Bool = letters.count >= 3 && letters.indices.allSatisfy {
+                $0 % 2 == 0 ? letters[$0].isLetter : letters[$0] == "."
+            }
+            if isInitials, last + 1 < token.count, token[last + 1] == "." { last += 1 }
+            return String(token[first...last])
+        }
     }
 
     private static func span(of run: AnalyzerRun) -> ClosedRange<Double>? {
@@ -150,9 +171,11 @@ enum CaptionEngines {
 final class AnalyzerCaptionRecognizer: CaptionRecognizing {
     let info = CaptionRecognizerInfo(engine: "裝置端新引擎", onDevice: true, maxSeconds: nil) // i18n: 存檔、除錯紀錄
     private let locale: Locale
+    private let language: SpokenLanguage
 
-    private init(locale: Locale) {
+    private init(locale: Locale, language: SpokenLanguage) {
         self.locale = locale
+        self.language = language
     }
 
     /// 查這支手機能不能用。模型還沒裝就先在背景請系統下載，這一次回 nil（用舊引擎），裝好之後才會換過來。
@@ -170,7 +193,7 @@ final class AnalyzerCaptionRecognizer: CaptionRecognizing {
         }
         guard CaptionEngines.usesModern(forcesLegacy: false, isAvailable: isAvailable, matched: matched,
                                         isInstalled: isInstalled, language: language), let locale = matched else { return nil }
-        return AnalyzerCaptionRecognizer(locale: locale)
+        return AnalyzerCaptionRecognizer(locale: locale, language: language)
     }
 
     /// 不要標點、不要還沒定稿的結果；每個字要帶時間和信心。
@@ -248,7 +271,8 @@ final class AnalyzerCaptionRecognizer: CaptionRecognizing {
             work.cancel()
             Task { await analyzer.cancelAndFinishNow() }
         }
-        let words: [HeardWord] = CaptionEngines.words(from: phrases, duration: range.duration.seconds)
+        let words: [HeardWord] = CaptionEngines.words(from: phrases, duration: range.duration.seconds,
+                                                      language: language)
         // 順利聽完卻沒有字，是沒人講話。
         if words.isEmpty { throw CaptionRecognizerError.noSpeech }
         return words

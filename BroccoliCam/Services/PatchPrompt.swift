@@ -17,6 +17,8 @@ final class PatchPrompt: ObservableObject {
     private let meter = SpeechActivityMonitor()
     private var watch: AnyCancellable?
     private var text = ""
+    /// 這支影片講哪種語言。
+    private var language: SpokenLanguage = .current
     private var isRunning = false
     private var charsPerMinute: Double = 220
     private var speakingTicks = 0
@@ -26,15 +28,16 @@ final class PatchPrompt: ObservableObject {
     private static let patience = 60
 
     /// 要唸的字換了（換一處）：回到開頭。
-    func load(_ next: String) {
-        guard next != text else { return }
+    func load(_ next: String, language spoken: SpokenLanguage = .current) {
+        guard next != text || spoken.id != language.id else { return }
         stop()
         text = next
+        language = spoken
         prompter.prefersSpoken = true
-        SpokenScriptCache.shared.prepare([next])
+        SpokenScriptCache.shared.prepare([next], language: spoken)
     }
 
-    /// 開始錄：從頭跟。
+    /// 開始錄：從頭跟。charsPerMinute 是設定裡的語速。
     func start(voiceFollow: Bool, charsPerMinute rate: Double, log: @escaping (String) -> Void) {
         stop()
         guard !text.isEmpty else { return }
@@ -57,7 +60,7 @@ final class PatchPrompt: ObservableObject {
             self?.useFixedSpeed()
         }
         follower.onLog = log
-        guard voiceFollow, follower.start(text: text, from: 0, charsPerMinute: rate) else {
+        guard voiceFollow, follower.start(text: text, from: 0, charsPerMinute: rate, language: language) else {
             useFixedSpeed()
             return
         }
@@ -107,8 +110,8 @@ final class PatchPrompt: ObservableObject {
         meter.stop()
         follower.stop()
         prompter.stopFollowing()
-        let count: Int = SpokenScriptCache.shared.keys(for: text).count
-        let seconds: Double = Double(count) / max(1, charsPerMinute / 60)
+        let count: Int = SpokenScriptCache.shared.keys(for: text, language: language).count
+        let seconds: Double = Double(count) / max(1, language.followRate(setting: charsPerMinute) / 60)
         if let height = prompter.textHeight, seconds > 0 { prompter.speed = height / CGFloat(seconds) }
         prompter.play()
     }

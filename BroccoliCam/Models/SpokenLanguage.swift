@@ -195,6 +195,8 @@ struct SpokenFollowRules: Sendable {
     var transcriptTail = 40
     /// 切在單字中間時，切到一半的那個字丟掉。
     var dropsCutWord = false
+    /// 往回跳時，離這段開頭超過這麼多個音才算已經唸進去，先回這段開頭。
+    var enteredKeys = 3
 }
 
 /// 跟讀先走一步的門檻（SpeechLead）。

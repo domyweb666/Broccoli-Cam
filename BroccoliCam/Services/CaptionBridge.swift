@@ -3,9 +3,9 @@ import Speech
 
 /// 校對頁叫到辨識（A）和燒錄（B）的地方都集中在這裡。那邊的介面改了只動這一個檔。
 enum CaptionBridge {
-    /// 這支手機辨識中文要不要把聲音送出去。
-    static var sendsAudioOut: Bool {
-        let recognizer = SFSpeechRecognizer(locale: SpeechFollower.locale)
+    /// 這支手機辨識這種語言要不要把聲音送出去。
+    static func sendsAudioOut(language: SpokenLanguage = .current) -> Bool {
+        let recognizer = SFSpeechRecognizer(locale: language.locale)
         return !(recognizer?.supportsOnDeviceRecognition ?? false)
     }
 
@@ -53,6 +53,8 @@ enum CaptionBridge {
                       log: @escaping (String) -> Void,
                       progress: @escaping (Double) -> Void)
     async throws -> (lines: [CaptionLine], recognition: CaptionRecognition, hearings: [TakeHearing?]) {
+        // 一進來就決定講哪種語言，等辨識的時候改了設定也不會換到一半。
+        let language: SpokenLanguage = project.languageToHear()
         let count = min(project.clips.count, timeline.offsets.count, timeline.durations.count)
         let result = try await CaptionBuilder.build(
             clips: (0..<count).map { index in
@@ -63,6 +65,7 @@ enum CaptionBridge {
             },
             maxChars: maxChars,
             fresh: fresh,
+            language: language,
             log: log,
             progress: progress
         )

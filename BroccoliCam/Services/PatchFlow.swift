@@ -22,6 +22,8 @@ struct PatchTarget: Identifiable {
     let reference: UIImage?
     /// 那一格裡臉在哪（0…1、原點左上，成品的方向）。沒找到是 nil，補錄畫面就不畫框線。
     let referenceFace: CGRect?
+    /// 這支影片講哪種語言（SpokenLanguage.id）。nil 是國語。
+    var languageID: String?
 
     /// 畫面上顯示、語音跟著走的字。
     var promptText: String { prompt.isEmpty ? script : prompt }
@@ -98,7 +100,8 @@ enum PatchFlow {
         let ids = Set(lineIDs)
         let chosen: [CaptionLine] = project.lines.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }
         guard let first = chosen.first else { return nil }
-        let sentence: String = chosen.map { $0.scriptText ?? $0.text }.joined()
+        let language: SpokenLanguage = project.spokenLanguage
+        let sentence: String = language.join(chosen.map { $0.scriptText ?? $0.text })
         let neighbours = project.patchNeighbours(for: lineIDs)
         // 寬高、幀率照原片的第一段（接片時整支的方向也是照第一段）。
         let source: URL? = project.clips.first.map { CaptionStore.shared.url($0.file, in: project.id) }
@@ -123,7 +126,7 @@ enum PatchFlow {
                            lines: chosen.map { $0.scriptText ?? $0.text },
                            prompt: project.promptText(for: lineIDs),
                            before: neighbours.before, after: neighbours.after, match: match,
-                           reference: reference, referenceFace: face)
+                           reference: reference, referenceFace: face, languageID: language.id)
     }
 
     /// 好幾處一起準備。一處準備不好就跳過。

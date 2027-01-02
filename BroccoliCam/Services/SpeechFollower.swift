@@ -18,9 +18,9 @@ final class SpeechFollower {
     /// 這次跟隨對上稿子的次數。一直是 0 代表辨識沒有作用。
     private(set) var matchCount = 0
 
-    /// 跟的是哪種語言。建好就固定，換語言要建新的。
-    private let language: SpokenLanguage
-    private let recognizer: SFSpeechRecognizer?
+    /// 跟的是哪種語言。開始跟的時候決定，跟到一半不會換。
+    private var language: SpokenLanguage
+    private var recognizer: SFSpeechRecognizer?
     private var task: SFSpeechRecognitionTask?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private let requestLock = NSLock()
@@ -62,9 +62,9 @@ final class SpeechFollower {
         return status == .denied || status == .restricted
     }
 
-    /// 這支手機辨識中文要不要把聲音送到 Apple（不支援裝置端辨識）。
-    static var needsNetwork: Bool {
-        !(SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition ?? false)
+    /// 這支手機辨識這種語言要不要把聲音送到 Apple（不支援裝置端辨識）。
+    static func needsNetwork(language: SpokenLanguage = .current) -> Bool {
+        !(SFSpeechRecognizer(locale: language.locale)?.supportsOnDeviceRecognition ?? false)
     }
 
     /// 除錯紀錄用。
@@ -99,23 +99,24 @@ final class SpeechFollower {
     }
 
     /// 從稿子的 utf16Offset 開始跟。那裡之後已經沒有字可以唸，就從頭。
-    /// charsPerMinute 是設定裡的語速，還沒量到這個人講多快之前先用它。
+    /// charsPerMinute 是設定裡的語速（中文字），還沒量到這個人講多快之前先用它，別的語言在這裡換算。
     /// 回傳 false 代表沒辦法跟（沒授權、辨識不可用、稿子太短）。
     func start(text: String, from utf16Offset: Int = 0,
-               charsPerMinute: Double = SpokenLanguage.current.charsPerMinute) -> Bool {
+               charsPerMinute: Double = SpokenLanguage.settingRate, language: SpokenLanguage = .current) -> Bool {
         stop()
+        use(language)
         guard isAvailable else { return false }
         // 換稿時多半已經在背景算好了，沒算好才當下算。
         let prepared = SpokenScriptCache.shared.entry(for: text, language: language)
         let all = prepared.keys
-        guard all.count >= 4 else { return false }
+        guard all.count >= language.follow.leastKeys else { return false }
         keys = all
         textLength = text.utf16.count
         let first = index(atUTF16: utf16Offset)
         let position = first < all.count ? first : 0
-        aligner = SpeechAligner(keys: all.map { $0.value }, position: position)
+        aligner = SpeechAligner(keys: all.map { $0.value }, position: position, language: language)
         lead = SpeechLead(stops: prepared.stops, position: position,
-                          rate: learnedRate ?? charsPerMinute / 60)
+                          rate: learnedRate ?? language.followRate(setting: charsPerMinute) / 60, language: language)
         shownOffset = currentOffset
         matchCount = 0
         failures = 0
@@ -123,6 +124,15 @@ final class SpeechFollower {
         active = true
         beginTask()
         return true
+    }
+
+    /// 換語言：辨識器重建。之前量到的語速是另一種語言的，不能用。
+    private func use(_ next: SpokenLanguage) {
+        guard next.id != language.id else { return }
+        language = next
+        recognizer = SFSpeechRecognizer(locale: next.locale)
+        lead = SpeechLead(stops: [], position: 0, rate: next.charsPerMinute / 60, language: next)
+        learnedRate = nil
     }
 
     func stop() {
@@ -221,10 +231,11 @@ final class SpeechFollower {
         generation += 1
         let mine = generation
         taskStartedAt = Date()
+        let language = self.language
         task = recognizer.recognitionTask(with: next) { [weak self] result, error in
-            // 裝置端辨識整段不換新，講越久整串越長。比對只看最後 40 個字（advance），
+            // 裝置端辨識整段不換新，講越久整串越長。比對只看最後一小段（中文 40 個字），
             // 在這裡就先切好，不要每次都把整串搬到主執行緒。
-            let transcript = result.map { String($0.bestTranscription.formattedString.suffix(SpeechFollower.tailLength)) }
+            let transcript = result.map { language.recentTranscript($0.bestTranscription.formattedString) }
             let ended = error != nil || (result?.isFinal ?? false)
             let failed = error != nil
             DispatchQueue.main.async {
@@ -294,13 +305,10 @@ final class SpeechFollower {
         }
     }
 
-    /// 比對只看辨識結果的最後幾個字。
-    private static let tailLength = 40
-
-    /// 只看最後一小段，講很久的時候不用每次整串重轉拼音。
-    private func advance(with transcript: String) {
-        let recent = String(transcript.suffix(Self.tailLength))
-        let spoken = SpokenKeys.keys(of: recent, language: language).map { $0.value }
+    /// recent 是辨識結果的最後一小段（beginTask 切好的），講很久的時候不用每次整串重轉拼音。
+    private func advance(with recent: String) {
+        // 要和稿子那邊（SpokenScriptCache）用同一種音。
+        let spoken = SpokenKeys.followKeys(of: recent, language: language).map { $0.value }
         switch aligner.hear(spoken) {
         case .none:
             return

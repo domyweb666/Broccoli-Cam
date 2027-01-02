@@ -218,7 +218,7 @@ extension CaptionProject {
             .map { $0.scriptText ?? $0.text }
         let plain: String = said.joined(separator: "\n")
         let whole: String = clips.map(\.script).joined(separator: "\n\n")
-        return Self.passage(of: said.joined(), in: whole) ?? plain
+        return Self.passage(of: spokenLanguage.join(said), in: whole) ?? plain
     }
 
     /// said 在 script 裡的那一段原文。只比會唸出來的字，標點和空白不算。分段線那幾行拿掉。
@@ -379,7 +379,7 @@ extension CaptionProject {
         let chosen: [CaptionLine] = lines.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }
         guard var first = chosen.first else { return nil }
         guard chosen.count > 1 else { return first.id }
-        let joined: String = chosen.map { $0.scriptText ?? $0.text }.joined()
+        let joined: String = spokenLanguage.join(chosen.map { $0.scriptText ?? $0.text })
         first.scriptText = joined
         first.text = joined
         first.end = max(first.end, chosen.map(\.end).max() ?? first.end)

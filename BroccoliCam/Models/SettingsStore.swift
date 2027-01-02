@@ -271,6 +271,10 @@ final class SettingsStore: ObservableObject {
 
     /// 提詞跟著聲音走（語音辨識），唸過的字會變色。還沒在真機驗過。
     @Published var voiceFollow: Bool { didSet { defaults.set(voiceFollow, forKey: "voiceFollow") } }
+    /// 口播講哪種語言。自動是看稿子。跟讀、檢查、對字幕都照它，改了要叫 RecordingViewModel.spokenChoiceChanged()。
+    @Published var spokenChoice: SpokenChoice {
+        didSet { defaults.set(spokenChoice.rawValue, forKey: SpokenChoice.key) }
+    }
     /// 字幕每行最多幾個字
     @Published var subtitleMaxChars: Double { didSet { defaults.set(subtitleMaxChars, forKey: "subtitleMaxChars") } }
     /// 燒進影片的字幕，直式一行最多幾個字
@@ -413,6 +417,7 @@ final class SettingsStore: ObservableObject {
         waitOnPause = (d.object(forKey: "waitOnPause") as? Bool) ?? true
         trimSilence = (d.object(forKey: "trimSilence") as? Bool) ?? true
         voiceFollow = (d.object(forKey: "voiceFollow") as? Bool) ?? true
+        spokenChoice = SpokenChoice.stored
         subtitleMaxChars = (d.object(forKey: "subtitleMaxChars") as? Double) ?? 14
         captionCharsPortrait = (d.object(forKey: "captionCharsPortrait") as? Double) ?? 12
         captionCharsLandscape = (d.object(forKey: "captionCharsLandscape") as? Double) ?? 18

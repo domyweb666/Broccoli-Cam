@@ -37,7 +37,7 @@ extension SpokenLanguage {
         follow: SpokenFollowRules(tail: 6, forwardReach: 22, backReach: 25, backNeeded: 4, backMargin: 2,
                                   backMinimum: 3, anchorRelease: 12,
                                   jumps: [.init(upTo: 3, needed: 2), .init(upTo: 8, needed: 3)], farNeeded: 4,
-                                  shortJump: 2, leastKeys: 2, transcriptTail: 120, dropsCutWord: true),
+                                  shortJump: 2, leastKeys: 2, transcriptTail: 120, dropsCutWord: true, enteredKeys: 2),
         lead: SpokenLeadRules(maxLead: 3, slowest: 1, fastest: 5, sampleJump: 8),
         lineScale: 4.0 / 3.0,
         longestLine: 21

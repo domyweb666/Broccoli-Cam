@@ -416,5 +416,5 @@ extension CaptionProject {
     }
 
     /// 這個專案裡找到的口頭禪。
-    var fillers: [FillerWords.Candidate] { FillerWords.detect(fillerInput) }
+    var fillers: [FillerWords.Candidate] { FillerWords.detect(fillerInput, language: spokenLanguage) }
 }

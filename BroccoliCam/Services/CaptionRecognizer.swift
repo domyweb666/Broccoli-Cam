@@ -55,8 +55,8 @@ final class SystemCaptionRecognizer: CaptionRecognizing {
     }
 
     /// 這支手機做字幕要不要把聲音送出去。
-    static var needsNetwork: Bool {
-        !(SFSpeechRecognizer(locale: SpeechFollower.locale)?.supportsOnDeviceRecognition ?? false)
+    static func needsNetwork(language: SpokenLanguage = .current) -> Bool {
+        !(SFSpeechRecognizer(locale: language.locale)?.supportsOnDeviceRecognition ?? false)
     }
 
     func transcribe(asset: AVAsset, range: CMTimeRange) async throws -> [HeardWord] {
@@ -237,12 +237,12 @@ final class SystemCaptionRecognizer: CaptionRecognizing {
 }
 
 #if targetEnvironment(simulator)
-// i18n-off: 模擬器測試用的假辨識，講的是台灣國語
-/// 測試用：模擬器沒有中文辨識，照稿子編出聽到的字和時間。
+// i18n-off: 模擬器測試用的假辨識
+/// 測試用：模擬器沒有語音辨識，照稿子編出聽到的字和時間。
 /// UserDefaults 的 debugFakeCaptions 寫情境，用逗號隔開：normal、missing（漏第二句）、extra（第一句後面多講）、
 /// repeat（第一句講兩次）、misheard（最後一句一半聽錯）、fail（後半辨識失敗）、silent（什麼都沒聽到）、
 /// offline（沒有網路）、unavailable（不能辨識）、timeout（整支等不到回應）、mixed（漏、多、重講、聽錯一次來）、
-/// number（第一個數字講成別的）、negate（拿掉或加上一個「不」）。
+/// number（第一個數字講成別的）、negate（拿掉或加上一個「不」，只有國語）。
 struct FakeCaptionRecognizer: CaptionRecognizing {
     static var scenario: Set<String>? {
         guard let text = UserDefaults.standard.string(forKey: "debugFakeCaptions"), !text.isEmpty else { return nil }
@@ -258,13 +258,13 @@ struct FakeCaptionRecognizer: CaptionRecognizing {
     private let neverAnswers: Bool
 
     /// start 是這一段在影片檔裡的起點，duration 是長度。
-    init(script: String, start: Double, duration: Double, scenario: Set<String>) {
+    init(script: String, start: Double, duration: Double, scenario: Set<String>, language: SpokenLanguage = .current) {
         self.start = start
         fails = scenario.contains("fail")
         neverAnswers = scenario.contains("timeout")
         info = CaptionRecognizerInfo(engine: "假辨識", onDevice: true,
                                      maxSeconds: fails ? max(2, duration * 0.6) : nil)
-        words = scenario.contains("silent") ? [] : Self.speak(script, duration: duration, scenario: scenario)
+        words = scenario.contains("silent") ? [] : Self.speak(script, duration: duration, scenario: scenario, language: language)
     }
 
     func transcribe(asset: AVAsset, range: CMTimeRange) async throws -> [HeardWord] {
@@ -281,13 +281,27 @@ struct FakeCaptionRecognizer: CaptionRecognizing {
         }
     }
 
-    private static func speak(_ script: String, duration: Double, scenario: Set<String>) -> [CaptionWord] {
-        let source = SpokenKeys.keys(of: script).isEmpty ? "這支影片沒有稿子。我是直接想到什麼就講什麼。" : script
-        var sentences = CaptionBreaker.sentences(CaptionBreaker.glyphs(of: source))
+    /// 沒有稿子的影片講什麼。
+    private static func unscripted(_ language: SpokenLanguage) -> String {
+        switch language.id {
+        case "en": return "This video has no script. I am just saying whatever comes to mind."
+        case "ja": return "この動画には台本がありません。思いついたことを話しています。"
+        case "ko": return "이 영상에는 대본이 없습니다. 생각나는 대로 말하고 있습니다."
+        default: return "這支影片沒有稿子。我是直接想到什麼就講什麼。"
+        }
+    }
+
+    private static func speak(_ script: String, duration: Double, scenario: Set<String>,
+                              language: SpokenLanguage) -> [CaptionWord] {
+        let source = SpokenKeys.keys(of: script).isEmpty ? unscripted(language) : script
+        var sentences = CaptionBreaker.sentences(CaptionBreaker.glyphs(of: source, language: language), language: language)
             .map { String($0.map { $0.character }) }
         if scenario.contains("number") { sentences = changingNumber(sentences) }
-        if scenario.contains("negate") { sentences = negating(sentences) }
-        if scenario.contains("misheard"), let last = sentences.last {
+        if scenario.contains("negate"), language.id == SpokenLanguage.taiwanMandarin.id { sentences = negating(sentences) }
+        if scenario.contains("misheard"), let last = sentences.last, language.spacesWords {
+            let words = last.split(separator: " ").enumerated().map { $0.offset % 2 == 1 ? "blah" : String($0.element) }
+            sentences[sentences.count - 1] = words.joined(separator: " ")
+        } else if scenario.contains("misheard"), let last = sentences.last {
             var wrong = ""
             for (index, character) in last.enumerated() {
                 wrong.append(index % 2 == 1 ? Character("喔") : character)
@@ -298,17 +312,19 @@ struct FakeCaptionRecognizer: CaptionRecognizing {
             sentences.remove(at: 1)
         }
         if let first = sentences.first {
-            if scenario.contains("extra") { sentences.insert("對了先幫我按個訂閱", at: 1) }
+            let aside = language.usesWords ? "oh and please remember to subscribe" : "對了先幫我按個訂閱"
+            if scenario.contains("extra") { sentences.insert(aside, at: 1) }
             if scenario.contains("repeat") { sentences.insert(first, at: 0) }
         }
 
         let total = sentences.reduce(0) { $0 + SpokenKeys.keys(of: $1).count }
         let room = max(0.2, duration - 0.4 - 0.4 * Double(sentences.count))
-        let pace = min(0.22, room / Double(max(1, total)))
+        // 照字母數排，英文一個字母沒有一個中文字那麼久。
+        let pace = min(language.usesWords ? 0.07 : 0.22, room / Double(max(1, total)))
         var result: [CaptionWord] = []
         var time = 0.2
         for sentence in sentences {
-            for piece in pieces(sentence) {
+            for piece in language.spacesWords ? CaptionEngines.pieces(sentence, language: language) : pieces(sentence) {
                 let length = pace * Double(SpokenKeys.keys(of: piece).count)
                 result.append(CaptionWord(text: piece, start: time, end: time + length))
                 time += length

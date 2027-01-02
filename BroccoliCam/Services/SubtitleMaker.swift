@@ -40,6 +40,8 @@ enum SubtitleMaker {
         let heardCount: Int
         /// 有幾句的數字或字可能和講的不一樣。
         let doubtCount: Int
+        /// 講哪種語言（SpokenLanguage.id）。
+        let languageID: String
     }
 
     /// 專案裡的句子直接寫成檔：校對過的字、剪好的時間，不再辨識一次。
@@ -51,7 +53,8 @@ enum SubtitleMaker {
                       recognized: project.recognition?.engine != CaptionBuilder.noEngine,
                       hasFailures: lines.contains { $0.status == .unrecognized && !$0.isConfirmed },
                       heardCount: lines.filter { $0.status == .extra || $0.status == .heard }.count,
-                      doubtCount: lines.filter { $0.doubt != nil && !$0.isConfirmed }.count)
+                      doubtCount: lines.filter { $0.doubt != nil && !$0.isConfirmed }.count,
+                      languageID: project.spokenLanguage.id)
     }
 
     /// 要寫進檔的句子（成品時間）。進過校對頁的照頁面上的寫。
@@ -89,13 +92,16 @@ enum SubtitleMaker {
     /// 整支拿一份稿子去對，會配到別段重講的地方。單支、拿不到各段的用 whole。
     static func make(videoURL: URL, whole: [CaptionSource], parts: [CaptionSource], maxChars: Int,
                      edit: EditTimeline? = nil, log: @escaping (String) -> Void) async throws -> Result {
+        // 一支影片一種語言，看整篇稿子。
+        let scripts: [String] = (parts.isEmpty ? whole : parts).map(\.script).filter { !$0.isEmpty }
+        let language: SpokenLanguage = .pick(script: scripts.joined(separator: "\n"))
         let duration = try await AVURLAsset(url: videoURL).load(.duration).seconds
         guard duration > 0 else { throw SubtitleError.noAudio }
         let separate: [CaptionBuilder.Clip] = await placed(parts, log: log)
         let clips: [CaptionBuilder.Clip] = separate.isEmpty
             ? whole.map { clip($0, offset: 0, duration: duration) } : separate
         let built = try await CaptionBuilder.build(
-            clips: clips, maxChars: maxChars, log: log, progress: { _ in }
+            clips: clips, maxChars: maxChars, language: language, log: log, progress: { _ in }
         )
         // 整支的長度：有各段的話用各段加起來的。
         let length: Double = separate.last.map { $0.offset + $0.duration } ?? duration
@@ -112,7 +118,8 @@ enum SubtitleMaker {
                       recognized: built.recognition.engine != CaptionBuilder.noEngine,
                       hasFailures: hasFailures,
                       heardCount: lines.filter { $0.status == .extra || $0.status == .heard }.count,
-                      doubtCount: lines.filter { $0.doubt != nil }.count)
+                      doubtCount: lines.filter { $0.doubt != nil }.count,
+                      languageID: language.id)
     }
 
     /// 各段在整支影片裡的位置，和接片用同一套算法。沒有各段、或有一段讀不到就回空的。

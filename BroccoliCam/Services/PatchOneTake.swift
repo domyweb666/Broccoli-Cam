@@ -34,13 +34,13 @@ final class PatchOneTake: ObservableObject {
 
     // MARK: - 能不能用
 
-    func check() async {
+    func check(language: SpokenLanguage = .current) async {
         guard support == .checking else { return }
-        support = await Self.canSplit() ? .usable : .unusable
+        support = await Self.canSplit(language) ? .usable : .unusable
     }
 
     /// 還沒問過語音辨識權限就在這裡問。
-    private static func canSplit() async -> Bool {
+    private static func canSplit(_ language: SpokenLanguage) async -> Bool {
         #if targetEnvironment(simulator)
         if PatchRecorder.isFake { return fakeMiss != "off" }
         #endif
@@ -52,25 +52,25 @@ final class PatchOneTake: ObservableObject {
             }
             guard granted else { return false }
         }
-        return await CaptionBuilder.hasEngine()
+        return await CaptionBuilder.hasEngine(language: language)
     }
 
     // MARK: - 唸到哪一處
 
     /// 開始錄了。只有能在手機裡辨識時才跟：要連網的辨識留給錄完分段用。
-    func follow(_ scripts: [String]) {
+    func follow(_ scripts: [String], language: SpokenLanguage = .current) {
         reading = nil
         #if targetEnvironment(simulator)
         if PatchRecorder.isFake { return }
         #endif
-        guard !SpeechFollower.needsNetwork else { return }
+        guard !SpeechFollower.needsNetwork(language: language) else { return }
         follower.onProgress = { [weak self] offset in
             self?.reading = PatchSplit.place(at: offset, in: scripts)
         }
         follower.onGaveUp = { [weak self] in
             self?.reading = nil
         }
-        if follower.start(text: PatchSplit.followScript(scripts)) { reading = 0 }
+        if follower.start(text: PatchSplit.followScript(scripts), language: language) { reading = 0 }
     }
 
     func stopFollowing() {
@@ -80,7 +80,8 @@ final class PatchOneTake: ObservableObject {
 
     // MARK: - 分段
 
-    func start(_ url: URL, scripts: [String], maxChars: Int, log: @escaping (String) -> Void) {
+    func start(_ url: URL, scripts: [String], maxChars: Int, language: SpokenLanguage = .current,
+               log: @escaping (String) -> Void) {
         let wasFollowing: Bool = reading != nil
         stopFollowing()
         task?.cancel()
@@ -90,7 +91,8 @@ final class PatchOneTake: ObservableObject {
         task = Task { [weak self] in
             // 同時跑兩個辨識會互相打斷：剛停掉的那個先讓它收乾淨。
             if wasFollowing { try? await Task.sleep(nanoseconds: 300_000_000) }
-            let made: Split = await Self.divide(url, scripts: scripts, maxChars: maxChars, log: log)
+            let made: Split = await Self.divide(url, scripts: scripts, maxChars: maxChars, language: language,
+                                                log: log)
             guard let self, self.ticket == mine else { return }
             self.split = made
         }
@@ -105,18 +107,18 @@ final class PatchOneTake: ObservableObject {
         split = .none
     }
 
-    private nonisolated static func divide(_ url: URL, scripts: [String], maxChars: Int,
+    private nonisolated static func divide(_ url: URL, scripts: [String], maxChars: Int, language: SpokenLanguage,
                                            log: @escaping (String) -> Void) async -> Split {
         let began = Date()
         do {
-            let hearing: TakeHearing = try await hear(url, scripts: scripts)
+            let hearing: TakeHearing = try await hear(url, scripts: scripts, language: language)
             // 辨識斷在開頭、一個字都沒拿到：不是沒唸，不可以說成沒聽到。
             if hearing.words.isEmpty, !hearing.failed.isEmpty {
                 log("補錄分段：語音辨識沒有結果")
                 return .failed(L("語音辨識沒有回應，還沒分成。"), canRetry: true)
             }
             let ranges: [ClosedRange<Double>?] = PatchSplit.ranges(scripts: scripts, hearing: hearing,
-                                                                  maxChars: maxChars)
+                                                                  maxChars: maxChars, language: language)
             let heard: Int = ranges.compactMap { $0 }.count
             log(String(format: "補錄分段：%d 處聽到 %d 處，%@，影片 %.1f 秒，花 %.1f 秒", ranges.count, heard,
                        hearing.engine, hearing.to - hearing.from, Date().timeIntervalSince(began)))
@@ -130,11 +132,12 @@ final class PatchOneTake: ObservableObject {
         }
     }
 
-    private nonisolated static func hear(_ url: URL, scripts: [String]) async throws -> TakeHearing {
+    private nonisolated static func hear(_ url: URL, scripts: [String],
+                                         language: SpokenLanguage) async throws -> TakeHearing {
         #if targetEnvironment(simulator)
-        if PatchRecorder.isFake { return try await fakeHearing(scripts) }
+        if PatchRecorder.isFake { return try await fakeHearing(scripts, language) }
         #endif
-        return try await CaptionBuilder.hear(url, script: scripts.joined(separator: "\n"))
+        return try await CaptionBuilder.hear(url, script: scripts.joined(separator: "\n"), language: language)
     }
 
     #if targetEnvironment(simulator)
@@ -144,14 +147,15 @@ final class PatchOneTake: ObservableObject {
         UserDefaults.standard.string(forKey: "debugFakePatchMiss")
     }
 
-    private nonisolated static func fakeHearing(_ scripts: [String]) async throws -> TakeHearing {
+    private nonisolated static func fakeHearing(_ scripts: [String],
+                                                _ language: SpokenLanguage) async throws -> TakeHearing {
         try await Task.sleep(nanoseconds: 400_000_000)
         let miss: String = fakeMiss ?? ""
         if miss == "fail" { throw SubtitleError.unavailable }
         let missed = Set(miss.split(separator: ",").compactMap { Int($0) })
         return DemoProject.hearing(scripts.enumerated().map { index, script in
             (text: script, heard: miss != "all" && !missed.contains(index + 1))
-        })
+        }, language: language)
     }
     #endif
 }

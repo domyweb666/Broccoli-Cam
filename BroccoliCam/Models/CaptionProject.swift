@@ -348,6 +348,11 @@ struct TakeHearing: Codable, Equatable {
     /// 聽的是檔案的哪一段。
     var from: Double
     var to: Double
+    /// 當成哪種語言聽的（SpokenLanguage.id）。以前的存檔沒有，是國語。
+    var language: String?
+
+    /// 沒記的換成國語。拿來比是不是同一種語言。
+    var languageID: String { SpokenLanguage.named(language).id }
 
     /// 從頭到尾都聽成了，才可以拿來用。一個字都沒有的不算聽成。
     var isComplete: Bool {
@@ -355,7 +360,7 @@ struct TakeHearing: Codable, Equatable {
     }
 
     init(words: [CaptionWord], failed: [ClosedRange<Double>], engine: String, onDevice: Bool,
-         fileLength: Double, from: Double, to: Double) {
+         fileLength: Double, from: Double, to: Double, language: String? = nil) {
         // 錄影清單用一般的 JSON 存，混進一個無限大就整份存不進去，這裡先濾掉。取到毫秒，檔案也小一點。
         self.words = words.filter { $0.start.isFinite && $0.end.isFinite }.map { word in
             CaptionWord(text: word.text, start: Self.rounded(word.start), end: Self.rounded(word.end))
@@ -367,6 +372,7 @@ struct TakeHearing: Codable, Equatable {
         self.fileLength = known ? fileLength : 0
         self.from = known ? from : 0
         self.to = known ? to : 0
+        self.language = language
     }
 
     /// 讀壞了就當成沒聽過，不可以連累整份錄影清單讀不進來。
@@ -381,11 +387,12 @@ struct TakeHearing: Codable, Equatable {
         self.init(words: words ?? [], failed: failed ?? [],
                   engine: (try? box.decode(String.self, forKey: .engine)) ?? "",
                   onDevice: (try? box.decode(Bool.self, forKey: .onDevice)) ?? false,
-                  fileLength: isWhole ? (length ?? 0) : 0, from: lower ?? 0, to: upper ?? 0)
+                  fileLength: isWhole ? (length ?? 0) : 0, from: lower ?? 0, to: upper ?? 0,
+                  language: try? box.decode(String.self, forKey: .language))
     }
 
     private enum CodingKeys: String, CodingKey {
-        case words, failed, engine, onDevice, fileLength, from, to
+        case words, failed, engine, onDevice, fileLength, from, to, language
     }
 
     private static func rounded(_ seconds: Double) -> Double {
@@ -430,6 +437,8 @@ struct CaptionRecognition: Codable, Equatable {
     /// 整支都沒辨識到、或有的段落沿用聽過的而其他段不能辨識，原因是什麼（CaptionProblem）。
     /// 辨識到一半失敗的不寫。存成字串，之後加新的原因舊版也讀得進來。
     var problem: String?
+    /// 當成哪種語言聽的（SpokenLanguage.id）。以前的存檔沒有，是國語。
+    var language: String?
 }
 
 /// 整支都沒辨識到的原因。
@@ -540,6 +549,24 @@ extension CaptionProject {
             // 12-29 加的：舊專案沒有這一欄就是全關。
             visuals: (try? box.decodeIfPresent(VisualSettings.self, forKey: .visuals)) ?? VisualSettings()
         )
+    }
+}
+
+// MARK: - 口播語言
+
+extension CaptionProject {
+    /// 現在這些句子是哪種語言：挑重點字、找口頭禪、接字都用它。
+    /// 對過字幕的照對的時候那種，舊專案沒記就是國語；還沒對過的看稿子，沒有稿子看句子。
+    var spokenLanguage: SpokenLanguage {
+        if let recognition { return .named(recognition.language) }
+        return .pick(script: script.isEmpty ? lines.map(\.text).joined(separator: "\n") : script)
+    }
+
+    /// 要對字幕（或重新對）時聽哪種語言：手動選的優先，自動就看稿子。
+    /// 自動、稿子又看不出來的，沿用上次聽的那種，不會因為換了畫面語言就變。
+    func languageToHear(choice: SpokenChoice = .stored, screen: String = AppLanguage.code) -> SpokenLanguage {
+        if choice == .auto, let recognition, SpokenLanguage.guess(script) == nil { return .named(recognition.language) }
+        return .pick(script: script, choice: choice, screen: screen)
     }
 }
 

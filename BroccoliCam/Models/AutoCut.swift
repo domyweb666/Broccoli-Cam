@@ -455,7 +455,7 @@ extension CaptionProject {
 
     /// 按一鍵剪之後的整串剪法（規則見 AutoCut.applied）。回來的要存回 cuts。
     func oneTapCuts(levels: SoundLevels?) -> [CaptionCut] {
-        AutoCut.oneTap(autoCutInput(levels: levels), existing: cuts)
+        AutoCut.oneTap(autoCutInput(levels: levels), existing: cuts, language: spokenLanguage)
     }
 
     /// 剪刀鈕：剪掉這一句的那條剪法。

@@ -165,6 +165,12 @@ struct CaptionEditorView: View {
                 // 樣式頁開著時影片裡先不畫字幕，免得和上面那層可以拖的字重疊。
                 model.hideCaptionsInVideo(now == .style)
             }
+            .onChange(of: model.phase) { _, phase in
+                // 專案讀進來了才知道講哪種語言。
+                if phase == .recognizing {
+                    sendsAudioOut = CaptionBridge.sendsAudioOut(language: model.project.languageToHear())
+                }
+            }
             .onChange(of: model.shiftOffset) { _, offset in
                 // 別的動作把平移收尾了，面板也跟著收。
                 if offset == nil, panel == .shift { panel = .none }
@@ -174,7 +180,6 @@ struct CaptionEditorView: View {
     private func appeared() {
         // 鏡頭和麥克風先放掉，音訊才切得到播放。
         camera.stop()
-        sendsAudioOut = CaptionBridge.sendsAudioOut
         let camera = self.camera
         model.start(
             limits: CaptionEditorModel.Limits(portrait: Int(settings.captionCharsPortrait),
@@ -1440,6 +1445,7 @@ private struct CaptionLineList: View {
             emphasizes: model.project.style.emphasize,
             // 只有展開的那句要知道放大哪個詞，其他句不用每次重算。
             emphasis: model.selectedID == line.id ? model.emphasisWord(of: line.id) : nil,
+            languageID: model.project.spokenLanguage.id,
             drag: drag,
             model: model,
             edit: edit,
@@ -1534,6 +1540,8 @@ private struct CaptionLineRow: View {
     let emphasizes: Bool
     /// 這句現在放大的詞（自動挑的或自己選的）。沒有是 nil。
     let emphasis: String?
+    /// 這支影片講哪種語言（SpokenLanguage.id）。
+    let languageID: String
     /// 連選拖曳共用的那一份：各句的位置、現在按著哪一句。
     let drag: CaptionPickDrag
     /// 只拿來叫動作，不跟著它重畫。
@@ -1721,7 +1729,8 @@ private struct CaptionLineRow: View {
             choice(L("用稿子的"), scriptText)
             choice(L("用聽到的"), heardText)
         }
-        let words: [String] = emphasizes ? CaptionEmphasis.choices(in: line.text) : []
+        let words: [String] = emphasizes
+            ? CaptionEmphasis.choices(in: line.text, language: .named(languageID)) : []
         CaptionToolRow {
             CaptionToolKey(L("拆開"), action: { actions.split(line) }) {
                 PartIconView("arrow.left.and.line.vertical.and.arrow.right", size: 24)

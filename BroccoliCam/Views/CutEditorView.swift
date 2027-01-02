@@ -142,12 +142,17 @@ struct CutEditorView: View {
                     model.leaveForeground(toBackground: phase == .background)
                 }
             }
+            .onChange(of: model.phase) { _, phase in
+                // 專案讀進來了才知道講哪種語言。
+                if phase == .recognizing {
+                    sendsAudioOut = CaptionBridge.sendsAudioOut(language: model.project.languageToHear())
+                }
+            }
     }
 
     private func appeared() {
         // 鏡頭和麥克風先放掉，音訊才切得到播放。
         camera.stop()
-        sendsAudioOut = CaptionBridge.sendsAudioOut
         let camera = self.camera
         model.start(
             limits: CutEditorModel.Limits(portrait: Int(settings.captionCharsPortrait),
@@ -566,7 +571,7 @@ private struct CutList: View {
                           onRestore: { model.restore(line) },
                           onListen: { model.audition(start: line.start, end: line.end) })
         case .missing(let group):
-            CutMissingRow(group: group) { onPatch([group]) }
+            CutMissingRow(group: group, language: model.project.spokenLanguage) { onPatch([group]) }
         }
     }
 
@@ -779,10 +784,11 @@ private struct CutDash: View {
 /// 稿子有、錄的時候沒講到的一處（連著漏掉的併在一起），放在它原本的位置。按紅點補錄，補好的那段會插在這裡。
 private struct CutMissingRow: View {
     let group: [CaptionLine]
+    let language: SpokenLanguage
     let onPatch: () -> Void
 
     private var words: String {
-        group.map { $0.scriptText ?? $0.text }.joined()
+        language.join(group.map { $0.scriptText ?? $0.text })
     }
 
     var body: some View {

@@ -949,6 +949,9 @@ struct RecordingView: View {
             .onChange(of: settings.takeCheck) { _, _ in
                 viewModel.syncChecks()
             }
+            .onChange(of: settings.spokenChoice) { _, _ in
+                viewModel.spokenChoiceChanged()
+            }
     }
 
     private func appeared() {

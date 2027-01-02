@@ -8,6 +8,13 @@ enum SpokenChoice: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// UserDefaults 的鑰匙。
+    static let key = "spokenLanguage"
+    /// 現在存著的選擇，哪個執行緒都能問。畫面上用 SettingsStore.spokenChoice。
+    static var stored: SpokenChoice {
+        UserDefaults.standard.string(forKey: key).flatMap { SpokenChoice(rawValue: $0) } ?? .auto
+    }
+
     /// 手動選的那種。自動是 nil。
     var language: SpokenLanguage? {
         switch self {
@@ -38,6 +45,11 @@ extension SpokenLanguage {
         if screen.hasPrefix("ja") { return .japanese }
         if screen.hasPrefix("ko") { return .korean }
         return .taiwanMandarin
+    }
+
+    /// 照現在的設定和畫面語言挑。
+    static func pick(script: String) -> SpokenLanguage {
+        pick(script: script, choice: .stored, screen: AppLanguage.code)
     }
 
     /// 看字猜語言。只有數字、標點、或沒有字是 nil。

@@ -280,18 +280,21 @@ enum DemoProject {
     }
 
     /// 照著稿子編出聽到的字：heard 是 false 的句子沒講到。每個字 0.2 秒、句子之間停 0.6 秒。
-    static func hearing(_ parts: [(text: String, heard: Bool)]) -> TakeHearing {
+    static func hearing(_ parts: [(text: String, heard: Bool)], language: SpokenLanguage = .current) -> TakeHearing {
         var words: [CaptionWord] = []
         var cursor: Double = 0.5
         for part in parts where part.heard {
-            for character in part.text {
-                words.append(CaptionWord(text: String(character), start: cursor, end: cursor + 0.2))
+            // 英文、韓文一個單字一個詞，其他的一個字一個。
+            let spoken: [String] = language.spacesWords
+                ? CaptionEngines.pieces(part.text, language: language) : part.text.map { String($0) }
+            for word in spoken {
+                words.append(CaptionWord(text: word, start: cursor, end: cursor + 0.2))
                 cursor += 0.2
             }
             cursor += 0.6
         }
         return TakeHearing(words: words, failed: [], engine: "示範", onDevice: true,
-                           fileLength: cursor, from: 0, to: cursor)
+                           fileLength: cursor, from: 0, to: cursor, language: language.id)
     }
 
     /// 照著稿子做一份錄完檢查。

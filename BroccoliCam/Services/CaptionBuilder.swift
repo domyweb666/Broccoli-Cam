@@ -16,7 +16,7 @@ enum CaptionBuilder {
     private static let maxFailures = 3
 
     /// log 和 progress（0 到 1）在背景執行緒呼叫。錄完檢查聽過的段落直接拿來用，fresh 是一律重新辨識。
-    /// hearings 是各段聽到的字，沒辨識的是 nil。
+    /// hearings 是各段聽到的字，沒辨識的是 nil。maxChars 給設定裡的值（中文字），別的語言在這裡換算。
     static func build(clips: [Clip], maxChars: Int, fresh: Bool = false, language: SpokenLanguage = .current,
                       log: @escaping (String) -> Void,
                       progress: @escaping (Double) -> Void) async throws
@@ -25,7 +25,7 @@ enum CaptionBuilder {
         var remembered: [Int: Hearing] = [:]
         if !fresh {
             for (index, item) in clips.enumerated() {
-                if let known = await recall(item) { remembered[index] = known }
+                if let known = await recall(item, language: language) { remembered[index] = known }
             }
         }
         var engine = Engine.off
@@ -48,7 +48,7 @@ enum CaptionBuilder {
         let total = max(0.1, clips.reduce(0) { $0 + $1.duration })
         var done = 0.0
         var lines: [CaptionLine] = []
-        var recognition = CaptionRecognition(engine: noEngine, onDevice: false)
+        var recognition = CaptionRecognition(engine: noEngine, onDevice: false, language: language.id)
         var keyCount = 0
         var hitCount = 0
         var wordCount = 0
@@ -66,10 +66,10 @@ enum CaptionBuilder {
                 hearing = known
                 hearings.append(item.clip.hearing)
             } else {
-                hearing = try await listen(item, engine: engine) { seconds in
+                hearing = try await listen(item, engine: engine, language: language) { seconds in
                     progress(min(0.98, (before + seconds) / total))
                 }
-                hearings.append(record(hearing, duration: item.duration))
+                hearings.append(record(hearing, duration: item.duration, language: language))
             }
             done += item.duration
             progress(min(0.98, done / total))
@@ -83,8 +83,8 @@ enum CaptionBuilder {
             confidences.append(contentsOf: hearing.words.compactMap { $0.confidence })
 
             let outcome = CaptionAligner.lines(script: item.clip.script, words: hearing.words.map { $0.word },
-                                               failed: hearing.failed, duration: item.duration, maxChars: maxChars,
-                                               language: language,
+                                               failed: hearing.failed, duration: item.duration,
+                                               maxChars: language.lineWidth(setting: maxChars), language: language,
                                                boundaries: { CaptionBreaker.wordBoundaries($0, language: language) })
             // 幾乎沒聽到的不交出去，下次才會再聽。
             if outcome.heardLittle(words: hearing.words.count, duration: item.duration) { hearings[index] = nil }
@@ -109,7 +109,8 @@ enum CaptionBuilder {
             throw SubtitleError.nothingToWrite
         }
         if isOff || lines.allSatisfy({ $0.status == .unrecognized }) {
-            recognition.problem = await problem(isOff, lastError, onDevice: recognition.onDevice).rawValue
+            recognition.problem = await problem(isOff, lastError, onDevice: recognition.onDevice,
+                                                language: language).rawValue
         }
         progress(1)
         if followsSpeech { lines = lines.map(speechFirst) }
@@ -172,13 +173,13 @@ enum CaptionBuilder {
         let duration: Double = span.upperBound - span.lowerBound
         let clip = CaptionClip(file: url.lastPathComponent, start: nil, end: nil, script: script)
         let item: Clip = (url: url, clip: clip, offset: 0, duration: duration)
-        let hearing = try await listen(item, engine: engine) { _ in }
-        guard let result = record(hearing, duration: duration) else { throw SubtitleError.noAudio }
+        let hearing = try await listen(item, engine: engine, language: language) { _ in }
+        guard let result = record(hearing, duration: duration, language: language) else { throw SubtitleError.noAudio }
         return result
     }
 
     /// 換成影片檔自己的秒數留著。沒有真的聽到的是 nil。
-    private static func record(_ hearing: Hearing, duration: Double) -> TakeHearing? {
+    private static func record(_ hearing: Hearing, duration: Double, language: SpokenLanguage) -> TakeHearing? {
         guard hearing.hasAudio, let info = hearing.info else { return nil }
         let start: Double = hearing.start
         let words: [CaptionWord] = hearing.words.map { heard in
@@ -188,12 +189,13 @@ enum CaptionBuilder {
             (range.lowerBound + start)...(range.upperBound + start)
         }
         return TakeHearing(words: words, failed: failed, engine: info.engine, onDevice: info.onDevice,
-                           fileLength: hearing.fileLength, from: start, to: start + duration)
+                           fileLength: hearing.fileLength, from: start, to: start + duration, language: language.id)
     }
 
     /// 這一段之前聽過、而且整段都聽成了，就換成這一段的秒數拿來用。裁掉的地方的字不要。
-    private static func recall(_ item: Clip) async -> Hearing? {
-        guard let known = item.clip.hearing, known.isComplete else { return nil }
+    /// 當成別種語言聽的不能用，要重新聽。
+    private static func recall(_ item: Clip, language: SpokenLanguage) async -> Hearing? {
+        guard let known = item.clip.hearing, known.isComplete, known.languageID == language.id else { return nil }
         guard let found = try? await fileSpan(AVURLAsset(url: item.url)) else { return nil }
         let span: ClosedRange<Double> = found
         let start: Double = fileStart(span, item.clip)
@@ -216,7 +218,8 @@ enum CaptionBuilder {
     }
 
     /// 整支都沒聽到，是卡在哪裡。查得出來的才講，不要什麼都說成沒網路。
-    private static func problem(_ isOff: Bool, _ error: Error?, onDevice: Bool) async -> CaptionProblem {
+    private static func problem(_ isOff: Bool, _ error: Error?, onDevice: Bool,
+                                language: SpokenLanguage) async -> CaptionProblem {
         if isOff {
             #if targetEnvironment(simulator)
             if let scenario = FakeCaptionRecognizer.scenario {
@@ -224,7 +227,7 @@ enum CaptionBuilder {
             }
             #endif
             let online = await isOnline()
-            return SystemCaptionRecognizer.needsNetwork && !online ? .noNetwork : .unavailable
+            return SystemCaptionRecognizer.needsNetwork(language: language) && !online ? .noNetwork : .unavailable
         }
         // 沒有錯誤卻整支沒辨識，是有稿子的段落沒有聲音。
         guard let error else { return .noSound }
@@ -361,7 +364,8 @@ enum CaptionBuilder {
         return end - start < 0.5 ? span.lowerBound : start
     }
 
-    private static func listen(_ item: Clip, engine: Engine, tick: (Double) -> Void) async throws -> Hearing {
+    private static func listen(_ item: Clip, engine: Engine, language: SpokenLanguage,
+                               tick: (Double) -> Void) async throws -> Hearing {
         let asset = AVURLAsset(url: item.url)
         let hasScript = hasWords(item.clip.script)
         let span = try await fileSpan(asset)
@@ -382,7 +386,7 @@ enum CaptionBuilder {
         #if targetEnvironment(simulator)
         case .fake(let scenario):
             available = FakeCaptionRecognizer(script: item.clip.script, start: start, duration: item.duration,
-                                              scenario: scenario)
+                                              scenario: scenario, language: language)
         #endif
         }
 

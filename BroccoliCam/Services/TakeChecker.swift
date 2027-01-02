@@ -21,8 +21,16 @@ final class TakeChecker: ObservableObject {
         let maxChars: Int
         /// 之前聽過的。
         let hearing: TakeHearing?
+        /// 講哪種語言（SpokenLanguage.id）。nil 是國語。
+        var languageID: String?
 
         var file: String { url.lastPathComponent }
+        var language: SpokenLanguage { .named(languageID) }
+        /// 之前聽過、可以直接拿來比的：整段聽成了，而且是當成同一種語言聽的。
+        var usable: TakeHearing? {
+            guard let hearing, hearing.isComplete, hearing.languageID == language.id else { return nil }
+            return hearing
+        }
     }
 
     private enum Answer {
@@ -47,9 +55,9 @@ final class TakeChecker: ObservableObject {
     /// 沒檢查到的最多再試幾次，不要每次回到前景都重聽。
     private static let mostRetries = 3
 
-    /// 稿子裡有會唸出來的字才有東西可以比。
-    static func canCheck(_ script: String) -> Bool {
-        script.contains { SpokenKeys.isSpoken($0) }
+    /// 稿子裡有會唸出來的字才有東西可以比。日文、韓文還不會檢查，不可以寫成沒問題。
+    static func canCheck(_ script: String, language: SpokenLanguage = .current) -> Bool {
+        language.checksTakes && script.contains { SpokenKeys.isSpoken($0) }
     }
 
     #if targetEnvironment(simulator)
@@ -65,13 +73,15 @@ final class TakeChecker: ObservableObject {
         jobs = wanted
         var next: [String: TakeCheck] = [:]
         for job in wanted {
-            guard var known = checks[job.file], known.script == job.script else {
-                next[job.file] = TakeCheck(script: job.script, maxChars: job.maxChars)
+            // 換了語言就是另一次檢查，之前的結果不算。
+            guard var known = checks[job.file], known.script == job.script,
+                  SpokenLanguage.named(known.languageID).id == job.language.id else {
+                next[job.file] = TakeCheck(script: job.script, maxChars: job.maxChars, languageID: job.languageID)
                 continue
             }
             // 上次沒聽全，後來對字幕時聽全了，拿那份再比一次。
             let hadAll: Bool = known.hearing?.isComplete ?? false
-            let hasAll: Bool = job.hearing?.isComplete ?? false
+            let hasAll: Bool = job.usable != nil
             if known.isFinished, hasAll, !hadAll { known.state = TakeCheck.State.waiting }
             if known.maxChars != job.maxChars {
                 known.maxChars = job.maxChars
@@ -132,8 +142,8 @@ final class TakeChecker: ObservableObject {
         let mine = ticket
         runningFile = job.file
         checks[job.file]?.state = TakeCheck.State.checking
-        let isKnown: Bool = job.hearing?.isComplete ?? false
-        let sends: Bool = isKnown ? false : CaptionBridge.sendsAudioOut
+        let isKnown: Bool = job.usable != nil
+        let sends: Bool = isKnown ? false : CaptionBridge.sendsAudioOut(language: job.language)
         if sends != sendsAudioOut { sendsAudioOut = sends }
         let began = Date()
         task = Task(priority: .utility) {
@@ -147,10 +157,10 @@ final class TakeChecker: ObservableObject {
     private static func answer(_ job: Job) async -> Answer {
         do {
             let hearing: TakeHearing
-            if let known = job.hearing, known.isComplete {
+            if let known = job.usable {
                 hearing = known
             } else {
-                hearing = try await CaptionBuilder.hear(job.url, script: job.script)
+                hearing = try await CaptionBuilder.hear(job.url, script: job.script, language: job.language)
             }
             try Task.checkCancellation()
             let report: TakeReport = Self.report(job, hearing)
@@ -165,7 +175,7 @@ final class TakeChecker: ObservableObject {
     /// 刻意不是 async：在 async 裡 withValue 會挑到 async 的那個版本。
     private static func report(_ job: Job, _ hearing: TakeHearing) -> TakeReport {
         CaptionAligner.$stopsWhenCancelled.withValue(true) {
-            TakeReport(script: job.script, hearing: hearing, maxChars: job.maxChars)
+            TakeReport(script: job.script, hearing: hearing, maxChars: job.maxChars, language: job.language)
         }
     }
 

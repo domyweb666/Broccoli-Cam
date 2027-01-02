@@ -39,6 +39,8 @@ struct PatchRecorderView: View {
     /// 現在要錄的這一處。
     private var target: PatchTarget { targets[progress.index] }
     private var isMany: Bool { targets.count > 1 }
+    /// 每一處都是同一支影片，講同一種語言。
+    private var language: SpokenLanguage { .named(target.languageID) }
     /// 一支錄完再自動分段。
     private var usesOneTake: Bool { isMany && !choseSteps && take.support != .unusable }
 
@@ -69,10 +71,10 @@ struct PatchRecorderView: View {
     var body: some View {
         screen
             .statusBarHidden(true)
-            .task { if isMany { await take.check() } }
+            .task { if isMany { await take.check(language: language) } }
             .onAppear(perform: appeared)
             .onChange(of: recorder.phase) { _, phase in phaseChanged(phase) }
-            .onChange(of: progress.index) { _, _ in prompt.load(target.promptText) }
+            .onChange(of: progress.index) { _, _ in prompt.load(target.promptText, language: language) }
             .onDisappear(perform: disappeared)
             .alert(leaveCount > 0 ? "錄好的 \(leaveCount) 處還沒補進影片" : "這支還沒補進影片", isPresented: $askLeave) {
                 if leaveCount > 0 {
@@ -109,7 +111,7 @@ struct PatchRecorderView: View {
             single.append(buffer)
             level.consume(buffer)
         }
-        prompt.load(target.promptText)
+        prompt.load(target.promptText, language: language)
         recorder.start()
     }
 
@@ -138,7 +140,7 @@ struct PatchRecorderView: View {
         }
         switch phase {
         case .recording:
-            take.follow(targets.map(\.script))
+            take.follow(targets.map(\.script), language: language)
         case .done(let url):
             divide(url)
         case .preparing, .ready, .failed:
@@ -149,7 +151,7 @@ struct PatchRecorderView: View {
     private func divide(_ url: URL) {
         let logger = camera
         let limit: Double = target.match.isLandscape ? settings.captionCharsLandscape : settings.captionCharsPortrait
-        take.start(url, scripts: targets.map(\.script), maxChars: Int(limit),
+        take.start(url, scripts: targets.map(\.script), maxChars: Int(limit), language: language,
                    log: { [weak logger] message in logger?.log(message) })
     }
 
