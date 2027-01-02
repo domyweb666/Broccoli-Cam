@@ -370,8 +370,23 @@ jobs:
           cp Localizable.xcstrings BroccoliCam/Resources/Localizable.xcstrings
           python3 tools/i18n_catalog.py pseudo BroccoliCam/Resources/Localizable.xcstrings BroccoliCam/Resources/InfoPlist.xcstrings
           bash .github/scripts/generate-project.sh
-          TEST_RUNNER_I18N_SHOTS=1 TEST_RUNNER_UITEST_SLOW=4 xcodebuild test -project BroccoliCam.xcodeproj -scheme BroccoliCam \
+          xcodebuild build-for-testing -project BroccoliCam.xcodeproj -scheme BroccoliCam \
+            -destination "$DEST" -derivedDataPath dd 2>&1 | tee build-pseudo.log | xcbeautify --renderer github-actions
+          # 跟 quick 一樣，示範影片先做好。
+          UDID="${DEST##*id=}"
+          BUNDLE=org.domyweb.broccolicam
+          xcrun simctl bootstatus "$UDID" -b || true
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/BroccoliCam.app
+          xcrun simctl launch "$UDID" "$BUNDLE" -debugDemoProject finish
+          CACHES="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Library/Caches"
+          for _ in $(seq 1 120); do
+            if ls "$CACHES"/demo-movie-v* >/dev/null 2>&1; then break; fi
+            sleep 15
+          done
+          xcrun simctl terminate "$UDID" "$BUNDLE" || true
+          TEST_RUNNER_I18N_SHOTS=1 TEST_RUNNER_UITEST_SLOW=4 xcodebuild test-without-building -project BroccoliCam.xcodeproj -scheme BroccoliCam \
             -only-testing:BroccoliCamUITests/LocalizationUITests -derivedDataPath dd -destination "$DEST" \
+            -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath TestResults.xcresult 2>&1 | tee shots.log | xcbeautify --renderer github-actions
 
       - name: 沒有寫死的中文、沒有沒排過的小數

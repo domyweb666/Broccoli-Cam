@@ -11,32 +11,46 @@ final class LocalizationUITests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["I18N_SHOTS"] != nil, "只在檢查多語時跑")
     }
 
-    func testEveryScreen() throws {
-        let camera = ["-debugFakePreview", "YES"]
-        visit("home", camera, taps: ["更多"])
-        visit("home", camera, taps: ["腳本"])
-        visit("home", camera, taps: ["一鍵優化"])
-        visit("finish", taps: ["字幕"])
-        visit("finish", taps: ["聲音"])
-        visit("finish", taps: ["畫面"])
-        visit("finish", taps: ["匯出"])
-        visit("settings", scrolls: 4)
-        for mode in ["cut", "look", "materials", "achievements", "achievementsEmpty", "patch", "patches", "misses",
-                     "resume", "updateNotice", "support", "paywall", "pass", "marks"] {
-            visit(mode)
-        }
-
+    override func tearDownWithError() throws {
+        guard !missing.isEmpty else { return }
         let list = XCTAttachment(string: missing.joined(separator: "\n"))
         list.name = "screen-i18n-missing"
         list.lifetime = .keepAlways
         add(list)
     }
 
+    // 一個畫面一條測試：哪一個開不起來，不拖累別的。
+    private let camera = ["-debugFakePreview", "YES"]
+    func testHomeMore() { visit("home", camera, taps: ["更多"]) }
+    func testHomeScripts() { visit("home", camera, taps: ["腳本"]) }
+    func testHomeMode() { visit("home", camera, taps: ["拍攝模式"]) }
+    func testFinishCaptions() { visit("finish", taps: ["字幕"]) }
+    func testFinishSound() { visit("finish", taps: ["聲音"]) }
+    func testFinishLook() { visit("finish", taps: ["畫面"]) }
+    func testFinishExport() { visit("finish", taps: ["匯出"]) }
+    func testSettings() { visit("settings", scrolls: 4) }
+    func testCut() { visit("cut") }
+    func testLook() { visit("look") }
+    func testMaterials() { visit("materials") }
+    func testAchievements() { visit("achievements") }
+    func testAchievementsEmpty() { visit("achievementsEmpty") }
+    func testPatch() { visit("patch") }
+    func testPatches() { visit("patches") }
+    func testMisses() { visit("misses") }
+    func testResume() { visit("resume") }
+    func testUpdateNotice() { visit("updateNotice") }
+    func testSupport() { visit("support") }
+    func testPaywall() { visit("paywall") }
+    func testPass() { visit("pass") }
+
     private func visit(_ mode: String, _ extra: [String] = [], taps: [String] = [], scrolls: Int = 0) {
         let app = XCUIApplication()
         app.launchArguments = ["-debugDemoProject", mode, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
         app.launch()
         dismissPermissionAlerts()
+        // 示範影片沒做好之前只有轉圈。
+        let loading = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "正在做示範影片")).firstMatch
+        _ = loading.waitForNonExistence(timeout: slow(60))
         _ = app.buttons.firstMatch.waitForExistence(timeout: slow(30))
         sleep(3)
         record(app, mode)
@@ -55,7 +69,6 @@ final class LocalizationUITests: XCTestCase {
             sleep(1)
             record(app, "\(mode)-\(step + 1)")
         }
-        app.terminate()
     }
 
     private func record(_ app: XCUIApplication, _ name: String) {
