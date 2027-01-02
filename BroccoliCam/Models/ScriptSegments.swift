@@ -117,10 +117,12 @@ enum ScriptSegments {
     private static func firstSentences(of script: String) -> [[ScriptPiece]] {
         var groups: [[ScriptPiece]] = []
         var isFirst = true
+        // 語言看整篇，不一段一段看。中文照原本的規則。
+        let language: SpokenLanguage = .guess(script) ?? .current
         for part in split(script) {
             var group: [ScriptPiece] = []
             for paragraph in paragraphs(part) {
-                let text: String = firstSentence(of: paragraph)
+                let text: String = firstSentence(of: paragraph, language: language)
                 guard !text.isEmpty else { continue }
                 group.append(isFirst ? ScriptPiece.spoken(text) : ScriptPiece.point(text))
                 isFirst = false
@@ -131,8 +133,15 @@ enum ScriptSegments {
     }
 
     /// 到第一個句號、驚嘆號、問號（連同後面的引號）或換行為止。
-    private static func firstSentence(of paragraph: String) -> String {
+    private static func firstSentence(of paragraph: String, language: SpokenLanguage) -> String {
         let text: String = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let isEnd = language.sentenceEnd {
+            let characters: [Character] = Array(text)
+            guard var end = characters.indices.first(where: { isEnd(characters, $0) }) else { return text }
+            if characters[end].isNewline { return String(characters[..<end]).trimmingCharacters(in: .whitespaces) }
+            while end + 1 < characters.count, language.closers.contains(characters[end + 1]) { end += 1 }
+            return String(characters[...end]).trimmingCharacters(in: .whitespaces)
+        }
         let enders: Set<Character> = ["。", "！", "？", "!", "?"]
         let closers: Set<Character> = ["」", "』", "”", "）", ")"]
         var result = ""
@@ -211,8 +220,9 @@ enum ScriptSegments {
             .replacingOccurrences(of: "\r", with: "\n")
     }
 
-    /// 會唸出來的字數：只算文字與數字，不算空白和標點。
-    static func spokenCount(_ text: String) -> Int {
+    /// 會唸出來的字數：只算文字與數字，不算空白和標點。英文算單字。
+    static func spokenCount(_ text: String, language: SpokenLanguage = .current) -> Int {
+        if language.usesWords { return SpokenKeys.count(in: text, language: language) }
         var count = 0
         for scalar in text.unicodeScalars where CharacterSet.alphanumerics.contains(scalar) {
             count += 1
@@ -220,10 +230,11 @@ enum ScriptSegments {
         return count
     }
 
-    /// 依語速（字／分鐘）估算秒數。
-    static func estimatedSeconds(_ text: String, charsPerMinute: Double) -> TimeInterval {
+    /// 依語速（字／分鐘）估算秒數。charsPerMinute 一律給設定裡的值（中文字），別的語言在這裡換算。
+    static func estimatedSeconds(_ text: String, charsPerMinute: Double,
+                                 language: SpokenLanguage = .current) -> TimeInterval {
         guard charsPerMinute > 0 else { return 0 }
-        return Double(spokenCount(text)) / charsPerMinute * 60
+        return Double(spokenCount(text, language: language)) / language.readingRate(setting: charsPerMinute) * 60
     }
 
     static func formatDuration(_ seconds: TimeInterval) -> String {

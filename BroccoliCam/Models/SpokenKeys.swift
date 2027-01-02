@@ -20,6 +20,7 @@ enum SpokenKeys {
     private static let lock = NSLock()
 
     static func keys(of text: String, language: SpokenLanguage = .current) -> [Key] {
+        if let cut = language.words { return keys(of: text, words: cut) }
         var result: [Key] = []
         var offset = 0
         for character in text {
@@ -31,14 +32,41 @@ enum SpokenKeys {
         return result
     }
 
+    /// 一個單字一個，位置是單字的第一個字。
+    private static func keys(of text: String, words cut: ([Character]) -> [SpokenWord]) -> [Key] {
+        let characters: [Character] = Array(text)
+        var offsets: [Int] = []
+        offsets.reserveCapacity(characters.count)
+        var offset = 0
+        for character in characters {
+            offsets.append(offset)
+            offset += character.utf16.count
+        }
+        return cut(characters).map { Key(value: $0.value, utf16Offset: offsets[$0.range.lowerBound]) }
+    }
+
+    /// 跟讀用的音。日文轉成讀音，英文把聽起來一樣的換成同一個，國語和 keys 一樣。
+    static func followKeys(of text: String, language: SpokenLanguage = .current) -> [Key] {
+        if let read = language.followKeys { return read(text) }
+        let all: [Key] = keys(of: text, language: language)
+        guard language.usesWords else { return all }
+        return all.map { Key(value: language.looseSound($0.value), utf16Offset: $0.utf16Offset) }
+    }
+
+    /// 一段字裡的單字。不用單字比對的語言是空的。
+    static func words(in text: [Character], language: SpokenLanguage) -> [SpokenWord] {
+        language.words?(text) ?? []
+    }
+
     /// 會唸出來的字（不是標點、空白）。哪一種語言都一樣。
     static func isSpoken(_ character: Character) -> Bool {
         character.isLetter || character.isNumber
     }
 
     /// 有幾個會唸出來的字，也就是 keys 有幾個。
-    static func count(in text: String) -> Int {
-        text.reduce(0) { $0 + (isSpoken($1) ? 1 : 0) }
+    static func count(in text: String, language: SpokenLanguage = .current) -> Int {
+        if let cut = language.words { return cut(Array(text)).count }
+        return text.reduce(0) { $0 + (isSpoken($1) ? 1 : 0) }
     }
 
     /// 標點和空白回傳 nil。
@@ -147,7 +175,7 @@ final class SpokenScriptCache {
     }
 
     private static func compute(_ text: String, language: SpokenLanguage) -> Entry {
-        let keys = SpokenKeys.keys(of: text, language: language)
+        let keys = SpokenKeys.followKeys(of: text, language: language)
         return Entry(keys: keys, stops: SpeechLead.sentenceStops(in: text, keys: keys, language: language))
     }
 }

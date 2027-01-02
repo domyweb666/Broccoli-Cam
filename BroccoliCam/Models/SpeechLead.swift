@@ -12,29 +12,24 @@ struct SpeechLead {
         let utf16Offset: Int
     }
 
-    /// 最多比辨識確認的位置多走幾個音，大約一秒的量。
-    static let maxLead = 4
     /// 辨識結果大約晚到這麼久（秒）。結果到的時候人還在講，其實已經唸到更後面。
     static let latency: Double = 0.6
     /// 說話偵測說停了這麼久（秒），還沒被確認的部分就收回來。
     static let quietPullback: Double = 0.8
     /// 一直在講，卻這麼久（秒）都沒對上，多半是講稿子以外的話，收回來等辨識。
     static let staleSeconds: Double = 2
-    /// 語速（音／秒）的上下限。
-    static let slowest: Double = 2
-    static let fastest: Double = 7
     /// 新量到的語速佔幾成。
     static let smoothing: Double = 0.3
     /// 累積講了這麼多秒才量一次語速，太短的不準。
     static let sampleSeconds: Double = 1
     /// 講了這麼久還沒對上就不量了，重新累積。
     static let sampleLimit: Double = 3
-    /// 一次往前跳超過這麼多個音，多半是辨識一口氣追上或跳了一段，不拿來量語速。
-    static let sampleJump = 12
     /// 兩次更新隔太久（計時器卡住）只算這麼多秒。
     static let maxStep: Double = 0.3
 
     private let stops: [Stop]
+    /// 看講哪種語言的門檻：最多先走幾個音、語速上下限。
+    private let rules: SpokenLeadRules
     /// 辨識確認的位置。
     private(set) var confirmed: Int
     /// 畫面顯示的位置，至少和 confirmed 一樣。
@@ -56,12 +51,13 @@ struct SpeechLead {
     private var sampleVoiced: Double = 0
 
     /// rate 是還沒量到語速時先用的（音／秒）。
-    init(stops: [Stop], position: Int, rate: Double) {
+    init(stops: [Stop], position: Int, rate: Double, language: SpokenLanguage = .current) {
         self.stops = stops
+        rules = language.lead
         let clamped = min(max(0, position), stops.count)
         confirmed = clamped
         shown = clamped
-        fallbackRate = SpeechLead.clampRate(rate)
+        fallbackRate = SpeechLead.clampRate(rate, language.lead)
     }
 
     /// 目前用的語速（音／秒）。
@@ -93,20 +89,20 @@ struct SpeechLead {
     mutating func confirmForward(to position: Int) {
         let target = min(max(0, position), stops.count)
         let advance = target - confirmed
-        if advance > Self.sampleJump {
+        if advance > rules.sampleJump {
             sampleKeys = 0
             sampleVoiced = 0
         } else if advance > 0 {
             sampleKeys += advance
             if sampleVoiced >= Self.sampleSeconds {
-                let sample = Self.clampRate(Double(sampleKeys) / sampleVoiced)
+                let sample = Self.clampRate(Double(sampleKeys) / sampleVoiced, rules)
                 measuredRate = rate + Self.smoothing * (sample - rate)
                 sampleKeys = 0
                 sampleVoiced = 0
             }
         }
         confirmed = target
-        if shown < target || shown - target > Self.maxLead {
+        if shown < target || shown - target > rules.maxLead {
             shown = target
         }
         armed = true
@@ -158,7 +154,7 @@ struct SpeechLead {
             return
         }
         guard armed, voiced else { return }
-        let lead = min(Double(Self.maxLead), rate * (voicedSinceConfirm + credit))
+        let lead = min(Double(rules.maxLead), rate * (voicedSinceConfirm + credit))
         let limit = confirmed < stops.count ? stops[confirmed].limit : stops.count
         let target = min(confirmed + Int(lead), limit)
         // 只往前，不會因為預測往回。
@@ -172,11 +168,19 @@ struct SpeechLead {
         let enders: Set<Character> = language.speechStops
         var ends: [Int] = []
         var offset = 0
-        for character in text {
-            if character.isNewline || enders.contains(character) {
-                ends.append(offset)
+        if let isEnd = language.sentenceEnd {
+            let characters: [Character] = Array(text)
+            for (index, character) in characters.enumerated() {
+                if isEnd(characters, index) { ends.append(offset) }
+                offset += character.utf16.count
             }
-            offset += character.utf16.count
+        } else {
+            for character in text {
+                if character.isNewline || enders.contains(character) {
+                    ends.append(offset)
+                }
+                offset += character.utf16.count
+            }
         }
         var stops: [Stop] = []
         stops.reserveCapacity(keys.count)
@@ -192,7 +196,7 @@ struct SpeechLead {
         return stops
     }
 
-    private static func clampRate(_ value: Double) -> Double {
-        min(fastest, max(slowest, value))
+    private static func clampRate(_ value: Double, _ rules: SpokenLeadRules) -> Double {
+        min(rules.fastest, max(rules.slowest, value))
     }
 }

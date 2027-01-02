@@ -131,6 +131,7 @@ enum CaptionEmphasis {
 
     /// 一句裡可以放大的詞，照出現的順序，會重複。
     static func words(in text: String, language: SpokenLanguage = .current) -> [String] {
+        guard language.picksEmphasis else { return [] }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         return toolLock.withLock {
@@ -161,6 +162,27 @@ enum CaptionEmphasis {
 
     // MARK: - 重複的詞
 
+    /// 算次數用的寫法：英文句首大寫的和小寫的是同一個字。
+    private static func counted(_ word: String, _ language: SpokenLanguage) -> String {
+        language.usesWords ? word.lowercased() : word
+    }
+
+    /// 句子裡這個詞在哪。英文要整個單字，art 不能對到 start；其他語言照字找。
+    static func range(of pick: String, in text: String, language: SpokenLanguage = .current) -> Range<String.Index>? {
+        guard language.usesWords else { return text.range(of: pick) }
+        guard let first = pick.first, let last = pick.last else { return nil }
+        var from: String.Index = text.startIndex
+        while let found = text.range(of: pick, range: from..<text.endIndex) {
+            let touchesLeft: Bool = found.lowerBound > text.startIndex && SpokenKeys.isSpoken(first)
+                && SpokenKeys.isSpoken(text[text.index(before: found.lowerBound)])
+            let touchesRight: Bool = found.upperBound < text.endIndex && SpokenKeys.isSpoken(last)
+                && SpokenKeys.isSpoken(text[found.upperBound])
+            if !touchesLeft, !touchesRight { return found }
+            from = found.upperBound
+        }
+        return nil
+    }
+
     /// 重複出現的詞和次數：稿子裡兩次以上、或字幕裡兩次以上（取多的那邊）。
     /// 稿子和字幕分開數：字幕多半就是照稿子唸的，合在一起數每個詞都會變成重複。
     static func keywords(script: String, captions: [String], language: SpokenLanguage = .current) -> [String: Int] {
@@ -168,11 +190,11 @@ enum CaptionEmphasis {
         if let kept = cacheLock.withLock({ cached?.key == key ? cached?.value : nil }) { return kept }
         var fromScript: [String: Int] = [:]
         for line in script.components(separatedBy: .newlines) {
-            for word in words(in: line, language: language) { fromScript[word, default: 0] += 1 }
+            for word in words(in: line, language: language) { fromScript[counted(word, language), default: 0] += 1 }
         }
         var fromCaptions: [String: Int] = [:]
         for caption in captions {
-            for word in words(in: caption, language: language) { fromCaptions[word, default: 0] += 1 }
+            for word in words(in: caption, language: language) { fromCaptions[counted(word, language), default: 0] += 1 }
         }
         var result: [String: Int] = [:]
         for (word, count) in fromScript where count >= 2 { result[word] = count }
@@ -195,7 +217,7 @@ enum CaptionEmphasis {
         if let number = numberWord(in: whole, language: language), number != whole { return number }
         var best: (word: String, count: Int, order: Int)?
         for (order, word) in words(in: whole, language: language).enumerated() {
-            guard let count = keywords[word], word != whole else { continue }
+            guard let count = keywords[counted(word, language)], word != whole else { continue }
             if let current = best {
                 let better: Bool = count > current.count
                     || (count == current.count && word.count > current.word.count)
@@ -211,7 +233,9 @@ enum CaptionEmphasis {
                         language: SpokenLanguage = .current) -> String? {
         if let pick {
             if pick.isEmpty { return nil }
-            if text.contains(pick) { return pick }
+            let isThere: Bool = language.usesWords
+                ? range(of: pick, in: text, language: language) != nil : text.contains(pick)
+            if isThere { return pick }
         }
         return autoPick(in: text, keywords: keywords, language: language)
     }

@@ -103,11 +103,12 @@ enum AutoCut {
 
     /// 偵測一次，回一串剪法（都是啟用的、照時間排）。同一處不會出兩條：
     /// 落在重講裡的停頓不出；碰到開頭、結尾空白的停頓併進空白那一條。
-    static func detect(_ input: Input) -> [CaptionCut] {
+    static func detect(_ input: Input, language: SpokenLanguage = .current) -> [CaptionCut] {
         let duration: Double = input.duration.isFinite ? max(0, input.duration) : 0
         guard duration > 0 else { return [] }
         var silence: [CaptionCut] = silences(input, duration: duration)
-        let retakes: [CaptionCut] = retakes(input.lines, hasScript: input.hasScript, duration: duration)
+        let retakes: [CaptionCut] = retakes(input.lines, hasScript: input.hasScript, duration: duration,
+                                            language: language)
 
         var pauses: [CaptionCut] = []
         for pause in self.pauses(input, duration: duration) {
@@ -186,7 +187,8 @@ enum AutoCut {
     /// 重講：多講的句子後面緊接同一句對上的，前面那幾句多講的剪掉（一句一條，帶那一句的 id）。
     /// 範圍從講壞那次的前面（留 pauseKeep 秒，不吃到前一句）到後面那次的前面（留 pauseKeep 秒），
     /// 兩次中間的空白一起剪掉。沒稿子回空的。
-    static func retakes(_ lines: [CaptionLine], hasScript: Bool, duration: Double) -> [CaptionCut] {
+    static func retakes(_ lines: [CaptionLine], hasScript: Bool, duration: Double,
+                        language: SpokenLanguage = .current) -> [CaptionCut] {
         guard hasScript else { return [] }
         // 漏講的句子是藏起來塞在中間的，時間是猜的，不算「中間隔了一句」。
         let order: [CaptionLine] = lines.filter { $0.status != .missing && $0.speechSpan != nil }
@@ -201,7 +203,8 @@ enum AutoCut {
             }
             // 往前收緊接著的多講句，像的才收，碰到不像的就停。
             var first = index
-            while first > 0, order[first - 1].status == .extra, isRetake(order[first - 1], of: good) {
+            while first > 0, order[first - 1].status == .extra,
+                  isRetake(order[first - 1], of: good, language: language) {
                 first -= 1
             }
             guard first < index else {
@@ -236,7 +239,16 @@ enum AutoCut {
 
     /// 多講的那句是不是後面那句講壞的一次：多講句的字有 retakeSimilarity 以上照順序出現在後面那句裡。
     /// 後面那句聽到的、稿子寫的、顯示的字各比一次，取最像的。
-    static func isRetake(_ extra: CaptionLine, of good: CaptionLine) -> Bool {
+    /// 英文比單字，比字母的話兩句不相干的也會很像。
+    static func isRetake(_ extra: CaptionLine, of good: CaptionLine, language: SpokenLanguage = .current) -> Bool {
+        if language.usesWords {
+            func words(_ text: String) -> [String] { SpokenKeys.followKeys(of: text, language: language).map(\.value) }
+            let bad: [String] = words(extra.heardText ?? extra.text)
+            guard bad.count >= retakeShortest else { return false }
+            let targets: [String] = [good.heardText, good.scriptText, good.text].compactMap { $0 }
+            let best: Int = targets.map { commonLength(bad, words($0)) }.max() ?? 0
+            return Double(best) >= Double(bad.count) * retakeSimilarity - tolerance
+        }
         let bad: [Character] = letters(extra.heardText ?? extra.text)
         guard bad.count >= retakeShortest else { return false }
         let targets: [String] = [good.heardText, good.scriptText, good.text].compactMap { $0 }
@@ -270,8 +282,9 @@ enum AutoCut {
     }
 
     /// 偵測加組裝：給專案的東西和現有的剪法，回新的整串剪法。
-    static func oneTap(_ input: Input, existing: [CaptionCut]) -> [CaptionCut] {
-        applied(detect(input), to: existing)
+    static func oneTap(_ input: Input, existing: [CaptionCut],
+                       language: SpokenLanguage = .current) -> [CaptionCut] {
+        applied(detect(input, language: language), to: existing)
     }
 
     /// 兩條是不是同一處。
@@ -333,7 +346,7 @@ enum AutoCut {
     }
 
     /// 最長共同子序列的長度。
-    static func commonLength(_ a: [Character], _ b: [Character]) -> Int {
+    static func commonLength<Item: Equatable>(_ a: [Item], _ b: [Item]) -> Int {
         guard !a.isEmpty, !b.isEmpty else { return 0 }
         var previous = [Int](repeating: 0, count: b.count + 1)
         var current = previous

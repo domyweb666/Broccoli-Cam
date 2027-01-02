@@ -15,6 +15,8 @@ enum FillerWords {
 
     /// 前後文各帶幾個字。
     static let context: Int = 6
+    /// 用單字算的語言帶幾個單字。
+    static let wordContext: Int = 3
     /// 貼著前後的字時，剪的範圍往裡縮這麼多（秒），不吃到旁邊的字。有空白的那一邊照 AutoCut.pauseKeep 留。
     static let edge: Double = 0.03
     /// 剪的範圍不到這麼長（秒）就不列。
@@ -103,7 +105,9 @@ enum FillerWords {
 
         var found: [Candidate] = []
         for line in input.lines where line.isSpoken {
-            for hit in hits(in: line, language: language) {
+            let list: [Hit] = language.usesWords
+                ? wordHits(in: line, language: language) : hits(in: line, language: language)
+            for hit in list {
                 let own: EditTimeline.Span = EditTimeline.Span(start: line.words[hit.words.lowerBound].start,
                                                                end: line.words[hit.words.upperBound - 1].end)
                 guard let cut = cutSpan(for: own, among: speech, duration: duration) else { continue }
@@ -114,8 +118,10 @@ enum FillerWords {
             }
         }
         for word in outside {
+            if language.usesWords, !isLooseSound(word.text, language: language) { continue }
             let letters: [Character] = AutoCut.letters(word.text)
-            guard !letters.isEmpty, end(of: language.looseSounds, in: letters, from: 0) == letters.count else { continue }
+            guard !letters.isEmpty,
+                  language.usesWords || end(of: language.looseSounds, in: letters, from: 0) == letters.count else { continue }
             let own: EditTimeline.Span = EditTimeline.Span(start: word.start, end: word.end)
             guard let cut = cutSpan(for: own, among: speech, duration: duration) else { continue }
             found.append(Candidate(id: "loose-\(Int((word.start * 1000).rounded()))", kind: .sound,
@@ -175,6 +181,64 @@ enum FillerWords {
                                   text: String(letters[index..<stop]),
                                   before: String(letters[max(0, index - context)..<index]),
                                   after: String(letters[stop..<min(letters.count, stop + context)])))
+            }
+            index = stop
+        }
+        return result
+    }
+
+    /// 一個詞裡的單字，頭尾的標點拿掉。well-known 算兩個。
+    private static func plainWords(_ text: String) -> [String] {
+        text.replacingOccurrences(of: "\u{2019}", with: "'")
+            .components(separatedBy: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-")))
+            .map { $0.trimmingCharacters(in: CharacterSet.alphanumerics.inverted) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func isLooseSound(_ text: String, language: SpokenLanguage) -> Bool {
+        let words: [String] = plainWords(text)
+        return !words.isEmpty && words.allSatisfy { language.weightlessWords.contains($0.lowercased()) }
+    }
+
+    /// 用單字比對的語言：整個單字一樣才算，umbrella 不是 um。before 尾端、after 開頭自己帶空格。
+    private static func wordHits(in line: CaptionLine, language: SpokenLanguage) -> [Hit] {
+        guard !line.words.isEmpty, line.words.allSatisfy({ isTimed($0) }),
+              zip(line.words, line.words.dropFirst())
+                .allSatisfy({ pair in pair.0.start <= pair.1.start + AutoCut.tolerance }) else { return [] }
+        var words: [String] = []
+        var owner: [Int] = []
+        for (index, word) in line.words.enumerated() {
+            for plain in plainWords(word.text) {
+                words.append(plain)
+                owner.append(index)
+            }
+        }
+        let lowered: [String] = words.map { $0.lowercased() }
+        var result: [Hit] = []
+        var index: Int = 0
+        while index < words.count {
+            var stop: Int = index
+            while stop < words.count, language.weightlessWords.contains(lowered[stop]) { stop += 1 }
+            var kind: Kind = .sound
+            if stop == index {
+                kind = .phrase
+                let rest: ArraySlice<String> = lowered[index...]
+                if let phrase = language.fillerWordPhrases.first(where: { !$0.isEmpty && rest.starts(with: $0) }) {
+                    stop = index + phrase.count
+                }
+            }
+            guard stop > index else {
+                index += 1
+                continue
+            }
+            // 要剛好落在詞的邊上才知道時間。
+            let startsWord: Bool = index == 0 || owner[index - 1] != owner[index]
+            let endsWord: Bool = stop == words.count || owner[stop] != owner[stop - 1]
+            if startsWord, endsWord {
+                let before: String = words[max(0, index - wordContext)..<index].map { $0 + " " }.joined()
+                let after: String = words[stop..<min(words.count, stop + wordContext)].map { " " + $0 }.joined()
+                result.append(Hit(kind: kind, letters: index..<stop, words: owner[index]..<(owner[stop - 1] + 1),
+                                  text: lowered[index..<stop].joined(separator: " "), before: before, after: after))
             }
             index = stop
         }

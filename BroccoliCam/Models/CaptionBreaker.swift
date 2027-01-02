@@ -42,10 +42,20 @@ enum CaptionBreaker {
 
     // MARK: - 切句
 
-    static func glyphs(of text: String) -> [Glyph] {
+    static func glyphs(of text: String, language: SpokenLanguage = .current) -> [Glyph] {
         let normalized = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
+        if let cut = language.words {
+            // 一個單字一個音，掛在單字的第一個字上，其他字母沒有音。
+            let characters: [Character] = Array(normalized)
+            var glyphs: [Glyph] = characters.map { Glyph(character: $0, key: nil) }
+            for (key, word) in cut(characters).enumerated() {
+                let place: Int = word.range.lowerBound
+                glyphs[place] = Glyph(character: characters[place], key: key)
+            }
+            return glyphs
+        }
         var result: [Glyph] = []
         var count = 0
         for character in normalized {
@@ -61,6 +71,7 @@ enum CaptionBreaker {
 
     /// 照句號、問號、換行切。沒有字可以唸的（單獨一個符號）丟掉。
     static func sentences(_ glyphs: [Glyph], language: SpokenLanguage = .current) -> [[Glyph]] {
+        if let ends = language.sentenceEnd { return sentences(glyphs, closers: language.closers, ends: ends) }
         let strongMarks: Set<Character> = language.sentenceMarks
         let closers: Set<Character> = language.closers
         var result: [[Glyph]] = []
@@ -80,6 +91,38 @@ enum CaptionBreaker {
             } else if current.isEmpty, closers.contains(character), !result.isEmpty {
                 // 「他說『好。』」的後引號跟著前一句走，不能跑到下一句開頭。
                 result[result.count - 1].append(glyph)
+            } else {
+                current.append(glyph)
+            }
+        }
+        flush()
+        return result
+    }
+
+    /// 有空格的語言：句尾的標點留在句子裡，字幕要寫出來。
+    private static func sentences(_ glyphs: [Glyph], closers: Set<Character>,
+                                  ends: ([Character], Int) -> Bool) -> [[Glyph]] {
+        let characters: [Character] = glyphs.map { $0.character }
+        var result: [[Glyph]] = []
+        var current: [Glyph] = []
+        func flush() {
+            if current.contains(where: { $0.key != nil }) { result.append(current) }
+            current = []
+        }
+        for (index, glyph) in glyphs.enumerated() {
+            if glyph.character.isNewline {
+                flush()
+            } else if ends(characters, index) {
+                current.append(glyph)
+                flush()
+            } else if current.isEmpty {
+                if glyph.character.isWhitespace { continue }
+                // 「"Go."」的後引號跟著前一句走。前面是空白的是下一句的開引號。
+                if closers.contains(glyph.character), index > 0, !characters[index - 1].isWhitespace, !result.isEmpty {
+                    result[result.count - 1].append(glyph)
+                } else {
+                    current.append(glyph)
+                }
             } else {
                 current.append(glyph)
             }
@@ -150,7 +193,9 @@ enum CaptionBreaker {
                       language: SpokenLanguage = .current, boundaries: (String) -> Set<Int>) -> [Line] {
         let limit = Double(max(4, maxChars))
         let clinging: Set<Character> = language.clinging
-        let atoms = self.atoms(sentence, limit: limit, language: language, boundaries: boundaries)
+        let atoms: [Atom] = language.spacesWords
+            ? spacedAtoms(sentence, language: language)
+            : self.atoms(sentence, limit: limit, language: language, boundaries: boundaries)
         guard !atoms.isEmpty else { return [] }
         let count = atoms.count
 
@@ -167,7 +212,8 @@ enum CaptionBreaker {
         if count > 1 {
             for index in 1..<count {
                 jointCost[index] = mustBreak[index]
-                    ? 0 : cost(between: atoms[index - 1], and: atoms[index], times: times, clinging: clinging)
+                    ? 0 : cost(between: atoms[index - 1], and: atoms[index], times: times, clinging: clinging,
+                                    words: language.spacesWords ? language.clingingWords : nil)
             }
         }
 
@@ -220,7 +266,7 @@ enum CaptionBreaker {
     }
 
     private static func cost(between left: Atom, and right: Atom, times: [Span?],
-                             clinging: Set<Character>) -> Double {
+                             clinging: Set<Character>, words: Set<String>?) -> Double {
         var gap = 0.0
         if let last = left.lastKey, let first = right.firstKey, let from = times[last], let to = times[first] {
             gap = to.start - from.end
@@ -231,6 +277,7 @@ enum CaptionBreaker {
         case .weak:
             return 2
         case .space:
+            if let words { return words.contains(lastWord(of: left)) ? 9 : wordCost }
             let leftASCII = left.glyphs.last?.character.isASCII ?? false
             let rightASCII = right.glyphs.first?.character.isASCII ?? false
             return leftASCII && rightASCII ? wordCost : softCost
@@ -238,6 +285,49 @@ enum CaptionBreaker {
             guard let last = left.glyphs.last?.character else { return 6 }
             return clinging.contains(last) ? 9 : 6
         }
+    }
+
+    /// 最後一個單字，小寫、不含標點。
+    private static func lastWord(of atom: Atom) -> String {
+        let word: [Character] = atom.glyphs.map { $0.character }.reversed().prefix { !$0.isWhitespace }.reversed()
+        let plain: String = String(word).lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        return plain.trimmingCharacters(in: .punctuationCharacters)
+    }
+
+    /// 有空格的語言照空格切，標點黏著前一個單字。一個音蓋到兩個單字的（fifty percent）不切開。
+    private static func spacedAtoms(_ sentence: [Glyph], language: SpokenLanguage) -> [Atom] {
+        let characters: [Character] = sentence.map { $0.character }
+        var result: [Atom] = []
+        var index = 0
+        while index < sentence.count {
+            if characters[index].isWhitespace {
+                index += 1
+                continue
+            }
+            let start: Int = index
+            while index < sentence.count, !characters[index].isWhitespace { index += 1 }
+            let token: [Glyph] = Array(sentence[start..<index])
+            let width: Double = token.reduce(0) { $0 + (EnglishSpeech.isWide($1.character) ? 1 : 0.5) }
+            // 後面的引號不算，看它前面是不是逗號、句尾。
+            var last: Int = index - 1
+            while last > start, language.closers.contains(characters[last]) { last -= 1 }
+            let pauses: Bool = language.pauseMarks.contains(characters[last])
+                || (language.sentenceEnd?(characters, last) ?? false)
+            let after: Joint = pauses ? .weak : .space
+            let spoken: Glyph? = token.first { $0.key != nil || SpokenKeys.isSpoken($0.character) }
+            let isLoose: Bool = spoken?.key == nil
+            // 開頭只有符號的，和後面的字一塊。
+            let isLeading: Bool = result.count == 1 && result[0].firstKey == nil
+            if !result.isEmpty, isLoose || isLeading {
+                result[result.count - 1].glyphs.append(Glyph(character: " ", key: nil))
+                result[result.count - 1].glyphs.append(contentsOf: token)
+                result[result.count - 1].width += width + 0.5
+                result[result.count - 1].after = after
+            } else {
+                result.append(Atom(glyphs: token, width: width, after: after))
+            }
+        }
+        return result
     }
 
     private static func line(from atoms: [Atom]) -> Line {

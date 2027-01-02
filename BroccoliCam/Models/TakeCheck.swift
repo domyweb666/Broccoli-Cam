@@ -11,6 +11,8 @@ struct TakeIssue: Identifiable, Equatable {
 
     /// 漏講超過幾個字就算一大段。
     static let longMissing = 40
+    /// 用單字算的語言。
+    static let longMissingWords = 20
 
     let id = UUID()
     let kind: Kind
@@ -20,10 +22,21 @@ struct TakeIssue: Identifiable, Equatable {
     let heard: String?
     /// 影片檔的第幾秒。
     let time: Double
+    /// 講哪種語言（SpokenLanguage.id）。nil 是國語。
+    var languageID: String?
 
     var text: String {
         switch kind {
         case .missing:
+            let language: SpokenLanguage = .named(languageID)
+            if language.usesWords {
+                // 英文一個單字抵好幾個字母，照單字數，開頭也留整個單字。
+                let characters: [Character] = Array(script)
+                let words: [SpokenWord] = SpokenKeys.words(in: characters, language: language)
+                guard words.count > Self.longMissingWords else { return L("漏講「\(script)」") }
+                let head: String = String(characters[words[0].range.lowerBound..<words[3].range.upperBound])
+                return L("漏講一大段（\(words.count) 個單字），從「\(head)…」開始")
+            }
             // 一大段沒錄到的時候只看得到第一行，看不出少了多少，把字數寫出來。
             let count: Int = script.filter { $0.isLetter || $0.isNumber }.count
             if count > Self.longMissing { return L("漏講一大段（\(count) 字），從「\(Snippet.head(script, 8))…」開始") }
@@ -64,7 +77,7 @@ struct TakeReport: Equatable {
         }
         let duration: Double = max(0, hearing.to - from)
         let outcome = CaptionAligner.lines(script: script, words: words, failed: failed, duration: duration,
-                                           maxChars: maxChars, language: language,
+                                           maxChars: language.lineWidth(setting: maxChars), language: language,
                                            boundaries: { CaptionBreaker.wordBoundaries($0, language: language) })
         heardLittle = outcome.heardLittle(words: words.count, duration: duration)
         var found: [TakeIssue] = []
@@ -74,9 +87,10 @@ struct TakeReport: Equatable {
                 let text: String = line.scriptText ?? line.text
                 // 連著漏掉的幾行是同一處。
                 if wasMissing, !found.isEmpty {
-                    found[found.count - 1].script += text
+                    found[found.count - 1].script = language.join([found[found.count - 1].script, text])
                 } else {
-                    found.append(TakeIssue(kind: .missing, script: text, heard: nil, time: line.start + from))
+                    found.append(TakeIssue(kind: .missing, script: text, heard: nil, time: line.start + from,
+                                           languageID: language.id))
                 }
                 wasMissing = true
                 continue
@@ -90,7 +104,8 @@ struct TakeReport: Equatable {
                 continue
             }
             found.append(TakeIssue(kind: doubt == .number ? .number : .word, script: line.doubtScript ?? line.text,
-                                   heard: line.doubtHeard, time: (line.doubtTime ?? line.start) + from))
+                                   heard: line.doubtHeard, time: (line.doubtTime ?? line.start) + from,
+                                   languageID: language.id))
         }
         issues = found.sorted { first, second in
             if first.kind != second.kind { return first.kind.rawValue < second.kind.rawValue }

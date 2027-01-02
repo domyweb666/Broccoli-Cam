@@ -9,20 +9,8 @@ struct SpeechAligner {
         case backward
     }
 
-    /// 拿最後幾個音來比。
-    private static let tailLength = 8
-    /// 往前最多找多遠。
-    private static let forwardReach = 35
-    /// 往回最多找多遠。
-    private static let backReach = 40
-    /// 往回要對上幾個音，而且要比「還在原地或往前」多對上幾個音才算。
-    private static let backNeeded = 6
-    private static let backMargin = 2
-    /// 退不到這麼多個音就不退，等他唸過來就好。
-    private static let backMinimum = 4
-    /// 指定過位置之後，往前唸了這麼多個音，才准退到那個位置之前。
-    private static let anchorRelease = 20
-
+    /// 看講哪種語言的門檻。
+    private let rules: SpokenFollowRules
     private let keys: [String]
     /// 下一個要唸的音在 keys 裡的位置，唸完時等於 keys.count。
     private(set) var position: Int
@@ -34,8 +22,9 @@ struct SpeechAligner {
     /// 從哪裡退回來的。退錯了要回得去。
     private var retreatedFrom: Int?
 
-    init(keys: [String], position: Int = 0) {
+    init(keys: [String], position: Int = 0, language: SpokenLanguage = .current) {
         self.keys = keys
+        rules = language.follow
         let clamped = min(max(0, position), keys.count)
         self.position = clamped
         self.anchor = clamped
@@ -52,14 +41,14 @@ struct SpeechAligner {
 
     /// spoken 是到目前為止聽到的音（只會用最後幾個）。
     mutating func hear(_ spoken: [String]) -> Move {
-        let tail = Array(spoken.suffix(Self.tailLength))
+        let tail = Array(spoken.suffix(rules.tail))
         // 同一句結果常常連送兩次，重複的不算新的證據。
         guard tail.count >= 2, !keys.isEmpty, tail != lastTail else { return .none }
         lastTail = tail
 
         let ahead = bestAhead(tail)
         if let back = backTarget(tail, aheadScore: ahead.score) {
-            guard let first = pendingBack, back >= first - 1, back <= first + Self.tailLength else {
+            guard let first = pendingBack, back >= first - 1, back <= first + rules.tail else {
                 pendingBack = back
                 return .none
             }
@@ -91,10 +80,10 @@ struct SpeechAligner {
     private func bestAhead(_ tail: [String]) -> Match {
         var match = Match()
         let lower = max(0, position - 3)
-        var reach = position + Self.forwardReach
+        var reach = position + rules.forwardReach
         if let origin = retreatedFrom {
             // 剛退回來，也許退錯了：看得到退之前的位置，不然會卡在後面。
-            reach = max(reach, min(origin + Self.tailLength, position + Self.backReach + Self.tailLength))
+            reach = max(reach, min(origin + rules.tail, position + rules.backReach + rules.tail))
         }
         let upper = min(keys.count - 1, reach)
         guard lower <= upper else { return match }
@@ -117,16 +106,14 @@ struct SpeechAligner {
         let needed: Int
         if tailCount < 3 {
             needed = tailCount
-            guard jump <= 4 else { return nil }
-        } else if match.end > position + Self.forwardReach {
-            needed = Self.backNeeded
-        } else if jump > 15 {
-            needed = 5
+            guard jump <= rules.shortJump else { return nil }
+        } else if match.end > position + rules.forwardReach {
+            needed = rules.backNeeded
         } else {
-            needed = 3
+            needed = rules.jumps.first { jump <= $0.upTo }?.needed ?? rules.farNeeded
         }
         // 平常的距離，聽到的音比門檻少時全對就算；超出平常距離的沒得商量。
-        if match.end > position + Self.forwardReach {
+        if match.end > position + rules.forwardReach {
             guard match.score >= needed else { return nil }
         } else {
             guard match.score >= min(needed, tailCount) else { return nil }
@@ -138,10 +125,10 @@ struct SpeechAligner {
 
     /// 講錯退回去重唸：回傳要退到的位置，沒有就是 nil。
     private func backTarget(_ tail: [String], aheadScore: Int) -> Int? {
-        guard tail.count >= Self.backNeeded else { return nil }
-        let floor = position - anchor < Self.anchorRelease ? anchor : 0
-        let lower = max(1, floor, position - Self.backReach)
-        let upper = position - Self.backMinimum
+        guard tail.count >= rules.backNeeded else { return nil }
+        let floor = position - anchor < rules.anchorRelease ? anchor : 0
+        let lower = max(1, floor, position - rules.backReach)
+        let upper = position - rules.backMinimum
         guard lower <= upper else { return nil }
 
         var best = -1
@@ -154,7 +141,7 @@ struct SpeechAligner {
                 best = next
             }
         }
-        guard best > 0, bestScore >= Self.backNeeded, bestScore >= aheadScore + Self.backMargin else { return nil }
+        guard best > 0, bestScore >= rules.backNeeded, bestScore >= aheadScore + rules.backMargin else { return nil }
         return best
     }
 

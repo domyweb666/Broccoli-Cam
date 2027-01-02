@@ -24,14 +24,16 @@ enum PatchSplit {
             (range.lowerBound - from)...(range.upperBound - from)
         }
         let outcome = CaptionAligner.lines(script: scripts.joined(separator: "\n"), words: words, failed: failed,
-                                           duration: duration, maxChars: maxChars, language: language,
+                                           duration: duration, maxChars: language.lineWidth(setting: maxChars),
+                                           language: language,
                                            boundaries: { CaptionBreaker.wordBoundaries($0, language: language) })
         let spans: [ClosedRange<Double>?] = spoken(scripts: scripts, lines: outcome.lines)
         return spans.indices.map { index in
             guard let span = spans[index] else { return nil }
             let before: Double? = spans[..<index].compactMap { $0?.upperBound }.max()
             let after: Double? = spans[(index + 1)...].compactMap { $0?.lowerBound }.min()
-            guard let range = padded(span, before: before, after: after, words: words, duration: duration) else {
+            guard let range = padded(span, before: before, after: after, words: words, duration: duration,
+                                     language: language) else {
                 return nil
             }
             return (range.lowerBound + from)...(range.upperBound + from)
@@ -116,14 +118,15 @@ enum PatchSplit {
     /// 前後各留一點，最多留到和隔壁聲音的正中間；隔壁可能是另一處，也可能是同一處前面唸壞的那次。
     /// 太短就往兩邊擴，擴不到 shortest 回 nil。
     private static func padded(_ span: ClosedRange<Double>, before: Double?, after: Double?,
-                               words: [CaptionWord], duration: Double) -> ClosedRange<Double>? {
+                               words: [CaptionWord], duration: Double,
+                               language: SpokenLanguage) -> ClosedRange<Double>? {
         var previous: Double? = before
         var next: Double? = after
         for word in words {
             let count: Int = word.text.filter(isKey).count
             guard count > 0 else { continue }
             // 有些詞的長度把後面的停頓也算進去，照字數封頂（CaptionAligner 也這樣算）。
-            let end: Double = min(word.end, word.start + 0.8 * Double(count))
+            let end: Double = min(word.end, word.start + language.longestDuration(of: word.text))
             let middle: Double = (word.start + end) / 2
             if middle < span.lowerBound { previous = max(previous ?? 0, end) }
             if middle > span.upperBound { next = min(next ?? duration, word.start) }

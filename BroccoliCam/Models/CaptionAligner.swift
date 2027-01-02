@@ -10,24 +10,12 @@ struct HeardWord: Equatable {
 /// 拿一段稿子去對同一段聲音：哪一句對上了、漏了、多講了，各在第幾秒。
 /// 純邏輯，不碰辨識和影片。時間都是這一段自己的秒數，從 0 開始。
 enum CaptionAligner {
-    // MARK: - 門檻（起始值，要拿真實錄影調）
+    // MARK: - 門檻（看語言的在 SpokenLanguage.match）
 
-    /// 對上這個比例就直接用稿子。
-    static let matchedRatio = 0.7
-    /// 不到這個比例就當成漏講。
-    static let missingRatio = 0.3
-    /// 稿子沒有、連續講了這麼多字，才插一句。
-    static let extraUnits = 4.0
     /// 一句最短停留（秒）。
     static let minimumDuration = 0.7
     /// 兩句之間的空隙小於這個（秒）就補起來，免得字幕閃。
     static let closeGap = 0.35
-    /// 這麼短的句子常整句被聽錯；原處有聽到東西就先標黃，不當漏講。
-    private static let shortLine = 3
-    /// 整段都對不上、每秒又聽不到幾個音：比較像收音太差或辨識沒作用，不能說是漏講。
-    private static let sparseRate = 0.5
-    /// 沒對上的字用這個速度排（秒／字）。
-    private static let defaultPace = 0.22
     /// 比對表最多幾格（一格一個位元組）。超過就不比，整段標成沒辨識。
     private static let cellLimit = 80_000_000
 
@@ -67,6 +55,8 @@ enum CaptionAligner {
         var keys: [HeardKey] = []
         /// 全部聽到的字。英文單字之間補空白。
         var glyphs: [CaptionBreaker.Glyph] = []
+        /// 用單字比對的語言才有：第 k 個音是哪個單字，位置照 glyphs。
+        private(set) var words: [SpokenWord] = []
         /// 第 k 個音在 glyphs 的哪裡。
         private var glyphIndex: [Int] = []
         private let boundaries: (String) -> Set<Int>
@@ -82,16 +72,20 @@ enum CaptionAligner {
             var spans: [CaptionBreaker.Span] = []
             var owners: [Int] = []
             let sorted = words.sorted { $0.start < $1.start }
+            if let cut = language.words {
+                readWords(sorted, cut)
+                return
+            }
             for (index, word) in sorted.enumerated() {
                 let count: Int = SpokenKeys.count(in: word.text)
                 guard count > 0 else { continue }
                 // 有些詞的長度把後面的停頓也算進去，照字數封頂。
                 var total = word.end - word.start
-                if total <= 0 { total = CaptionAligner.defaultPace * Double(count) }
+                if total <= 0 { total = language.match.defaultPace * Double(count) }
                 total = min(total, 0.8 * Double(count))
                 let each = total / Double(count)
                 if let last = glyphs.last?.character, let first = word.text.first,
-                   last.isASCII, first.isASCII, !last.isWhitespace {
+                   language.spacesWords || (last.isASCII && first.isASCII), !last.isWhitespace {
                     glyphs.append(CaptionBreaker.Glyph(character: " ", key: nil))
                 }
                 var inside = 0
@@ -108,13 +102,55 @@ enum CaptionAligner {
                     inside += 1
                 }
             }
-            let weights = CaptionAligner.weights(glyphs, count: spans.count)
+            let weights = CaptionAligner.weights(glyphs, count: spans.count, language: language)
             for (index, span) in spans.enumerated() {
                 let character = glyphs[glyphIndex[index]].character
                 keys.append(HeardKey(value: SpokenKeys.key(for: character, language: language) ?? "",
                                      start: span.start, end: span.end,
                                      word: owners[index],
                                      weight: quiet.contains(character) ? 0 : weights[index]))
+            }
+        }
+
+        /// 整串接起來再切單字：一個數字（twenty twenty-six）常常跨好幾個詞。
+        private mutating func readWords(_ heard: [CaptionWord], _ cut: ([Character]) -> [SpokenWord]) {
+            var text: [Character] = []
+            /// 切單字用的。停頓的地方當成換行，前後兩句的字才不會併成一個。
+            var reading: [Character] = []
+            var times: [CaptionBreaker.Span] = []
+            var owners: [Int] = []
+            var before: Double?
+            for (index, word) in heard.enumerated() {
+                let characters: [Character] = Array(word.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                guard characters.contains(where: { SpokenKeys.isSpoken($0) }) else { continue }
+                var total: Double = word.end - word.start
+                if total <= 0 { total = language.match.defaultPace }
+                total = min(total, language.longestDuration(of: word.text))
+                if let last = times.last {
+                    text.append(" ")
+                    reading.append(word.start - (before ?? word.start) > CaptionBreaker.sentencePause ? "\n" : " ")
+                    times.append(CaptionBreaker.Span(start: last.end, end: last.end))
+                    owners.append(index)
+                }
+                let each: Double = total / Double(characters.count)
+                for (place, character) in characters.enumerated() {
+                    text.append(character)
+                    reading.append(character)
+                    let start: Double = word.start + each * Double(place)
+                    times.append(CaptionBreaker.Span(start: start, end: start + each))
+                    owners.append(index)
+                }
+                before = word.start + total
+            }
+            words = cut(reading)
+            glyphs = text.map { CaptionBreaker.Glyph(character: $0, key: nil) }
+            for (key, word) in words.enumerated() {
+                let place: Int = word.range.lowerBound
+                glyphs[place] = CaptionBreaker.Glyph(character: text[place], key: key)
+                glyphIndex.append(place)
+                keys.append(HeardKey(value: word.value, start: times[place].start,
+                                     end: times[word.range.upperBound - 1].end, word: owners[place],
+                                     weight: language.weightlessWords.contains(word.value) ? 0 : 1))
             }
         }
 
@@ -194,8 +230,11 @@ enum CaptionAligner {
     }
 
     /// 每個音算幾個字。英文單字一個字母一個音，照字母數會蓋過中文。
-    static func weights(_ glyphs: [CaptionBreaker.Glyph], count: Int) -> [Double] {
+    static func weights(_ glyphs: [CaptionBreaker.Glyph], count: Int,
+                        language: SpokenLanguage = .current) -> [Double] {
         var result = [Double](repeating: 1, count: count)
+        // 一個單字就是一個。
+        if language.usesWords { return result }
         var run: [Int] = []
         func flush() {
             guard !run.isEmpty else { return }
@@ -220,16 +259,24 @@ enum CaptionAligner {
         var prefix = ""
         var index = 0
         var canJoin = false
+        var isSpaced = false
         for glyph in glyphs {
             let character = glyph.character
             if character.isWhitespace {
                 canJoin = false
+                isSpaced = true
                 continue
             }
+            let followsSpace: Bool = isSpaced
+            isSpaced = false
             guard glyph.key != nil, index < times.count else {
                 if result.isEmpty {
                     prefix.append(character)
                 } else {
+                    // 一個音蓋到兩個單字（fifty percent），中間的空白要留著。
+                    if followsSpace, glyph.key == nil, SpokenKeys.isSpoken(character) {
+                        result[result.count - 1].text.append(" ")
+                    }
                     result[result.count - 1].text.append(character)
                 }
                 continue
@@ -272,10 +319,13 @@ enum CaptionAligner {
 
     private struct SymbolTable {
         private let loosened: @Sendable (String) -> String
+        /// 用單字比對時，太常見的字。一字一音的語言是 nil，看是不是單獨一個字母。
+        private let faint: Set<String>?
         private var ids: [String: Int32] = [:]
 
         init(_ language: SpokenLanguage) {
             loosened = language.looseSound
+            faint = language.usesWords ? language.faintWords : nil
         }
 
         private mutating func id(_ key: String) -> Int32 {
@@ -286,7 +336,7 @@ enum CaptionAligner {
         }
 
         mutating func symbol(_ value: String) -> Symbol {
-            let isLetter = value.count == 1 && (value.first?.isASCII ?? false)
+            let isLetter = faint?.contains(value) ?? (value.count == 1 && (value.first?.isASCII ?? false))
             return Symbol(exact: id("=" + value), loose: id("~" + loosened(value)), isLetter: isLetter)
         }
     }
@@ -505,7 +555,7 @@ enum CaptionAligner {
         private var pair: [Int]
         /// 配到的是不是同一個音。
         private var hit: [Bool]
-        private var pace = CaptionAligner.defaultPace
+        private var pace: Double
 
         /// 一行字幕的判斷過程。
         private struct Draft {
@@ -531,16 +581,21 @@ enum CaptionAligner {
             self.maxChars = maxChars
             self.language = language
             self.boundaries = boundaries
-            let glyphs = CaptionBreaker.glyphs(of: script)
+            pace = language.match.defaultPace
+            let glyphs = CaptionBreaker.glyphs(of: script, language: language)
             var table = SymbolTable(language)
             var symbols: [Symbol] = []
-            for glyph in glyphs where glyph.key != nil {
-                symbols.append(table.symbol(SpokenKeys.key(for: glyph.character, language: language) ?? ""))
+            if let cut = language.words {
+                for word in cut(glyphs.map { $0.character }) { symbols.append(table.symbol(word.value)) }
+            } else {
+                for glyph in glyphs where glyph.key != nil {
+                    symbols.append(table.symbol(SpokenKeys.key(for: glyph.character, language: language) ?? ""))
+                }
             }
             self.glyphs = glyphs
             sentences = CaptionBreaker.sentences(glyphs, language: language)
             keySymbols = symbols
-            keyWeights = CaptionAligner.weights(glyphs, count: symbols.count)
+            keyWeights = CaptionAligner.weights(glyphs, count: symbols.count, language: language)
             heardSymbols = heard.keys.map { table.symbol($0.value) }
             pair = [Int](repeating: -1, count: symbols.count)
             hit = [Bool](repeating: false, count: symbols.count)
@@ -562,7 +617,7 @@ enum CaptionAligner {
             pace = measuredPace()
 
             var drafts = breakIntoDrafts()
-            for draft in drafts.reversed() where draft.keys.count >= 4 { retake(draft.keys) }
+            for draft in drafts.reversed() where draft.keys.count >= rules.retakeLine { retake(draft.keys) }
             for draft in drafts { trimStragglers(draft.keys) }
 
             let hits = hit.filter { $0 }.count
@@ -590,6 +645,8 @@ enum CaptionAligner {
             }
             return Outcome(lines: finish(lines, []), keyCount: 0, hitCount: 0, isSparse: false)
         }
+
+        private var rules: SpokenMatchRules { language.match }
 
         private mutating func link(_ i: Int, _ j: Int) {
             pair[i] = j
@@ -639,7 +696,7 @@ enum CaptionAligner {
 
         /// 漏講的短句常會沾到別句的一兩個音，先放掉，免得擋住重講的判斷。
         private mutating func releaseStray(_ clauses: [Range<Int>]) {
-            for clause in clauses where clause.count <= 20 && ratio(clause) < CaptionAligner.missingRatio {
+            for clause in clauses where clause.count <= rules.strayLength && ratio(clause) < rules.missingRatio {
                 release(clause)
             }
         }
@@ -651,7 +708,7 @@ enum CaptionAligner {
             var lower = lastPaired(before: range.lowerBound) + 1
             let upper = firstPaired(from: range.upperBound)
             guard upper - lower >= size + max(2, size / 3) else { return }
-            let needed = size == 3 ? 3 : Int((Double(size) * CaptionAligner.matchedRatio).rounded(.up))
+            let needed = size == 3 ? 3 : Int((Double(size) * rules.matchedRatio).rounded(.up))
             let floor = max(needed, hitCount(range) - max(1, size / 5))
             let symbols = Array(keySymbols[range])
             // 先找最像的一次，再看它後面還有沒有，直到沒有為止。
@@ -676,9 +733,9 @@ enum CaptionAligner {
             for i in pair.indices where hit[i] && keyWeights[i] == 1 {
                 lengths.append(heard.keys[pair[i]].end - heard.keys[pair[i]].start)
             }
-            guard lengths.count >= 5 else { return CaptionAligner.defaultPace }
+            guard lengths.count >= 5 else { return rules.defaultPace }
             lengths.sort()
-            return min(0.35, max(0.1, lengths[lengths.count / 2]))
+            return min(rules.paceRange.upperBound, max(rules.paceRange.lowerBound, lengths[lengths.count / 2]))
         }
 
         // MARK: 斷行
@@ -716,7 +773,7 @@ enum CaptionAligner {
                     let before = previous.compactMap { $0.key }
                     let width = SubtitleLines.width(of: String(previous.map { $0.character }))
                         + SubtitleLines.width(of: String(sentence.map { $0.character })) + 0.5
-                    if min(before.count, keys.count) <= 2, width <= Double(max(4, maxChars)),
+                    if min(before.count, keys.count) <= rules.tinyLine, width <= Double(max(4, maxChars)),
                        let last = before.last, let from = times[last], let to = times[first],
                        to.start - from.end < 0.3 {
                         result[result.count - 1].append(contentsOf: language.sentenceJoiner.map {
@@ -742,7 +799,7 @@ enum CaptionAligner {
             var result: Set<Int> = []
             var previous: Int?
             for i in range where pair[i] >= 0 {
-                if let a = previous, surplus(from: a, to: i) >= CaptionAligner.extraUnits,
+                if let a = previous, surplus(from: a, to: i) >= rules.extraUnits,
                    hitCount(range.lowerBound..<(a + 1)) >= 3, hitCount(i..<range.upperBound) >= 3 {
                     result.insert(a + 1)
                 }
@@ -758,7 +815,7 @@ enum CaptionAligner {
             for index in 1..<paired.count {
                 let a = paired[index - 1]
                 let b = paired[index]
-                guard pair[a] >= 0, pair[b] >= 0, surplus(from: a, to: b) >= CaptionAligner.extraUnits else { continue }
+                guard pair[a] >= 0, pair[b] >= 0, surplus(from: a, to: b) >= rules.extraUnits else { continue }
                 let left = range.lowerBound..<(a + 1)
                 let right = b..<range.upperBound
                 if hitCount(left) <= 2, hitCount(left) <= hitCount(right) {
@@ -777,7 +834,7 @@ enum CaptionAligner {
             // 太長比不動，等於沒辨識。
             if keySymbols.count > CaptionAligner.cellLimit / (keys + 1) { return true }
             guard duration >= 5, Double(hits) < Double(keySymbols.count) * 0.3 else { return false }
-            return Double(keys) / duration < CaptionAligner.sparseRate
+            return Double(keys) / duration < rules.sparseRate
         }
 
         /// 這段時間有沒有碰到辨識失敗的範圍。
@@ -815,7 +872,7 @@ enum CaptionAligner {
 
         /// 對得上又夠長，時間靠得住。短句可能是碰巧，不能拿來當前後的界線。
         private func isAnchor(_ range: Range<Int>) -> Bool {
-            weight(range) > Double(CaptionAligner.shortLine) && ratio(range) >= CaptionAligner.matchedRatio
+            weight(range) > Double(rules.shortLine) && ratio(range) >= rules.matchedRatio
         }
 
         /// 每一行最寬可能落在哪段時間：只認前後靠得住的行，中間那些自己也不確定的不算數。
@@ -843,7 +900,7 @@ enum CaptionAligner {
         /// 有兩個以上的音對上、不是碰巧，知道自己在哪。
         private func isSolid(_ range: Range<Int>) -> Bool {
             guard hitCount(range) >= 2 else { return false }
-            return weight(range) > Double(CaptionAligner.shortLine) || ratio(range) >= CaptionAligner.matchedRatio
+            return weight(range) > Double(rules.shortLine) || ratio(range) >= rules.matchedRatio
         }
 
         private func isSilent(_ range: Range<Int>) -> Bool {
@@ -894,7 +951,7 @@ enum CaptionAligner {
                 for draft in drafts { trimAcrossFailure(draft.keys) }
             }
             // 先把對不上的行碰巧沾到的音全部放掉再判，不然前面的行會拿後面還沒放掉的當界線。
-            for draft in drafts where ratio(draft.keys) < CaptionAligner.missingRatio {
+            for draft in drafts where ratio(draft.keys) < rules.missingRatio {
                 release(draft.keys)
             }
             let areas = windows(drafts)
@@ -903,11 +960,11 @@ enum CaptionAligner {
                 let range = drafts[index].keys
                 let share = ratio(range)
                 let area = reach(range, areas[index])
-                if share >= CaptionAligner.matchedRatio {
+                if share >= rules.matchedRatio {
                     drafts[index].status = .matched
                 } else if sparse || touchesFailure(area.lower, area.upper) {
                     drafts[index].status = .unrecognized
-                } else if share >= CaptionAligner.missingRatio {
+                } else if share >= rules.missingRatio {
                     drafts[index].status = .uncertain
                 } else {
                     drafts[index].status = .missing
@@ -927,7 +984,7 @@ enum CaptionAligner {
         /// 一兩個字的句子整句聽錯就會變成 0%。原處有聽到差不多長的東西，就標黃給人看。
         private func rescueShort(_ drafts: inout [Draft], _ index: Int) {
             let range = drafts[index].keys
-            guard range.count <= CaptionAligner.shortLine else { return }
+            guard range.count <= rules.shortLine else { return }
             // 前後的句子也漏了就不知道聽到的是哪一句。
             if index > 0, drafts[index - 1].heard == nil { return }
             if index + 1 < drafts.count, drafts[index + 1].heard == nil { return }
@@ -935,7 +992,7 @@ enum CaptionAligner {
             let upper = firstPaired(from: range.upperBound)
             guard upper > lower else { return }
             let units = heard.units(lower..<upper)
-            guard units > 0, units < weight(range) + CaptionAligner.extraUnits else { return }
+            guard units > 0, units < weight(range) + rules.extraUnits else { return }
             drafts[index].status = .uncertain
             drafts[index].heard = lower..<upper
         }
@@ -969,7 +1026,7 @@ enum CaptionAligner {
                 let tail = before.map { unpairedTail(drafts[$0].keys) } ?? 0
                 let head = after.map { unpairedHead(drafts[$0].keys) } ?? 0
                 let units = heard.units(run)
-                if units - tail - head >= CaptionAligner.extraUnits {
+                if units - tail - head >= rules.extraUnits {
                     extras.append(heard.droppingHalfWord(run))
                 } else if units > 0, tail + head > 0 {
                     let share = Int((Double(run.count) * tail / (tail + head)).rounded())
@@ -1016,13 +1073,21 @@ enum CaptionAligner {
 
         /// 音對得夠多、但數字或關鍵的字可能不一樣：降成要確認。漏講和沒辨識的判斷不受影響。
         private func markDoubts(_ drafts: inout [Draft]) {
-            let finder = CaptionDoubtFinder(script: glyphs, heard: heard, pair: pair, hit: hit, failed: failed,
-                                            language: language)
+            let find: (CaptionDoubtFinder.Row) -> CaptionDoubtFinder.Found?
+            if language.usesWords {
+                let finder = WordDoubtFinder(script: glyphs, heard: heard, pair: pair, hit: hit, failed: failed,
+                                             language: language)
+                find = { finder.find(in: $0) }
+            } else {
+                let finder = CaptionDoubtFinder(script: glyphs, heard: heard, pair: pair, hit: hit, failed: failed,
+                                                language: language)
+                find = { finder.find(in: $0) }
+            }
             for index in drafts.indices {
                 let status = drafts[index].status
                 guard status == .matched || status == .uncertain, let range = drafts[index].heard else { continue }
                 let row = CaptionDoubtFinder.Row(keys: drafts[index].keys, heard: range)
-                guard let found = finder.find(in: row) else { continue }
+                guard let found = find(row) else { continue }
                 drafts[index].doubt = found
                 drafts[index].status = .uncertain
             }
