@@ -80,9 +80,16 @@ struct Achievement: Identifiable, Hashable {
     /// 沒拿到時用的深灰那張。兩張都由 tools/achievement_stamps.py 畫。
     var lockedImageName: String { Achievement.stampImage(id, locked: true) }
 
-    /// 郵票左上角的「10 段」畫在圖裡，所以照畫面語言換整張圖。中文用原本的，其他語言都用英文那套（-en）。
-    static func stampImage(_ id: String, locked: Bool, chinese: Bool = AppLanguage.isChinese) -> String {
-        "sticker-" + id + (locked ? "-locked" : "") + (chinese ? "" : "-en")
+    /// 郵票左上角的「10 段」畫在圖裡，所以照畫面語言換整張圖。中文用原本的，沒有自己一套的語言用英文那套。
+    static func stampImage(_ id: String, locked: Bool, language: String = AppLanguage.code) -> String {
+        "sticker-" + id + (locked ? "-locked" : "") + stampSuffix(language)
+    }
+
+    private static func stampSuffix(_ language: String) -> String {
+        if language.hasPrefix("zh") { return "" }
+        if language.hasPrefix("ja") { return "-ja" }
+        if language.hasPrefix("ko") { return "-ko" }
+        return "-en"
     }
 
     static func named(_ id: String) -> Achievement? {

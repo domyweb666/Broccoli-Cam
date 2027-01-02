@@ -118,7 +118,7 @@ final class RecordingViewModel: ObservableObject {
     /// 語音辨識權限被拒或受限。跟讀鈕換成灰底加斜線，不再假裝亮著（研究 21 改善 6）。
     @Published private(set) var speechDenied = false
     /// 這支手機跟讀要把聲音送到 Apple 辨識。每種語言不一樣，換語言才重看。
-    private(set) var followNeedsNetwork = false
+    @Published private(set) var followNeedsNetwork = false
     /// followNeedsNetwork 是哪種語言的。還沒看過是 nil。
     private var followNetworkID: String?
     @Published var review: RecordedVideo?
@@ -337,7 +337,8 @@ final class RecordingViewModel: ObservableObject {
         // 設定還沒接上，語言不準，等 attach。
         guard settings != nil, followNetworkID != language.id else { return }
         followNetworkID = language.id
-        followNeedsNetwork = SpeechFollower.needsNetwork(language: language)
+        let needs: Bool = SpeechFollower.needsNetwork(language: language)
+        if followNeedsNetwork != needs { followNeedsNetwork = needs }
     }
 
     var allRecorded: Bool {

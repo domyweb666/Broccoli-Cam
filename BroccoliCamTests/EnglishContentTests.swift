@@ -138,19 +138,22 @@ final class EnglishContentTests: XCTestCase {
 
     // MARK: - 成就
 
-    /// 郵票左上角的單位畫在圖裡，英文版是另一套圖，12 個拿到和沒拿到的都要有，形狀跟中文的一樣。
-    func testEveryStampHasEnglishImage() {
-        for item in Achievement.all {
-            for locked in [false, true] {
-                let name: String = Achievement.stampImage(item.id, locked: locked, chinese: false)
-                XCTAssertTrue(name.hasSuffix("-en"), name)
-                guard let english = UIImage(named: name),
-                      let chinese = UIImage(named: Achievement.stampImage(item.id, locked: locked, chinese: true)) else {
-                    XCTFail("少了 \(name) 或中文那張")
-                    continue
+    /// 郵票左上角的單位畫在圖裡，每種語言一套圖。12 個拿到和沒拿到的都要有，形狀跟中文的一樣。
+    func testEveryStampHasImageInEachLanguage() {
+        for language in ["en", "ja", "ko"] {
+            for item in Achievement.all {
+                for locked in [false, true] {
+                    let name: String = Achievement.stampImage(item.id, locked: locked, language: language)
+                    XCTAssertTrue(name.hasSuffix("-" + language), name)
+                    guard let foreign = UIImage(named: name),
+                          let chinese = UIImage(named: Achievement.stampImage(item.id, locked: locked, language: "zh-Hant")) else {
+                        XCTFail("少了 \(name) 或中文那張")
+                        continue
+                    }
+                    XCTAssertEqual(foreign.size, chinese.size, name)
                 }
-                XCTAssertEqual(english.size, chinese.size, name)
             }
         }
+        XCTAssertEqual(Achievement.stampImage("days7", locked: true, language: "fr"), "sticker-days7-locked-en")
     }
 }

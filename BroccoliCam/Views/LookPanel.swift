@@ -426,7 +426,7 @@ private struct PanelPill: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .foregroundStyle(isOn ? Color.black : Color.white)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, AppLanguage.isChinese ? 0 : 6)
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(isOn ? Theme.accent : Color.white.opacity(0.14),
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
