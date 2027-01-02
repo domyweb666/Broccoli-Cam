@@ -3,7 +3,6 @@ import NaturalLanguage
 import Speech
 
 // 國語以外的語言。門檻是估計值，要真機錄過再調。
-// 字型先全部用黑體（缺的字系統會自己借），各語言的字型之後再加。
 extension SpokenLanguage {
     /// 英文，一個單字一個單位。辨識用手機設定的那種英文（英國、澳洲…），系統沒有就用美國的。
     static let english = SpokenLanguage(
@@ -13,8 +12,8 @@ extension SpokenLanguage {
         charsPerMinute: 150,
         textLanguage: "en",
         tokenizerLanguage: .english,
-        captionFonts: [.pingfang],
-        defaultFont: .pingfang,
+        captionFonts: [.avenir, .helvetica, .futura, .georgia, .typewriter, .marker, .chalkboard],
+        defaultFont: .avenir,
         looseSound: { EnglishSpeech.loose($0) },
         sentenceMarks: SentenceMarks.all,
         speechStops: SentenceMarks.all,
@@ -51,8 +50,8 @@ extension SpokenLanguage {
         charsPerMinute: 390,
         textLanguage: "ja",
         tokenizerLanguage: .japanese,
-        captionFonts: [.pingfang],
-        defaultFont: .pingfang,
+        captionFonts: [.hiragino, .mincho, .maru],
+        defaultFont: .hiragino,
         digitSounds: JapaneseSpeech.digits,
         sound: { JapaneseSpeech.sound($0) },
         sentenceMarks: ["。", "！", "？", "!", "?", "…", "⋯", "\n"], // i18n: 斷句的標點
@@ -81,8 +80,8 @@ extension SpokenLanguage {
         charsPerMinute: 300,
         textLanguage: "ko",
         tokenizerLanguage: .korean,
-        captionFonts: [.pingfang],
-        defaultFont: .pingfang,
+        captionFonts: [.gothic, .gothicHeavy],
+        defaultFont: .gothic,
         digitSounds: KoreanSpeech.digits,
         sound: { KoreanSpeech.sound($0) },
         sentenceMarks: SentenceMarks.all,

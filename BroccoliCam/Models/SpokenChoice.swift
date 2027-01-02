@@ -8,6 +8,9 @@ enum SpokenChoice: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// 設定裡選單上的字。
+    var label: String { language?.name ?? L("自動") }
+
     /// UserDefaults 的鑰匙。
     static let key = "spokenLanguage"
     /// 現在存著的選擇，哪個執行緒都能問。畫面上用 SettingsStore.spokenChoice。
@@ -38,9 +41,11 @@ extension SpokenLanguage {
 
     /// 這支影片講哪種語言：手動選的優先；自動就看整篇稿子；稿子看不出來照畫面的語言（AppLanguage.code）。
     /// 一支影片一種語言，script 要給整篇，不要一段一段問。
-    static func pick(script: String, choice: SpokenChoice, screen: String) -> SpokenLanguage {
+    /// outline 是沒有稿子、看著提綱講的時候，提綱寫的是哪種語言（outlineLanguage）。畫面是中文的不看它，一律國語。
+    static func pick(script: String, choice: SpokenChoice, screen: String, outline: String? = nil) -> SpokenLanguage {
         if let chosen = choice.language { return chosen }
         if let guessed = guess(script) { return guessed }
+        if let outline, !screen.hasPrefix("zh") { return .named(outline) }
         if screen.hasPrefix("en") { return .english }
         if screen.hasPrefix("ja") { return .japanese }
         if screen.hasPrefix("ko") { return .korean }
@@ -48,8 +53,20 @@ extension SpokenLanguage {
     }
 
     /// 照現在的設定和畫面語言挑。
-    static func pick(script: String) -> SpokenLanguage {
-        pick(script: script, choice: .stored, screen: AppLanguage.code)
+    static func pick(script: String, outline: String? = nil) -> SpokenLanguage {
+        pick(script: script, choice: .stored, screen: AppLanguage.code, outline: outline)
+    }
+
+    /// 正要錄的各段：有照著唸的稿子就看稿子，只有重點的看重點。
+    static func pick(pieces: [ScriptPiece], choice: SpokenChoice, screen: String = AppLanguage.code) -> SpokenLanguage {
+        let script: String = pieces.map(\.captionScript).filter { !$0.isEmpty }.joined(separator: "\n")
+        return pick(script: script, choice: choice, screen: screen, outline: outlineLanguage(of: pieces))
+    }
+
+    /// 提綱寫的是哪種語言（id），跟著影片存進專案。看不出來是 nil。
+    static func outlineLanguage(of pieces: [ScriptPiece]) -> String? {
+        guard pieces.contains(where: \.isPoint) else { return nil }
+        return guess(pieces.map(\.text).joined(separator: "\n"))?.id
     }
 
     /// 看字猜語言。只有數字、標點、或沒有字是 nil。
@@ -78,5 +95,36 @@ extension SpokenLanguage {
         if kana >= 2, kana * 10 >= (han + kana) * 3, han + kana >= words { return .japanese }
         if han > 0, han >= words { return .taiwanMandarin }
         return words > 0 ? .english : nil
+    }
+}
+
+// MARK: - 畫面上怎麼稱呼、用什麼單位
+
+extension SpokenLanguage {
+    /// 給人看的名字。
+    var name: String {
+        switch id {
+        case Self.english.id: return L("英文")
+        case Self.japanese.id: return L("日文")
+        case Self.korean.id: return L("韓文")
+        default: return L("中文")
+        }
+    }
+
+    /// 「186 字」，英文是「186 個單字」。
+    func countText(_ count: Int) -> String {
+        usesWords ? L("\(count) 個單字") : L("\(count) 字")
+    }
+
+    /// 設定的語速。存的是中文一分鐘幾個字，這裡換成這種語言的，國語原樣。
+    func rateText(setting: Double) -> String {
+        let rate: Int = Int(readingRate(setting: setting).rounded())
+        return usesWords ? L("\(rate) 個單字／分") : L("\(rate) 字／分")
+    }
+
+    /// 設定的一行幾個字。英文講幾個字母：一個中文字的寬放得下兩個。
+    func lineText(setting: Double) -> String {
+        let width: Int = lineWidth(setting: Int(setting))
+        return usesWords ? L("\(width * 2) 個字母") : L("\(width) 字")
     }
 }

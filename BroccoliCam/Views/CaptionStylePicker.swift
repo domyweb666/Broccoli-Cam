@@ -5,7 +5,13 @@ import UIKit
 /// 校對頁的影片上還可以直接拖字幕、雙指縮放（CaptionPlacementView），這裡是按鈕和滑桿。
 struct CaptionStylePicker: View {
     @Binding var style: CaptionStyle
+    /// 口播講哪種語言，字型只列那種語言的。nil 就看現在這個字型是哪種語言的。
+    var language: SpokenLanguage?
     @StateObject private var shelf = CaptionFontShelf()
+
+    private var fontLanguage: SpokenLanguage { language ?? style.font.language }
+    /// 對好字幕時真的會用的字型。選的是別種語言的，會換成這種語言預設的。
+    private var shownFont: CaptionFont { fontLanguage.suited(style.font) }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -31,7 +37,7 @@ struct CaptionStylePicker: View {
                              display: Self.percent(style.width))
             resetButton(L("位置大小回到預設"), isDefault: isDefaultLayout) { style.resetLayout() }
         }
-        .task { await shelf.open(current: style.font) }
+        .task(id: fontLanguage.id) { await shelf.open(current: shownFont, language: fontLanguage) }
         .onDisappear { shelf.leave() }
     }
 
@@ -54,7 +60,8 @@ struct CaptionStylePicker: View {
     }
 
     private var isDefaultInk: Bool {
-        style.textColor == nil && style.markColor == nil && style.boxColor == nil && style.font == .pingfang
+        style.textColor == nil && style.markColor == nil && style.boxColor == nil
+            && shownFont == fontLanguage.defaultFont
     }
 
     /// 只管顏色和字型，款式、位置、大小都留著。
@@ -63,7 +70,7 @@ struct CaptionStylePicker: View {
         next.textColor = nil
         next.markColor = nil
         next.boxColor = nil
-        next.font = .pingfang
+        next.font = fontLanguage.defaultFont
         // 還在下載的字型，下載好也不要再套上來。
         shelf.leave()
         style = next
@@ -100,7 +107,7 @@ struct CaptionStylePicker: View {
             style.look = look
         } label: {
             VStack(spacing: 8) {
-                CaptionLookSample(style: sample(look), fontName: CaptionFontStore.shared.usableName(style.font))
+                CaptionLookSample(style: sample(look), fontName: CaptionFontStore.shared.usableName(shownFont))
                     .frame(maxWidth: .infinity, minHeight: 64)
                     .background(Color(white: 0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay {
@@ -169,13 +176,16 @@ struct CaptionStylePicker: View {
     // MARK: - 字型
 
     private var fontRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let spoken: SpokenLanguage = fontLanguage
+        // 中文以外的字型手機裡本來就有，不用講要下載。
+        let mayDownload: Bool = spoken.id == SpokenLanguage.taiwanMandarin.id
+        return VStack(alignment: .leading, spacing: 6) {
             Text("字型")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(shelf.fonts) { font in
+                    ForEach(shelf.fonts.filter { spoken.captionFonts.contains($0) }) { font in
                         fontChip(font)
                     }
                 }
@@ -185,15 +195,17 @@ struct CaptionStylePicker: View {
                     .font(.footnote)
                     .foregroundStyle(.yellow)
             }
-            Text("字型由 Apple 提供，第一次用要連網路下載。")
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.7))
+            if mayDownload {
+                Text("字型由 Apple 提供，第一次用要連網路下載。")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func fontChip(_ font: CaptionFont) -> some View {
-        let selected = style.font == font
+        let selected = shownFont == font
         let isReady = shelf.ready.contains(font)
         let isLoading = shelf.loading == font
         let state: String = isLoading ? L("下載中") : (isReady ? "" : L("還沒下載"))
@@ -537,9 +549,9 @@ final class CaptionFontShelf: ObservableObject {
     private var wanted: (font: CaptionFont, apply: @MainActor (CaptionFont) -> Void)?
 
     /// 查字型要跟系統問，放在背景。
-    func open(current: CaptionFont) async {
+    func open(current: CaptionFont, language: SpokenLanguage) async {
         let found = await Task.detached(priority: .userInitiated) { () -> (offered: [CaptionFont], ready: [CaptionFont]) in
-            let offered: [CaptionFont] = CaptionFontStore.shared.offered()
+            let offered: [CaptionFont] = CaptionFontStore.shared.offered(language: language)
             return (offered, offered.filter { CaptionFontStore.shared.isReady($0) })
         }.value
         fonts = found.offered

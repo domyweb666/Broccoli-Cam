@@ -33,6 +33,8 @@ struct RecordedVideo: Identifiable {
     var projectTakes: [String] = []
     /// 打開之前就已經存到照片（存完還沒離開完成頁，App 被關掉）。
     var isInPhotos = false
+    /// 沒有稿子、看著提綱講的，提綱寫的是哪種語言（CaptionClip.outlineLanguage）。
+    var outlineLanguage: String?
     /// 從素材頁打開的字幕專案。原片在專案的資料夾裡，不是剛錄好的那一支：不能重錄、不能丟掉，也不另外找專案。
     var projectID: UUID?
 
@@ -41,13 +43,16 @@ struct RecordedVideo: Identifiable {
 
     /// 整支當成一段。
     var wholeSource: [CaptionSource] {
-        [CaptionSource(url: url, script: script, firstSound: firstSound, lastSound: lastSound)]
+        [CaptionSource(url: url, script: script, firstSound: firstSound, lastSound: lastSound,
+                       outlineLanguage: outlineLanguage)]
     }
 
     /// 做字幕專案用的來源：拿得到各段就逐段，不然整支加整份稿子。
     var captionSources: [CaptionSource] {
         guard !parts.isEmpty else { return wholeSource }
-        return parts.map { CaptionSource(url: $0.url, start: $0.start, end: $0.end, script: $0.script) }
+        return parts.map {
+            CaptionSource(url: $0.url, start: $0.start, end: $0.end, script: $0.script, outlineLanguage: outlineLanguage)
+        }
     }
 }
 
@@ -309,8 +314,11 @@ final class RecordingViewModel: ObservableObject {
 
     /// 現在這支影片講哪種語言。一支影片一種，看整篇稿子；設定裡選了就照選的。
     var spokenLanguage: SpokenLanguage {
-        .pick(script: joinedScript, choice: settings?.spokenChoice ?? .stored, screen: AppLanguage.code)
+        .pick(pieces: pieces, choice: settings?.spokenChoice ?? .stored)
     }
+
+    /// 提綱寫的是哪種語言，跟著影片存下去，專案那邊才會用同一種去聽。
+    private var outlineLanguage: String? { SpokenLanguage.outlineLanguage(of: pieces) }
 
     /// 設定裡的口播語言改了：跟讀要用的音重算，錄好的重新檢查。
     func spokenChoiceChanged() {
@@ -568,7 +576,7 @@ final class RecordingViewModel: ObservableObject {
                            savedNotice: video.notice, takes: video.takes ?? [],
                            firstSound: video.firstSound, lastSound: video.lastSound,
                            projectTakes: video.sources ?? video.takes ?? [],
-                           isInPhotos: video.isInPhotos ?? false))
+                           isInPhotos: video.isInPhotos ?? false, outlineLanguage: video.outlineLanguage))
     }
 
     /// 清單裡按「儲存到照片」。存好就從清單拿掉，檔案不用再留。completion 帶錯誤訊息，成功是 nil。
@@ -729,7 +737,8 @@ final class RecordingViewModel: ObservableObject {
                                      isLandscape: video.isLandscape, notice: video.savedNotice,
                                      takes: video.isStitched ? video.takes : nil, hearing: hearings[file],
                                      firstSound: video.firstSound, lastSound: video.lastSound,
-                                     sources: video.isStitched ? video.takes : nil))
+                                     sources: video.isStitched ? video.takes : nil,
+                                     outlineLanguage: video.outlineLanguage))
         }
         editing = videos.first { $0.file == file }
         resumeFile = nil
@@ -1241,7 +1250,7 @@ final class RecordingViewModel: ObservableObject {
         let sources = clips.map { $0.url.lastPathComponent }
         // 先記下由哪幾段接成。接完還沒進完成頁就被滑掉，下次才認得出是這一批。
         recordings.append(SavedRecording(file: file, index: nil, script: joinedScript,
-                                         angle: lockedAngle, takes: sources))
+                                         angle: lockedAngle, takes: sources, outlineLanguage: outlineLanguage))
         persist()
         camera?.log("開始接片：\(clips.count) 段，裁靜音 \(trim ? "開" : "關")")
         Task {
@@ -1255,7 +1264,7 @@ final class RecordingViewModel: ObservableObject {
                     self.show(RecordedVideo(url: output, isStitched: true,
                                             script: self.joinedScript,
                                             isLandscape: self.takesLandscape ?? false, takes: sources,
-                                            parts: parts))
+                                            parts: parts, outlineLanguage: self.outlineLanguage))
                 }
             } catch {
                 await MainActor.run {
@@ -1620,7 +1629,8 @@ final class RecordingViewModel: ObservableObject {
         activeFile = file
         // 稿子存這一段的，救成單支時字幕才對得上。
         recordings.append(SavedRecording(file: file, index: isSegmented ? currentIndex : nil,
-                                         script: currentPiece?.captionScript ?? "", angle: lockedAngle))
+                                         script: currentPiece?.captionScript ?? "", angle: lockedAngle,
+                                         outlineLanguage: outlineLanguage))
         persist()
         let store = self.store
         let url = store.url(file)
@@ -1760,7 +1770,8 @@ final class RecordingViewModel: ObservableObject {
         } else {
             // 一鏡到底不自動裁，有聲音的範圍只記下來，之後一鍵剪用。
             show(RecordedVideo(url: url, script: pieces.first?.captionScript ?? "", isLandscape: lockedAngle != 0,
-                               savedNotice: notice, firstSound: firstSound, lastSound: lastSound))
+                               savedNotice: notice, firstSound: firstSound, lastSound: lastSound,
+                               outlineLanguage: outlineLanguage))
             // 跟隨會從目前讀到的位置開始，下一次重錄要從頭。
             prompter.reset()
         }

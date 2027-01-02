@@ -13,7 +13,7 @@ struct FillerGroup: Identifiable {
     static func make(_ found: [FillerWords.Candidate]) -> [FillerGroup] {
         var groups: [FillerGroup] = []
         for item in found {
-            let word: String = item.kind == .sound ? String(item.text.prefix(1)) : item.text
+            let word: String = item.kind == .sound ? sound(item.text) : item.text
             if let index = groups.firstIndex(where: { $0.word == word }) {
                 groups[index].items.append(item)
             } else {
@@ -21,6 +21,12 @@ struct FillerGroup: Identifiable {
             }
         }
         return groups.filter { $0.kind == .sound } + groups.filter { $0.kind == .phrase }
+    }
+
+    /// 「嗯嗯」算「嗯」；英文是整個單字，「um, uh」算「um」，不能只拿一個字母。
+    private static func sound(_ text: String) -> String {
+        guard let first = text.first, first.isASCII, first.isLetter else { return String(text.prefix(1)) }
+        return text.prefix { $0.isASCII && $0.isLetter }.lowercased()
     }
 }
 
@@ -44,18 +50,27 @@ struct FillerListView: View {
     }
 
     /// 沒找到。辨識不一定會把「嗯」寫出來，所以不說「沒有口頭禪」。
+    /// 日文、韓文根本還不會找，要講清楚，不能讓人以為找過了。
     private var empty: some View {
-        VStack(spacing: 8) {
-            Text("這支沒找到口頭禪")
+        let language: SpokenLanguage = model.project.spokenLanguage
+        return VStack(spacing: 8) {
+            Text(language.findsFillers ? L("這支沒找到口頭禪") : L("\(language.name)還不會找口頭禪"))
                 .font(.headline)
                 .foregroundStyle(.white.opacity(0.8))
-            Text("辨識不一定會把「嗯」寫出來，沒找到不代表沒講。")
+            Text(emptyNote(language))
                 .font(.footnote)
                 .foregroundStyle(CutLook.text60)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
+    }
+
+    private func emptyNote(_ language: SpokenLanguage) -> String {
+        guard language.findsFillers else { return L("要剪掉的話，先聽一遍，再自己剪。") }
+        return language.usesWords
+            ? L("辨識不一定會把「um」寫出來，沒找到不代表沒講。")
+            : L("辨識不一定會把「嗯」寫出來，沒找到不代表沒講。")
     }
 
     private func chooser(_ found: [FillerWords.Candidate]) -> some View {

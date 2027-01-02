@@ -36,7 +36,7 @@ enum CaptionBuilder {
             if engine.isOff {
                 // 有稿子就照字數平均排時間，還是給得出字幕；沒稿子就真的做不了。
                 guard !remembered.isEmpty || clips.contains(where: { hasWords($0.clip.script) }) else {
-                    throw SubtitleError.unavailable
+                    throw SubtitleError.unavailable(language.id)
                 }
                 log("字幕：語音辨識不可用，照字數平均排時間")
             }
@@ -168,7 +168,7 @@ enum CaptionBuilder {
     static func hear(_ url: URL, script: String, language: SpokenLanguage = .current) async throws -> TakeHearing {
         guard canListenQuietly else { throw SubtitleError.notAuthorized }
         let engine = try await Engine.prepare(language)
-        guard !engine.isOff else { throw SubtitleError.unavailable }
+        guard !engine.isOff else { throw SubtitleError.unavailable(language.id) }
         guard let span = try await fileSpan(AVURLAsset(url: url)) else { throw SubtitleError.noAudio }
         let duration: Double = span.upperBound - span.lowerBound
         let clip = CaptionClip(file: url.lastPathComponent, start: nil, end: nil, script: script)

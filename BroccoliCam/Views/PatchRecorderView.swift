@@ -423,6 +423,13 @@ struct PatchRecorderView: View {
 
     /// 「186 字，大約 50 秒」。
     private func lengthText(_ text: String) -> String {
+        let spoken: SpokenLanguage = language
+        guard spoken.id == SpokenLanguage.taiwanMandarin.id else {
+            let length: Double = ScriptSegments.estimatedSeconds(text, charsPerMinute: settings.speechRate, language: spoken)
+            let number: Int = ScriptSegments.spokenCount(text, language: spoken)
+            let about: Int = max(1, Int(length.rounded()))
+            return spoken.usesWords ? L("\(number) 個單字，大約 \(about) 秒") : L("\(number) 字，大約 \(about) 秒")
+        }
         let count: Int = text.filter { $0.isLetter || $0.isNumber }.count
         let seconds: Int = max(1, Int((Double(count) / max(1, settings.speechRate / 60)).rounded()))
         return L("\(count) 字，大約 \(seconds) 秒")

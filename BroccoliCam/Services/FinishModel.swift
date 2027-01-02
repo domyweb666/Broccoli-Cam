@@ -222,6 +222,7 @@ final class FinishModel: ObservableObject {
             }
         }
         if clips.count > 1 { video.projectTakes = clips.map(\.file) }
+        video.outlineLanguage = clips.lazy.compactMap(\.outlineLanguage).first
         video.projectID = project.id
         return video
     }
@@ -691,6 +692,7 @@ final class FinishModel: ObservableObject {
             var next = source
             next.lines = LinePicture.carry(from: source.lines, to: CaptionEditing.cleaned(result.lines, duration: next.duration))
             next.recognition = result.recognition
+            next.style = next.style.suited(.named(result.recognition.language))
             for (index, hearing) in result.hearings.enumerated() where next.clips.indices.contains(index) {
                 if let hearing { next.clips[index].hearing = hearing }
             }

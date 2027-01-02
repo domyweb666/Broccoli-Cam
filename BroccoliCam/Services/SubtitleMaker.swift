@@ -3,7 +3,8 @@ import AVFoundation
 
 enum SubtitleError: LocalizedError {
     case notAuthorized
-    case unavailable
+    /// 這支手機現在不能聽這種語言（SpokenLanguage.id）。
+    case unavailable(String)
     case noAudio
     case nothingToWrite
     case failed(String)
@@ -12,8 +13,11 @@ enum SubtitleError: LocalizedError {
         switch self {
         case .notAuthorized:
             return L("沒有語音辨識的權限。請到「設定 → 河馬相機」打開「語音辨識」。")
-        case .unavailable:
-            return L("這支手機目前不能辨識中文。請確認有連上網路，或到「設定 → 一般 → 鍵盤」打開「啟用聽寫」。")
+        case .unavailable(let id):
+            guard id != SpokenLanguage.taiwanMandarin.id else {
+                return L("這支手機目前不能辨識中文。請確認有連上網路，或到「設定 → 一般 → 鍵盤」打開「啟用聽寫」。")
+            }
+            return L("這支手機目前不能辨識\(SpokenLanguage.named(id).name)。請確認有連上網路，或到「設定 → 一般 → 鍵盤」打開「啟用聽寫」。")
         case .noAudio:
             return L("這支影片沒有聲音，沒辦法對字幕。")
         case .nothingToWrite:
@@ -93,8 +97,10 @@ enum SubtitleMaker {
     static func make(videoURL: URL, whole: [CaptionSource], parts: [CaptionSource], maxChars: Int,
                      edit: EditTimeline? = nil, log: @escaping (String) -> Void) async throws -> Result {
         // 一支影片一種語言，看整篇稿子。
-        let scripts: [String] = (parts.isEmpty ? whole : parts).map(\.script).filter { !$0.isEmpty }
-        let language: SpokenLanguage = .pick(script: scripts.joined(separator: "\n"))
+        let sources: [CaptionSource] = parts.isEmpty ? whole : parts
+        let scripts: [String] = sources.map(\.script).filter { !$0.isEmpty }
+        let language: SpokenLanguage = .pick(script: scripts.joined(separator: "\n"),
+                                             outline: sources.lazy.compactMap(\.outlineLanguage).first)
         let duration = try await AVURLAsset(url: videoURL).load(.duration).seconds
         guard duration > 0 else { throw SubtitleError.noAudio }
         let separate: [CaptionBuilder.Clip] = await placed(parts, log: log)

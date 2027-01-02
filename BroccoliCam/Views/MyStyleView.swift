@@ -12,7 +12,7 @@ struct MyStyleView: View {
     @State private var isLoaded = false
 
     var body: some View {
-        MyStylePage(style: style, preset: preset) {
+        MyStylePage(style: style.suited(settings.spokenLanguage), preset: preset) {
             Text("新錄的影片會自動套用。已經在編輯的影片不會變。")
                 .font(.footnote)
                 .foregroundStyle(CutLook.text72)
@@ -150,8 +150,10 @@ private struct MyCaptionStyleView: View {
     let preset: LookPreset
 
     var body: some View {
-        MyStylePage(style: style, preset: preset) {
-            CaptionStylePicker(style: $style)
+        // 新影片多半照現在這篇稿子講，字型列那種語言的。
+        let language: SpokenLanguage = settings.spokenLanguage
+        MyStylePage(style: style.suited(language), preset: preset) {
+            CaptionStylePicker(style: $style, language: language)
         }
         .navigationTitle("字幕樣式")
         .onDisappear(perform: keep)

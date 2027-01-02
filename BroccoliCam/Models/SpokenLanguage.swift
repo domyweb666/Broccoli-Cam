@@ -213,6 +213,9 @@ struct SpokenLeadRules: Sendable {
 extension SpokenLanguage {
     var usesWords: Bool { words != nil }
 
+    /// 會不會找口頭禪。不會的（日文、韓文）不可以說「沒找到」。
+    var findsFillers: Bool { !fillerSounds.isEmpty || !fillerPhrases.isEmpty || !fillerWordPhrases.isEmpty }
+
     /// 設定裡的語速存的是中文一分鐘幾個字，這是預設值。
     static let settingRate: Double = 220
 
@@ -230,6 +233,11 @@ extension SpokenLanguage {
         guard lineScale != 1 else { return setting }
         let width: Int = Int((Double(setting) * lineScale).rounded())
         return min(width, longestLine ?? width)
+    }
+
+    /// 對好字幕時用的字型：選的那個不是這種語言的，就換成這種語言預設的。
+    func suited(_ font: CaptionFont) -> CaptionFont {
+        captionFonts.contains(font) ? font : defaultFont
     }
 
     /// 幾段話接成一段。有空格的語言中間補一格。

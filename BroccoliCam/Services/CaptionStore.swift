@@ -12,6 +12,8 @@ struct CaptionSource: Equatable {
     /// 錄影當下量到的有聲音範圍（影片檔自己的秒數）。一鏡到底那支才有。
     var firstSound: Double?
     var lastSound: Double?
+    /// 提綱寫的是哪種語言（CaptionClip.outlineLanguage）。
+    var outlineLanguage: String?
 }
 
 /// 字幕專案列表的一列。
@@ -324,7 +326,8 @@ final class CaptionStore: @unchecked Sendable {
                 try attach(source.url, to: staging.appendingPathComponent(name))
                 clips.append(CaptionClip(file: name, start: source.start, end: source.end, script: source.script,
                                          hearing: source.hearing,
-                                         firstSound: source.firstSound, lastSound: source.lastSound))
+                                         firstSound: source.firstSound, lastSound: source.lastSound,
+                                         outlineLanguage: source.outlineLanguage))
             }
             let project = CaptionProject(id: id, isLandscape: isLandscape, duration: 0, clips: clips, style: style,
                                          visuals: LookPreset.load().visuals(script: sources.map(\.script).filter { !$0.isEmpty }

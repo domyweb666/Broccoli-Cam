@@ -74,10 +74,11 @@ struct CaptionLine: Codable, Equatable, Identifiable {
     /// 給人看的原因。
     var doubtNote: String? {
         guard doubt != nil, let doubtScript else { return nil }
-        guard let doubtHeard else { return L("稿子 \(doubtScript)，沒聽到") }
+        let written: String = doubtScript.components(separatedBy: "、").joined(separator: L("、"))
+        guard let doubtHeard else { return L("稿子 \(written)，沒聽到") }
         let shown: String = doubtHeard.components(separatedBy: "、")
-            .map { $0 == Self.unheard ? L("沒聽到") : $0 }.joined(separator: "、")
-        return L("稿子 \(doubtScript)，聽到 \(shown)")
+            .map { $0 == Self.unheard ? L("沒聽到") : $0 }.joined(separator: L("、"))
+        return L("稿子 \(written)，聽到 \(shown)")
     }
 
     /// 稿子寫的那幾個。併過的句子會有好幾個。
@@ -266,13 +267,20 @@ struct CaptionStyle: Codable, Equatable {
         width = 1
     }
 
+    /// 字型換成這種口播語言畫得好看的，其他照舊（SpokenLanguage.suited）。
+    func suited(_ language: SpokenLanguage) -> CaptionStyle {
+        var next = self
+        next.font = language.suited(font)
+        return next
+    }
+
     /// 三個值不同就是另一張字幕圖，給繪製的快取當鑰匙。
     var drawingKey: String {
         let place: String = spot.map { String(format: "%.4f,%.4f", $0.x, $0.y) } ?? position.rawValue
         return "\(look.rawValue)|\(String(format: "%.4f", scale))|\(place)|\(String(format: "%.4f", width))"
             + (emphasize ? "|em" : "")
             + "|\(textColor?.hex ?? "")|\(markColor?.hex ?? "")|\(boxColor?.hex ?? "")"
-            + "|\(CaptionFontStore.shared.usableName(font))|\(SpokenLanguage.current.textLanguage)"
+            + "|\(CaptionFontStore.shared.usableName(font))|\(font.textLanguage)"
     }
 
     static func clampScale(_ value: Double) -> Double {
@@ -423,6 +431,8 @@ struct CaptionClip: Codable, Equatable {
     /// 一鍵剪拿來標開頭、結尾空白。沒量到、舊的專案是 nil。
     var firstSound: Double?
     var lastSound: Double?
+    /// 沒有稿子、看著提綱講的，提綱寫的是哪種語言（SpokenLanguage.id）。有稿子的用不到，舊的專案是 nil。
+    var outlineLanguage: String?
 }
 
 /// 辨識的經過，給畫面提醒和除錯用。
@@ -445,10 +455,14 @@ struct CaptionRecognition: Codable, Equatable {
 enum CaptionProblem: String {
     case noNetwork, unavailable, timedOut, noSound, failed
 
-    var label: String {
+    /// language 是當成哪種語言聽的。
+    func label(_ language: SpokenLanguage) -> String {
         switch self {
         case .noNetwork: return L("沒有網路，這次沒辨識到聲音")
-        case .unavailable: return L("這支手機現在不能辨識中文，這次沒辨識到聲音")
+        case .unavailable:
+            return language.id == SpokenLanguage.taiwanMandarin.id
+                ? L("這支手機現在不能辨識中文，這次沒辨識到聲音")
+                : L("這支手機現在不能辨識\(language.name)，這次沒辨識到聲音")
         case .timedOut: return L("語音辨識沒有回應，這次沒辨識到聲音")
         case .noSound: return L("讀不到影片的聲音，這次沒辨識到")
         case .failed: return L("語音辨識失敗，這次沒辨識到聲音")
@@ -559,15 +573,18 @@ extension CaptionProject {
     /// 對過字幕的照對的時候那種，舊專案沒記就是國語；還沒對過的看稿子，沒有稿子看句子。
     var spokenLanguage: SpokenLanguage {
         if let recognition { return .named(recognition.language) }
-        return .pick(script: script.isEmpty ? lines.map(\.text).joined(separator: "\n") : script)
+        return .pick(script: script.isEmpty ? lines.map(\.text).joined(separator: "\n") : script,
+                     outline: outlineLanguage)
     }
 
     /// 要對字幕（或重新對）時聽哪種語言：手動選的優先，自動就看稿子。
     /// 自動、稿子又看不出來的，沿用上次聽的那種，不會因為換了畫面語言就變。
     func languageToHear(choice: SpokenChoice = .stored, screen: String = AppLanguage.code) -> SpokenLanguage {
         if choice == .auto, let recognition, SpokenLanguage.guess(script) == nil { return .named(recognition.language) }
-        return .pick(script: script, choice: choice, screen: screen)
+        return .pick(script: script, choice: choice, screen: screen, outline: outlineLanguage)
     }
+
+    private var outlineLanguage: String? { clips.lazy.compactMap(\.outlineLanguage).first }
 }
 
 // MARK: - 剪法

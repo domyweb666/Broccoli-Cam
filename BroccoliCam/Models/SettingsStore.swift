@@ -502,4 +502,12 @@ final class SettingsStore: ObservableObject {
     var activeScript: String {
         promptAmount == .none ? "" : script
     }
+
+    /// 現在這篇稿子會當成哪種語言講，和錄影主畫面（RecordingViewModel.spokenLanguage）同一套規則。
+    var spokenLanguage: SpokenLanguage {
+        if let chosen = spokenChoice.language { return chosen }
+        let pieces: [ScriptPiece] = ScriptSegments.pieces(of: activeScript, amount: promptAmount,
+                                                          segmented: segmentedRecording)
+        return .pick(pieces: pieces, choice: spokenChoice)
+    }
 }

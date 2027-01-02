@@ -165,7 +165,7 @@ struct ScriptListView: View {
     private func row(_ item: ScriptItem) -> some View {
         let active: Bool = library.isActive(item.id)
         return NavigationLink(value: ScriptRoute(id: item.id)) {
-            ScriptRow(item: item, isActive: active, speechRate: settings.speechRate,
+            ScriptRow(item: item, isActive: active, speechRate: settings.speechRate, choice: settings.spokenChoice,
                       showsDuration: settings.promptAmount != PromptAmount.outline)
         }
         .listRowBackground(active ? Theme.accent.opacity(0.16) : Color.clear)
@@ -314,6 +314,7 @@ private struct ScriptRow: View {
     let item: ScriptItem
     let isActive: Bool
     let speechRate: Double
+    let choice: SpokenChoice
     /// 提綱是用自己的話講，照字數估的時長不準。
     let showsDuration: Bool
 
@@ -360,11 +361,16 @@ private struct ScriptRow: View {
     }
 
     private var meta: String {
-        let count = ScriptSegments.spokenCount(item.body)
-        guard showsDuration else { return L("\(count) 字 · \(ScriptRelativeTime.text(item.updatedAt))") }
-        let seconds = ScriptSegments.estimatedSeconds(item.body, charsPerMinute: speechRate)
+        let language: SpokenLanguage = .pick(script: item.body, choice: choice, screen: AppLanguage.code)
+        let count: Int = ScriptSegments.spokenCount(item.body, language: language)
+        let when: String = ScriptRelativeTime.text(item.updatedAt)
+        guard showsDuration else {
+            return language.usesWords ? L("\(count) 個單字 · \(when)") : L("\(count) 字 · \(when)")
+        }
+        let seconds = ScriptSegments.estimatedSeconds(item.body, charsPerMinute: speechRate, language: language)
         let duration = ScriptSegments.formatDuration(seconds)
-        return L("\(count) 字 · 約 \(duration) · \(ScriptRelativeTime.text(item.updatedAt))")
+        return language.usesWords
+            ? L("\(count) 個單字 · 約 \(duration) · \(when)") : L("\(count) 字 · 約 \(duration) · \(when)")
     }
 }
 

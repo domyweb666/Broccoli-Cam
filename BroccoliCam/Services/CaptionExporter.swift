@@ -258,9 +258,10 @@ final class CaptionExporter: ObservableObject {
                 let isReady: Bool = await waitForFont(style.font)
                 try checkStop()
                 if !isReady {
-                    // 沒網路、下載不到：這一次從頭到尾都用黑體。燒到一半才下載好也不換，字型不會前後不一樣。
-                    style.font = .pingfang
-                    look.style.font = .pingfang
+                    // 沒網路、下載不到：這一次從頭到尾都用預設字型（中文是黑體）。燒到一半才下載好也不換，字型不會前後不一樣。
+                    let plain: CaptionFont = style.font.language.defaultFont
+                    style.font = plain
+                    look.style.font = plain
                 }
             }
             let wanted: CaptionResolution = media.is4K ? request.resolution : .hd1080

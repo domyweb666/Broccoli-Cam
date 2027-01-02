@@ -2,8 +2,18 @@ import CoreText
 import Foundation
 
 /// 字幕可以選的字型。哪種語言給哪幾個在 SpokenLanguage.captionFonts。黑體手機裡本來就有，其他的由 iOS 向 Apple 下載，不包在 App 裡。
+/// 英文、日文、韓文的都是手機裡本來就有的，少了哪一個，選單就不列那一個。
 enum CaptionFont: String, Codable, CaseIterable, Identifiable {
     case pingfang, rounded, kaiti, songti, hannotate, hanzipen, weibei, wawati
+    // 英文
+    case avenir, helvetica, futura, georgia, typewriter, marker, chalkboard
+    // 日文
+    case hiragino, mincho, maru
+    // 韓文
+    case gothic, gothicHeavy
+
+    /// 只列中文的，中文的選單就是這一份。別的語言在 SpokenLanguageForeign。
+    static let allCases: [CaptionFont] = [.pingfang, .rounded, .kaiti, .songti, .hannotate, .hanzipen, .weibei, .wawati]
 
     var id: String { rawValue }
     var label: String {
@@ -16,6 +26,19 @@ enum CaptionFont: String, Codable, CaseIterable, Identifiable {
         case .hanzipen: return L("手寫體")
         case .weibei: return L("魏碑")
         case .wawati: return L("娃娃體")
+        // 字型自己的名字，不翻。
+        case .avenir: return "Avenir"
+        case .helvetica: return "Helvetica"
+        case .futura: return "Futura"
+        case .georgia: return "Georgia"
+        case .typewriter: return "Typewriter"
+        case .marker: return "Marker"
+        case .chalkboard: return "Chalkboard"
+        case .hiragino: return "ヒラギノ角ゴ" // i18n: 字型自己的名字
+        case .mincho: return "ヒラギノ明朝" // i18n: 字型自己的名字
+        case .maru: return "ヒラギノ丸ゴ" // i18n: 字型自己的名字
+        case .gothic: return "산돌고딕"
+        case .gothicHeavy: return "산돌고딕 Heavy"
         }
     }
 
@@ -30,8 +53,33 @@ enum CaptionFont: String, Codable, CaseIterable, Identifiable {
         case .hanzipen: return ["HanziPenTC-W5", "HanziPenTC-W3"]
         case .weibei: return ["WeibeiTC-Bold"]
         case .wawati: return ["DFWaWaTC-W5"]
+        case .avenir: return ["AvenirNext-Bold"]
+        case .helvetica: return ["HelveticaNeue-Bold"]
+        case .futura: return ["Futura-Bold", "Futura-CondensedExtraBold"]
+        case .georgia: return ["Georgia-Bold"]
+        case .typewriter: return ["AmericanTypewriter-Bold"]
+        case .marker: return ["MarkerFelt-Wide"]
+        case .chalkboard: return ["ChalkboardSE-Bold"]
+        case .hiragino: return ["HiraginoSans-W6"]
+        case .mincho: return ["HiraMinProN-W6"]
+        case .maru: return ["HiraMaruProN-W4"]
+        case .gothic: return ["AppleSDGothicNeo-Bold"]
+        case .gothicHeavy: return ["AppleSDGothicNeo-Heavy"]
         }
     }
+
+    /// 給哪種口播語言用的字型。
+    var language: SpokenLanguage {
+        switch self {
+        case .pingfang, .rounded, .kaiti, .songti, .hannotate, .hanzipen, .weibei, .wawati: return .taiwanMandarin
+        case .avenir, .helvetica, .futura, .georgia, .typewriter, .marker, .chalkboard: return .english
+        case .hiragino, .mincho, .maru: return .japanese
+        case .gothic, .gothicHeavy: return .korean
+        }
+    }
+
+    /// CoreText 的語言標籤：缺字要借別的字型時，借哪一種字形。
+    var textLanguage: String { language.textLanguage }
 }
 
 /// 字型有沒有在手機裡、去下載。還沒下載好的一律先用預設字型（中文是黑體）畫，下載好之後下一張圖就換過來。
@@ -47,12 +95,12 @@ final class CaptionFontStore: @unchecked Sendable {
     private var missing = Set<CaptionFont>()
     private var asked = Set<CaptionFont>()
 
-    /// 現在畫得出來的字型名。沒有就給黑體，並在背景要一次（以前下載過的，新開 App 要先跟系統要才用得到）。
+    /// 現在畫得出來的字型名。沒有就給那種語言的預設字型（中文是黑體），並在背景要一次（以前下載過的，新開 App 要先跟系統要才用得到）。
     func usableName(_ font: CaptionFont) -> String {
         if let name = readyName(font) { return name }
         let isFirst: Bool = lock.withLock { asked.insert(font).inserted }
         if isFirst { Task.detached(priority: .utility) { await self.load(font) } }
-        return Self.fallback
+        return readyName(font.language.defaultFont) ?? Self.fallback
     }
 
     func isReady(_ font: CaptionFont) -> Bool { readyName(font) != nil }

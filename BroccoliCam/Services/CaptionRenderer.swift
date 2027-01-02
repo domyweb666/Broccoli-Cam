@@ -130,6 +130,8 @@ enum CaptionRenderer {
         let fontName: String
         /// 缺字借別的字型時，要借哪種語言的字形。
         let language: String
+        /// 用單字的語言（英文），重點字要整個單字比。
+        let spoken: SpokenLanguage
         let text: CGColor
         let mark: CGColor
         /// 底框的顏色，沒有底框是 nil。
@@ -141,7 +143,8 @@ enum CaptionRenderer {
 
         init(_ style: CaptionStyle) {
             fontName = CaptionFontStore.shared.usableName(style.font)
-            language = SpokenLanguage.current.textLanguage
+            spoken = style.font.language
+            language = spoken.textLanguage
             var fill: CaptionColor = .white
             var under: CGColor?
             switch style.look {
@@ -472,7 +475,7 @@ enum CaptionRenderer {
                 wanted = split(texts[0], emphasis: emphasis, ink: ink, size: baseSize)
             }
         }
-        let marks: [String?] = marked(wanted, emphasis: emphasis)
+        let marks: [String?] = marked(wanted, emphasis: emphasis, language: ink.spoken)
         let widest: CGFloat = zip(wanted, marks).map { row($0, emphasis: $1, ink: ink, size: baseSize).width }.max() ?? 0
         guard widest > 0 else { return ([], baseSize) }
         let scale: CGFloat = widest > available + 0.5 ? available / widest : 1
@@ -481,24 +484,30 @@ enum CaptionRenderer {
     }
 
     /// 放大的詞只放在第一個有它的那一行。
-    private static func marked(_ texts: [String], emphasis: String?) -> [String?] {
+    private static func marked(_ texts: [String], emphasis: String?, language: SpokenLanguage) -> [String?] {
         guard let emphasis, !emphasis.isEmpty else { return texts.map { _ in nil } }
         var used = false
         return texts.map { text in
-            guard !used, text.contains(emphasis) else { return nil }
+            let isHere: Bool = language.usesWords
+                ? emphasisRange(in: text, emphasis, language) != nil : text.contains(emphasis)
+            guard !used, isHere else { return nil }
             used = true
             return emphasis
         }
     }
 
-    private static func emphasisRange(in text: String, _ emphasis: String?) -> NSRange? {
+    /// 英文要整個單字，art 不會對到 start（CaptionEmphasis.range）。
+    private static func emphasisRange(in text: String, _ emphasis: String?, _ language: SpokenLanguage) -> NSRange? {
         guard let emphasis, !emphasis.isEmpty else { return nil }
+        guard !language.usesWords else {
+            return CaptionEmphasis.range(of: emphasis, in: text, language: language).map { NSRange($0, in: text) }
+        }
         let range: NSRange = (text as NSString).range(of: emphasis)
         return range.location == NSNotFound || range.length == 0 ? nil : range
     }
 
     private static func row(_ text: String, emphasis: String?, ink: Ink, size: CGFloat) -> Row {
-        let range: NSRange? = emphasisRange(in: text, emphasis)
+        let range: NSRange? = emphasisRange(in: text, emphasis, ink.spoken)
         let line: CTLine = CTLineCreateWithAttributedString(attributed(text, emphasis: range, ink: ink, size: size))
         let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
         guard range != nil else { return Row(line: line, width: width) }
@@ -510,7 +519,7 @@ enum CaptionRenderer {
     private static func split(_ text: String, emphasis: String?, ink: Ink, size: CGFloat) -> [String] {
         let string = text as NSString
         guard string.length >= 2 else { return [text] }
-        let range: NSRange? = emphasisRange(in: text, emphasis)
+        let range: NSRange? = emphasisRange(in: text, emphasis, ink.spoken)
         let typesetter: CTTypesetter = CTTypesetterCreateWithAttributedString(attributed(text, emphasis: range, ink: ink,
                                                                                          size: size))
         let width = Double(row(text, emphasis: emphasis, ink: ink, size: size).width)

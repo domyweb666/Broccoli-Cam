@@ -286,6 +286,16 @@
         }
       }
     },
+    "%@可以跟讀和上字幕，錄完檢查和找口頭禪還不會。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ works with voice follow and captions. Checking after recording and finding filler words don't work yet."
+          }
+        }
+      }
+    },
     "%@可以重錄，或改成一處一處錄。" : {
       "localizations" : {
         "en" : {
@@ -344,6 +354,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@說：%2$@"
+          }
+        }
+      }
+    },
+    "%@還不會找口頭禪" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't find filler words in %@ yet"
           }
         }
       }
@@ -679,6 +699,108 @@
     },
     "%lld FPS" : {
 
+    },
+    "%lld 個單字" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld word"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld words"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld 個單字 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld words · %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld 個單字 · %2$@"
+          }
+        }
+      }
+    },
+    "%lld 個單字 · 約 %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld words · about %2$@ · %3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld 個單字 · 約 %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "%lld 個單字，大約 %lld 秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld words, about %2$lld sec"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld 個單字，大約 %2$lld 秒"
+          }
+        }
+      }
+    },
+    "%lld 個單字／分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld words/min"
+          }
+        }
+      }
+    },
+    "%lld 個字母" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld character"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld characters"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld 個都拿到了" : {
       "localizations" : {
@@ -2320,6 +2442,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Middle"
+          }
+        }
+      }
+    },
+    "中文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mandarin Chinese"
           }
         }
       }
@@ -4296,6 +4428,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Camera pro"
+          }
+        }
+      }
+    },
+    "口播語言" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spoken language"
+          }
+        }
+      }
+    },
+    "口播語言是你錄影時講的話。現在跟讀和字幕都當你在講%@。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the language you talk in when you record. Voice follow and captions now expect %@."
+          }
+        }
+      }
+    },
+    "口播語言是你錄影時講的話。選「自動」會看你的稿子是哪種字，現在是%@。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the language you talk in when you record. “Auto” picks it from your script. Right now it's %@."
           }
         }
       }
@@ -7280,7 +7442,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phone mic"
+            "value" : "iPhone mic"
           }
         }
       }
@@ -7290,7 +7452,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aim phone mic at me"
+            "value" : "Aim iPhone mic at me"
           }
         }
       }
@@ -7300,7 +7462,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aim phone mic at me: Uses the mic on the front of your iPhone to pick up the side you're talking from. Sound from behind is a bit quieter. External mics aren't affected."
+            "value" : "Aim iPhone mic at me: Uses the mic on the front of your iPhone to pick up the side you're talking from. Sound from behind is a bit quieter. External mics aren't affected."
           }
         }
       }
@@ -8610,6 +8772,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New recordings use this automatically. Videos you're already editing won't change."
+          }
+        }
+      }
+    },
+    "日文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Japanese"
           }
         }
       }
@@ -10677,6 +10849,22 @@
         }
       }
     },
+    "漏講一大段（%lld 個單字），從「%@…」開始" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missed a long section (%1$lld words), starting at “%2$@…”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "漏講一大段（%1$lld 個單字），從「%2$@…」開始"
+          }
+        }
+      }
+    },
     "漏講一大段（%lld 字），從「%@…」開始" : {
       "localizations" : {
         "en" : {
@@ -12668,6 +12856,16 @@
         }
       }
     },
+    "自動" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto"
+          }
+        }
+      }
+    },
     "自動推近" : {
       "localizations" : {
         "en" : {
@@ -12778,6 +12976,16 @@
         }
       }
     },
+    "英文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "English"
+          }
+        }
+      }
+    },
     "茄記" : {
       "localizations" : {
         "en" : {
@@ -12853,7 +13061,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bluetooth mic is off: Even if you wear AirPods or connect a DJI mic over Bluetooth, the phone mic is used."
+            "value" : "Bluetooth mic is off: Even if you wear AirPods or connect a DJI mic over Bluetooth, the iPhone mic is used."
           }
         }
       }
@@ -13174,6 +13382,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You need to read the note and agree before you can send. Tap the message that wasn't sent to try again."
+          }
+        }
+      }
+    },
+    "要剪掉的話，先聽一遍，再自己剪。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To cut them, listen through the video and trim them yourself."
           }
         }
       }
@@ -13814,6 +14032,16 @@
         }
       }
     },
+    "辨識不一定會把「um」寫出來，沒找到不代表沒講。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition doesn't always write down “um”. Not finding any doesn't mean you didn't say it."
+          }
+        }
+      }
+    },
     "辨識不一定會把「嗯」寫出來，沒找到不代表沒講。" : {
       "localizations" : {
         "en" : {
@@ -14264,6 +14492,32 @@
         }
       }
     },
+    "這支手機現在不能辨識%@，時間是照字數平均排的，匯入後請自己調。共 %lld 句。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone can't recognize %1$@ right now, so the timing is spread out by word count. Adjust it after you import the file. Lines: %2$lld."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "這支手機現在不能辨識%1$@，時間是照字數平均排的，匯入後請自己調。共 %2$lld 句。"
+          }
+        }
+      }
+    },
+    "這支手機現在不能辨識%@，這次沒辨識到聲音" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone can't recognize %@ right now, so nothing was recognized this time"
+          }
+        }
+      }
+    },
     "這支手機現在不能辨識中文，時間是照字數平均排的，匯入後請自己調。共 %lld 句。" : {
       "localizations" : {
         "en" : {
@@ -14290,6 +14544,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This iPhone can't use iCloud right now. For now, videos are saved in the Files app, under On My iPhone › 河馬相機."
+          }
+        }
+      }
+    },
+    "這支手機目前不能辨識%@。請確認有連上網路，或到「設定 → 一般 → 鍵盤」打開「啟用聽寫」。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone can't recognize %@ right now. Check that you're online, or go to “Settings → General → Keyboard” and turn on “Enable Dictation”."
           }
         }
       }
@@ -15977,6 +16241,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Face a window or turn on a light. It makes a big difference."
+          }
+        }
+      }
+    },
+    "韓文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Korean"
           }
         }
       }

@@ -221,13 +221,20 @@ struct SettingsView: View {
 
     /// 文字大小在主畫面的「更多」調，這裡不放。
     private var promptSection: some View {
-        Section {
+        let language: SpokenLanguage = settings.spokenLanguage
+        return Section {
+            // 跟讀、檢查、字幕要聽哪種語言，和畫面用哪種語言是兩回事。
+            Picker("口播語言", selection: $settings.spokenChoice) {
+                ForEach(SpokenChoice.allCases) { choice in
+                    Text(choice.label).tag(choice)
+                }
+            }
             LabeledSlider(title: L("速度"), value: $settings.speed, range: 8...120, step: 2,
                           display: "\(Int(settings.speed))")
             LabeledSlider(title: L("底色深淺"), value: $settings.promptBackground, range: 0...0.9, step: 0.05,
                           display: Self.percent(settings.promptBackground))
             LabeledSlider(title: L("語速（估算時長用）"), value: $settings.speechRate, range: 150...320, step: 10,
-                          display: L("\(Int(settings.speechRate)) 字／分"))
+                          display: language.rateText(setting: settings.speechRate))
             Toggle("開始錄影時自動開始提詞", isOn: $settings.autoStartPrompter)
             Toggle("停頓時提詞等我", isOn: $settings.waitOnPause)
             // 照稿子裡的分段線一段一段錄；關著是一鏡到底（預設）。字太長會折成兩行，只寫四個字。
@@ -245,7 +252,22 @@ struct SettingsView: View {
             }
         } header: {
             Text("提詞")
+        } footer: {
+            Text(spokenNote(language))
         }
+    }
+
+    /// 口播語言是什麼、自動現在挑到哪一種。日文、韓文還有沒做的，要老實講。
+    private func spokenNote(_ language: SpokenLanguage) -> String {
+        var lines: [String] = [
+            settings.spokenChoice == .auto
+                ? L("口播語言是你錄影時講的話。選「自動」會看你的稿子是哪種字，現在是\(language.name)。")
+                : L("口播語言是你錄影時講的話。現在跟讀和字幕都當你在講\(language.name)。")
+        ]
+        if !language.checksTakes {
+            lines.append(L("\(language.name)可以跟讀和上字幕，錄完檢查和找口頭禪還不會。"))
+        }
+        return lines.joined(separator: "\n")
     }
 
     private var videoSection: some View {
@@ -417,15 +439,16 @@ struct SettingsView: View {
 
     /// 字幕專案從素材頁進（同一批），樣式在「我的風格」或校對頁的樣式面板調。這裡只留字照誰的、一行幾個字。
     private var subtitleSection: some View {
-        Section {
+        let language: SpokenLanguage = settings.spokenLanguage
+        return Section {
             // 以語音為主：字照實際講的字，稿子只拿來對時間、校正錯字。多半的句子就不用再一句句確認。
             Toggle("字幕照我實際講的字", isOn: $settings.captionsFollowSpeech)
             LabeledSlider(title: L("直式一行字數"), value: $settings.captionCharsPortrait, range: 6...16, step: 1,
-                          display: L("\(Int(settings.captionCharsPortrait)) 字"))
+                          display: language.lineText(setting: settings.captionCharsPortrait))
             LabeledSlider(title: L("橫式一行字數"), value: $settings.captionCharsLandscape, range: 8...24, step: 1,
-                          display: L("\(Int(settings.captionCharsLandscape)) 字"))
+                          display: language.lineText(setting: settings.captionCharsLandscape))
             LabeledSlider(title: L("SRT 每行最多字數"), value: $settings.subtitleMaxChars, range: 8...20, step: 1,
-                          display: L("\(Int(settings.subtitleMaxChars)) 字"))
+                          display: language.lineText(setting: settings.subtitleMaxChars))
         } header: {
             Text("字幕")
         } footer: {

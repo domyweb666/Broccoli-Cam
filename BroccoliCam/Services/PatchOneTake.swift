@@ -151,7 +151,7 @@ final class PatchOneTake: ObservableObject {
                                                 _ language: SpokenLanguage) async throws -> TakeHearing {
         try await Task.sleep(nanoseconds: 400_000_000)
         let miss: String = fakeMiss ?? ""
-        if miss == "fail" { throw SubtitleError.unavailable }
+        if miss == "fail" { throw SubtitleError.unavailable(language.id) }
         let missed = Set(miss.split(separator: ",").compactMap { Int($0) })
         return DemoProject.hearing(scripts.enumerated().map { index, script in
             (text: script, heard: miss != "all" && !missed.contains(index + 1))

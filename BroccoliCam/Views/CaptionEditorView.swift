@@ -836,7 +836,7 @@ struct CaptionEditorView: View {
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.7))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                CaptionStylePicker(style: styleBinding)
+                CaptionStylePicker(style: styleBinding, language: model.project.spokenLanguage)
                     .padding(.top, 8)
                 // 新的字幕專案用設定裡的預設樣式；想沿用這次調好的，按這裡存成預設。
                 CaptionTextButton(title: L("以後的新字幕都用這個樣式")) {

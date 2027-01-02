@@ -97,6 +97,8 @@ struct SavedRecording: Codable, Equatable {
     var attempts = 0
     /// 正在接片的輸出檔：由哪幾段接成。一般錄影是 nil。
     var takes: [String]?
+    /// 提綱寫的是哪種語言（CaptionClip.outlineLanguage）。
+    var outlineLanguage: String?
 }
 
 /// 這支影片有什麼要告訴使用者的。存進清單的一律是中文原句（一行一句），給人看的時候才換成畫面的語言。
@@ -149,6 +151,8 @@ struct SavedVideo: Codable, Equatable {
     var sources: [String]?
     /// 已經存到照片，只是完成頁還開著（或 App 在那時被關掉）。舊的清單是 nil。
     var isInPhotos: Bool?
+    /// 提綱寫的是哪種語言（CaptionClip.outlineLanguage）。
+    var outlineLanguage: String?
 }
 
 /// 「最近丟掉」裡的一筆：丟掉的一支影片，或一組收著／作廢的段落。
@@ -602,7 +606,8 @@ final class TakeStore: @unchecked Sendable {
             manifest.videos.append(SavedVideo(file: entry.file, isStitched: stitched,
                                               script: entry.script, isLandscape: isLandscape,
                                               notice: merged ? nil : SavedNotice.cutEnd,
-                                              takes: stitched ? entry.takes : nil))
+                                              takes: stitched ? entry.takes : nil,
+                                              outlineLanguage: entry.outlineLanguage))
         }
     }
 

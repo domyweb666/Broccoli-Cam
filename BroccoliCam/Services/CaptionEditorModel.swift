@@ -219,7 +219,7 @@ final class CaptionEditorModel: ObservableObject {
     var recognitionProblem: String? {
         guard !hidesProblem, let raw = project.recognition?.problem,
               project.lines.contains(where: { $0.status == .unrecognized && !$0.isConfirmed }) else { return nil }
-        return CaptionProblem(rawValue: raw)?.label
+        return CaptionProblem(rawValue: raw)?.label(project.spokenLanguage)
     }
     /// 第一次對字幕，還沒有任何結果。
     var isFirstRecognition: Bool { project.recognition == nil && project.lines.isEmpty }
@@ -361,6 +361,7 @@ final class CaptionEditorModel: ObservableObject {
         var next = project
         next.lines = LinePicture.carry(from: project.lines, to: CaptionEditing.cleaned(result.lines, duration: next.duration))
         next.recognition = result.recognition
+        next.style = next.style.suited(.named(result.recognition.language))
         // 這次聽到的留著，錄完檢查還沒聽的那幾段就不用再聽一次。
         for (index, hearing) in result.hearings.enumerated() where next.clips.indices.contains(index) {
             if let hearing { next.clips[index].hearing = hearing }

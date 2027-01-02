@@ -298,13 +298,15 @@ final class CutEditorModel: ObservableObject {
             )
             try Task.checkCancellation()
             if CaptionBridge.heardNothing(result.lines, result.recognition) {
-                let reason = result.recognition.problem.flatMap { CaptionProblem(rawValue: $0)?.label }
+                let heardAs: SpokenLanguage = .named(result.recognition.language)
+                let reason = result.recognition.problem.flatMap { CaptionProblem(rawValue: $0)?.label(heardAs) }
                 noLinesReason = reason ?? L("這次沒辨識到聲音")
                 return
             }
             var next = project
             next.lines = LinePicture.carry(from: project.lines, to: CaptionEditing.cleaned(result.lines, duration: next.duration))
             next.recognition = result.recognition
+            next.style = next.style.suited(.named(result.recognition.language))
             for (index, hearing) in result.hearings.enumerated() where next.clips.indices.contains(index) {
                 if let hearing { next.clips[index].hearing = hearing }
             }

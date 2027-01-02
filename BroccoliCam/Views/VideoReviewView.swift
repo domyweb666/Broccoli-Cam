@@ -1029,7 +1029,7 @@ struct VideoReviewView: View {
         didStart = true
         showNotice = video.notice != nil
         finish.player.play()
-        sendsAudioOut = CaptionBridge.sendsAudioOut(language: .pick(script: video.script))
+        sendsAudioOut = CaptionBridge.sendsAudioOut(language: .pick(script: video.script, outline: video.outlineLanguage))
         Task { @MainActor in
             await finish.refresh()
             // 「我的風格」有大標題或人名條的，新影片先放好，直接匯出也會有。
@@ -1139,7 +1139,10 @@ struct VideoReviewView: View {
             return L("沒有稿子，字幕是直接聽出來的，可能有錯字。\(failed)共 \(count) 句。")
         }
         if !result.recognized {
-            return L("這支手機現在不能辨識中文，時間是照字數平均排的，匯入後請自己調。共 \(count) 句。")
+            let language: SpokenLanguage = .named(result.languageID)
+            return language.id == SpokenLanguage.taiwanMandarin.id
+                ? L("這支手機現在不能辨識中文，時間是照字數平均排的，匯入後請自己調。共 \(count) 句。")
+                : L("這支手機現在不能辨識\(language.name)，時間是照字數平均排的，匯入後請自己調。共 \(count) 句。")
         }
         if result.hasFailures {
             // 對不太上可能只是因為沒辨識到，這時候列的也不全是聽到的話。

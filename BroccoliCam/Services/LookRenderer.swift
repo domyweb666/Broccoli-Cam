@@ -131,7 +131,7 @@ enum LookRenderer {
 
         let isPortrait: Bool = height >= width
         let em: CGFloat = CGFloat(width) * (isPortrait ? 0.05 : 0.026)
-        let font: String = CaptionFontStore.shared.usableName(style.font)
+        let font = (name: CaptionFontStore.shared.usableName(style.font), language: style.font.textLanguage)
         let widest: CGFloat = CGFloat(width) * (isPortrait ? 0.7 : 0.4)
         let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
         let top = line(name, font: font, size: em, color: white, widest: widest)
@@ -163,13 +163,13 @@ enum LookRenderer {
     }
 
     /// 太長就縮小到放得下。
-    private static func line(_ text: String, font: String, size: CGFloat, color: CGColor,
+    private static func line(_ text: String, font: (name: String, language: String), size: CGFloat, color: CGColor,
                              widest: CGFloat) -> (line: CTLine, width: CGFloat) {
         func make(_ size: CGFloat) -> (line: CTLine, width: CGFloat) {
             let attributes: [String: Any] = [
-                kCTFontAttributeName as String: CTFontCreateWithName(font as CFString, size, nil),
+                kCTFontAttributeName as String: CTFontCreateWithName(font.name as CFString, size, nil),
                 kCTForegroundColorAttributeName as String: color,
-                kCTLanguageAttributeName as String: SpokenLanguage.current.textLanguage
+                kCTLanguageAttributeName as String: font.language
             ]
             let made: CTLine = CTLineCreateWithAttributedString(
                 CFAttributedStringCreate(kCFAllocatorDefault, text as CFString, attributes as CFDictionary))

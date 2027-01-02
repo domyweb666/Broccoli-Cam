@@ -1271,7 +1271,8 @@ struct RecordingView: View {
     private var estimate: TimeInterval? {
         // 提綱是用自己的話講，照字數估不準。
         guard settings.usesPrompter, settings.promptAmount != .outline, !viewModel.currentIsPoint else { return nil }
-        return ScriptSegments.estimatedSeconds(viewModel.currentText, charsPerMinute: settings.speechRate)
+        return ScriptSegments.estimatedSeconds(viewModel.currentText, charsPerMinute: settings.speechRate,
+                                               language: viewModel.spokenLanguage)
     }
 
     /// 橫放時預覽底下只有控制列，狀態列在側邊。
@@ -2457,7 +2458,8 @@ private struct SegmentBar: View {
 
     /// 這一段預估要講多久。
     private var estimateText: String {
-        let seconds = ScriptSegments.estimatedSeconds(viewModel.currentText, charsPerMinute: settings.speechRate)
+        let seconds = ScriptSegments.estimatedSeconds(viewModel.currentText, charsPerMinute: settings.speechRate,
+                                                      language: viewModel.spokenLanguage)
         return L("約 \(ScriptSegments.formatDuration(seconds))")
     }
 

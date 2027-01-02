@@ -80,7 +80,7 @@ private struct ScriptEditorContent: View {
 
     /// 字數、時長、各段時長。上面的小標籤和底部列共用一份，字沒變就不重算。
     private var stats: ScriptStats {
-        statsCache.stats(text: text, speechRate: settings.speechRate,
+        statsCache.stats(text: text, speechRate: settings.speechRate, choice: settings.spokenChoice,
                          segmented: settings.segmentedRecording, amount: settings.promptAmount)
     }
 
@@ -503,9 +503,10 @@ private struct ScriptStats {
     /// 稿子裡有插分段線。
     let hasDivider: Bool
 
-    init(text: String, speechRate: Double, segmented: Bool, amount: PromptAmount) {
-        let count: Int = ScriptSegments.spokenCount(text)
-        countText = L("\(count) 字")
+    init(text: String, speechRate: Double, choice: SpokenChoice, segmented: Bool, amount: PromptAmount) {
+        let language: SpokenLanguage = .pick(script: text, choice: choice, screen: AppLanguage.code)
+        let count: Int = ScriptSegments.spokenCount(text, language: language)
+        countText = language.countText(count)
         hasDivider = text.components(separatedBy: "\n").contains { ScriptSegments.isDivider($0) }
         // 提綱是用自己的話講，照字數估的時長不準。
         if amount == .outline {
@@ -522,7 +523,7 @@ private struct ScriptStats {
         if segments.count > 1 {
             durations = segments.map { segment in
                 ScriptSegments.formatDuration(
-                    ScriptSegments.estimatedSeconds(segment, charsPerMinute: speechRate))
+                    ScriptSegments.estimatedSeconds(segment, charsPerMinute: speechRate, language: language))
             }
         } else {
             durations = []
@@ -532,7 +533,8 @@ private struct ScriptStats {
             return
         }
         // 和 ScriptSegments.estimatedSeconds(text, ...) 同一個算法，字數上面已經數過了。
-        let seconds: TimeInterval = speechRate > 0 ? Double(count) / speechRate * 60 : 0
+        let rate: Double = language.readingRate(setting: speechRate)
+        let seconds: TimeInterval = rate > 0 ? Double(count) / rate * 60 : 0
         let duration: String = ScriptSegments.formatDuration(seconds)
         detail = segments.count > 1 ? L("約 \(duration) · \(segments.count) 段") : L("約 \(duration)")
     }
@@ -540,16 +542,17 @@ private struct ScriptStats {
 
 /// 記著上一次算的，字和設定都沒變就直接拿。放在參考型別裡，更新它不會讓畫面重算。
 private final class ScriptStatsCache {
-    private var key: (text: String, speechRate: Double, segmented: Bool, amount: PromptAmount)?
+    private var key: (text: String, speechRate: Double, choice: SpokenChoice, segmented: Bool, amount: PromptAmount)?
     private var value: ScriptStats?
 
-    func stats(text: String, speechRate: Double, segmented: Bool, amount: PromptAmount) -> ScriptStats {
-        if let key, let value, key.speechRate == speechRate, key.segmented == segmented,
+    func stats(text: String, speechRate: Double, choice: SpokenChoice, segmented: Bool,
+               amount: PromptAmount) -> ScriptStats {
+        if let key, let value, key.speechRate == speechRate, key.choice == choice, key.segmented == segmented,
            key.amount == amount, key.text == text {
             return value
         }
-        let computed = ScriptStats(text: text, speechRate: speechRate, segmented: segmented, amount: amount)
-        key = (text, speechRate, segmented, amount)
+        let computed = ScriptStats(text: text, speechRate: speechRate, choice: choice, segmented: segmented, amount: amount)
+        key = (text, speechRate, choice, segmented, amount)
         value = computed
         return computed
     }
